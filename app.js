@@ -2377,12 +2377,13 @@ const FIREBASE_CONFIG = {
   /* =====================================================================
      7. TELAS: navegação por endereço
         #/home  #/novo  #/personagens  #/bestiario  #/campanhas  #/itens
+        #/mapas  #/mapas/mapa/ID  #/mapas/pack/ID  #/mapas/CÓDIGO-DA-MESA
         #/character/ID  #/campaign/ID  #/rules/TÓPICO
      ===================================================================== */
   const views = {};
   let onLeave = null; // cada tela pode registrar uma limpeza (ex.: parar de ouvir os dados)
   let lastCharacterId = null;
-  const NAV_FOR = { home: 'home', novo: 'personagens', personagens: 'personagens', character: 'personagens', bestiario: 'personagens', campanhas: 'campanhas', campaign: 'campanhas', itens: 'itens', rules: 'rules' };
+  const NAV_FOR = { home: 'home', novo: 'personagens', personagens: 'personagens', character: 'personagens', bestiario: 'personagens', campanhas: 'campanhas', campaign: 'campanhas', itens: 'itens', mapas: 'mapas', rules: 'rules' };
   let routeHash = '';
   let fromHash = ''; // rota anterior: a ficha aberta pela campanha volta para a campanha
 
@@ -2805,6 +2806,17 @@ const FIREBASE_CONFIG = {
     renderProfileBtn();
     $('#perfil-title').textContent = profile.name || 'Perfil';
     toast('Nome do perfil salvo.');
+  });
+
+  /* ---------- Mapas (mapas.js) ---------- */
+  views.mapas = async function showMapas(param) {
+    onLeave = window.VORTEX_MAPAS.leave;
+    await window.VORTEX_MAPAS.show(param);
+  };
+  window.VORTEX_MAPAS.init({
+    root: $('#mapas-raiz'), db: () => db, profile: () => profile,
+    h, go, plural, toast, errorMessage, rollTest, loadChars, copyText, openLogin, openDialog, closeDialog, askConfirm, CODE_ALPHABET,
+    fullScreen: (on) => $('#conteudo').classList.toggle('container--cheio', on)
   });
 
   views.perfil = async function showPerfil() {

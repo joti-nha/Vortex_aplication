@@ -68,6 +68,83 @@ service cloud.firestore {
       allow create, update: if signedIn() && code.matches('[0-9]{1,6}') && validProfile();
     }
 
+    // ---------- Mapas ----------
+    // Um item da biblioteca: mapa, token, objeto ou estrutura. body é o conteúdo em JSON.
+    function validMapAsset() {
+      let d = request.resource.data;
+      return d.keys().hasOnly(['kind', 'name', 'folder', 'thumb', 'body', 'updatedAt'])
+          && d.kind in ['map', 'token', 'obj', 'set']
+          && d.name is string && d.name.size() <= 80
+          && d.folder is string && d.folder.size() <= 80
+          && d.thumb is string && d.thumb.size() <= 60000
+          && d.body is string && d.body.size() <= 900000;
+    }
+    // Do perfil: quem sabe o código abre, como o próprio perfil. O dono é um id sorteado e não muda.
+    match /profiles/{code}/mapData/account {
+      function validAccount() {
+        let d = request.resource.data;
+        return d.keys().hasOnly(['owner', 'tables', 'packs'])
+            && d.owner is string && d.owner.size() <= 40
+            && d.tables is list && d.tables.size() <= 60
+            && d.packs is list && d.packs.size() <= 100;
+      }
+      allow get: if signedIn();
+      allow create: if signedIn() && validAccount();
+      allow update: if signedIn() && validAccount() && request.resource.data.owner == resource.data.owner;
+    }
+    match /profiles/{code}/mapAssets/{id} {
+      allow read, delete: if signedIn();
+      allow create, update: if signedIn() && validMapAsset();
+    }
+
+    // Mesas ao vivo: entra quem tem o código da mesa. Listar é proibido, para ninguém varrer os códigos.
+    match /mapTables/{code} {
+      allow get, delete: if signedIn();
+      allow create: if signedIn() && code.matches('[A-Z2-9]{6}') && request.resource.data.owner is string;
+      allow update: if signedIn() && request.resource.data.owner == resource.data.owner
+                    && request.resource.data.name is string && request.resource.data.name.size() <= 80;
+      match /floors/{id} {
+        allow read, delete: if signedIn();
+        allow create, update: if signedIn() && request.resource.data.rows is string && request.resource.data.rows.size() <= 11000;
+      }
+      match /items/{id} {
+        allow read, delete: if signedIn();
+        allow create, update: if signedIn() && request.resource.data.k in ['obj', 'token', 'light', 'line', 'rect', 'circle'];
+      }
+      match /rolls/{id} {
+        allow read, delete: if signedIn();
+        allow create: if signedIn()
+                      && request.resource.data.keys().hasOnly(['by', 'who', 'label', 'detail', 'total', 'flag', 'at'])
+                      && request.resource.data.total is number && request.resource.data.detail.size() <= 1400;
+      }
+    }
+
+    // Packs: qualquer pessoa logada lê; o site só mostra aos outros os publicados (public)
+    match /mapPacks/{id} {
+      function validPack() {
+        let d = request.resource.data;
+        return d.name is string && d.name.size() >= 1 && d.name.size() <= 60
+            && d.owner is string && d.public is bool;
+      }
+      allow read, delete: if signedIn();
+      allow create: if signedIn() && validPack();
+      allow update: if signedIn() && validPack() && request.resource.data.owner == resource.data.owner;
+      match /assets/{assetId} {
+        allow read, delete: if signedIn();
+        allow create, update: if signedIn() && validMapAsset();
+      }
+    }
+
+    // Imagens dos mapas: ficam prontas ao criar e nunca mudam, porque vários mapas podem usar a mesma
+    match /mapImages/{id} {
+      allow get: if signedIn();
+      allow create: if signedIn()
+                    && request.resource.data.keys().hasOnly(['data'])
+                    && request.resource.data.data is string
+                    && request.resource.data.data.matches('data:image/.*')
+                    && request.resource.data.data.size() <= 920000;
+    }
+
     // ---------- Banco de itens (itens, mods, propriedades, acessórios, espécimes, poderes) ----------
     // Público: qualquer pessoa logada vê tudo o que foi registrado; só quem criou edita.
     // Excluir vale para qualquer pessoa logada: nada aqui é oficial (o catálogo oficial vem do items.js).
