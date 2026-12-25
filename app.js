@@ -2376,13 +2376,13 @@ const FIREBASE_CONFIG = {
 
   /* =====================================================================
      7. TELAS: navegação por endereço
-        #/home  #/novo  #/personagens  #/bestiario  #/campanhas  #/itens
+        #/home  #/novo  #/personagens  #/bestiario  #/campanhas  #/itens  #/mapas/MESA
         #/character/ID  #/campaign/ID  #/rules/TÓPICO
      ===================================================================== */
   const views = {};
   let onLeave = null; // cada tela pode registrar uma limpeza (ex.: parar de ouvir os dados)
   let lastCharacterId = null;
-  const NAV_FOR = { home: 'home', novo: 'personagens', personagens: 'personagens', character: 'personagens', bestiario: 'personagens', campanhas: 'campanhas', campaign: 'campanhas', itens: 'itens', rules: 'rules' };
+  const NAV_FOR = { home: 'home', novo: 'personagens', personagens: 'personagens', character: 'personagens', bestiario: 'personagens', campanhas: 'campanhas', campaign: 'campanhas', itens: 'itens', mapas: 'mapas', rules: 'rules' };
   let routeHash = '';
   let fromHash = ''; // rota anterior: a ficha aberta pela campanha volta para a campanha
 
@@ -2402,6 +2402,7 @@ const FIREBASE_CONFIG = {
 
     if (name !== 'rules') rulesFromHelp = false;
     $('#conteudo').classList.toggle('container--wide', name === 'rules'); // as regras usam a largura toda
+    $('#conteudo').classList.toggle('container--cheio', name === 'mapas'); // o Fluxo ocupa a tela toda
     $('#rules-fab').hidden = name !== 'rules';
     const target = $('[data-screen="' + name + '"]');
     $$('[data-screen]').forEach((s) => { s.hidden = s !== target; });
@@ -2806,6 +2807,34 @@ const FIREBASE_CONFIG = {
     $('#perfil-title').textContent = profile.name || 'Perfil';
     toast('Nome do perfil salvo.');
   });
+
+  /* ---------- Mapas (o Fluxo, num iframe) ----------
+     O código dele fica em tools/fluxo e o compilado em fluxo/. Ele pergunta aqui qual perfil está aberto. */
+  window.vortexPerfil = () => (profile ? { code: profile.code, name: profile.name } : null);
+  const FLUXO_VERSAO = 243; // subir junto com o ?v= quando fluxo/ for recompilado
+  let fluxoCode = ''; // perfil do iframe carregado
+  views.mapas = async function showMapas(mesa) {
+    const box = $('#mapas-quadro');
+    $('#mapas-login').hidden = Boolean(profile);
+    box.hidden = !profile;
+    if (!profile || fluxoCode !== profile.code) { box.replaceChildren(); fluxoCode = ''; } // outro perfil: nada do anterior fica aberto
+    if (!profile) return;
+    if (!box.firstChild) {
+      fluxoCode = profile.code;
+      const f = document.createElement('iframe');
+      f.className = 'mapas-quadro__app';
+      f.title = 'Criador de mapas';
+      f.allow = 'clipboard-write; fullscreen; camera';
+      f.src = 'fluxo/index.html?v=' + FLUXO_VERSAO + (mesa ? '&mesa=' + encodeURIComponent(mesa) : '');
+      box.append(f);
+    } else if (mesa && box.firstChild.contentWindow.fluxoAbrirMesa) {
+      box.firstChild.contentWindow.fluxoAbrirMesa(mesa);
+    }
+    // o iframe fica vivo ao trocar de aba, para não perder um mapa ainda não salvo; sem a mesa no
+    // endereço, voltar para cá não reabre a mesa por cima dele
+    if (mesa) { history.replaceState(null, '', '#/mapas'); routeHash = '#/mapas'; }
+  };
+  $('#mapas-entrar').addEventListener('click', () => openLogin(location.hash.replace(/^#\/?/, '').split('/').slice(0, 2)));
 
   views.perfil = async function showPerfil() {
     renderThemes();

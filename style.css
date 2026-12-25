@@ -4129,3 +4129,15 @@ dt.rule-hot:hover, dt.rule-hot:focus-visible { color: var(--mare, #5ef2ff); }
 .tecwiz__actions { justify-content: flex-end; }
 .tecwiz .tecwiz__actions { position: sticky; bottom: -1px; z-index: 1; margin-top: 1rem; padding: 0.7rem 0 0.2rem; background: var(--casco); border-top: 1px solid var(--linha); }
 .tecwiz__key { margin: 0.2rem 0 0.6rem; padding: 0.6rem 0.7rem; border: 1px solid var(--ambar); border-radius: var(--r-s); }
+
+/* ---------- Mapas: o Fluxo ocupa a área toda, entre a barra de cima e as abas ---------- */
+.container--cheio { width: 100%; padding: 0; }
+.mapas-login { width: min(100% - 2 * var(--pad-x), 40rem); margin: clamp(1.25rem, 4vw, 3rem) auto; }
+.mapas-quadro { height: 100vh; height: 100dvh; }
+.mapas-quadro__app { display: block; width: 100%; height: 100%; border: 0; background: var(--abismo); }
+@media (max-width: 1023px) {
+  .container--cheio { padding: 0; }
+  /* 61px da barra de cima e 69px das abas de baixo */
+  .mapas-quadro { height: calc(100vh - 130px - env(safe-area-inset-top) - env(safe-area-inset-bottom)); height: calc(100dvh - 130px - env(safe-area-inset-top) - env(safe-area-inset-bottom)); }
+  .app-nav { grid-template-columns: repeat(6, auto); gap: 0; } /* seis abas: cada uma com a largura do próprio nome */
+}

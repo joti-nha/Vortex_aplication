@@ -14,7 +14,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Alegreya:wght@500;700;800&family=Figtree:wght@400;500;600;700&display=swap" rel="stylesheet">
   <!-- ?v=N: troque o número a cada versão para o navegador baixar os arquivos novos -->
-  <link rel="stylesheet" href="style.css?v=242">
+  <link rel="stylesheet" href="style.css?v=243">
 </head>
 <body>
   <!-- Desenhos reutilizados (espiral da marca e do fundo do início) -->
@@ -36,6 +36,7 @@
       <a class="app-nav__link" data-nav="campanhas" href="#/campanhas"><svg class="app-nav__icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 21V4h11l-1.5 3.5L15 11H4"/><path d="M4 21h4"/></svg><span class="app-nav__label">Campanhas</span><span class="app-nav__sub">Mesa, dados e combate</span></a>
       <span class="app-nav__group" aria-hidden="true">Criar e consultar</span>
       <a class="app-nav__link" data-nav="itens" href="#/itens"><svg class="app-nav__icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m14.5 6.5 3 3"/><path d="M3 21l8.5-8.5"/><path d="M12.5 4.5a4.2 4.2 0 0 1 5.9 5.9l-2.1 2.1-5.9-5.9z"/></svg><span class="app-nav__label">Oficina</span><span class="app-nav__sub">Itens, poderes e Bestiário</span></a>
+      <a class="app-nav__link" data-nav="mapas" href="#/mapas"><svg class="app-nav__icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M9 4 3 6.5V20l6-2.5 6 2.5 6-2.5V4l-6 2.5z"/><path d="M9 4v13.5"/><path d="M15 6.5V20"/></svg><span class="app-nav__label">Mapas</span><span class="app-nav__sub">Criador de mapas e mesas</span></a>
       <a class="app-nav__link" data-nav="rules" href="#/rules"><svg class="app-nav__icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 4.5A1.5 1.5 0 0 1 6.5 3H19v15H6.5A1.5 1.5 0 0 0 5 19.5z"/><path d="M5 19.5A1.5 1.5 0 0 0 6.5 21H19"/><path d="M9 7h6"/></svg><span class="app-nav__label">Compêndio</span><span class="app-nav__sub">Livro de regras</span></a>
     </nav>
     <div class="app-bar__tools">
@@ -99,6 +100,11 @@
           <svg class="landing-card__icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m14.5 6.5 3 3"/><path d="M3 21l8.5-8.5"/><path d="M12.5 4.5a4.2 4.2 0 0 1 5.9 5.9l-2.1 2.1-5.9-5.9z"/></svg>
           <span class="landing-card__title">Oficina</span>
           <span class="landing-card__text">Crie armas, armaduras, implantes, NPCs e poderes para o banco compartilhado.</span>
+        </a>
+        <a class="landing-card" href="#/mapas">
+          <svg class="landing-card__icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M9 4 3 6.5V20l6-2.5 6 2.5 6-2.5V4l-6 2.5z"/><path d="M9 4v13.5"/><path d="M15 6.5V20"/></svg>
+          <span class="landing-card__title">Mapas</span>
+          <span class="landing-card__text">Gere, pinte e salve mapas no Fluxo, e abra uma mesa com o grupo.</span>
         </a>
         <a class="landing-card" href="#/rules">
           <svg class="landing-card__icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 4.5A1.5 1.5 0 0 1 6.5 3H19v15H6.5A1.5 1.5 0 0 0 5 19.5z"/><path d="M5 19.5A1.5 1.5 0 0 0 6.5 21H19"/><path d="M9 7h6"/></svg>
@@ -967,6 +973,17 @@
       </div>
     </section>
 
+    <!-- ===================== TELA: MAPAS (o Fluxo, compilado em fluxo/) ===================== -->
+    <section class="screen screen--mapas" data-screen="mapas" data-title="Mapas" aria-labelledby="mapas-title" hidden>
+      <h1 class="visually-hidden" id="mapas-title" tabindex="-1">Criador de mapas</h1>
+      <div class="block mapas-login" id="mapas-login" hidden>
+        <h2 class="block__title">Entre no perfil para usar os mapas</h2>
+        <p class="block__hint">Os mapas ficam guardados no seu perfil. Com o mesmo código de até 6 dígitos, você abre eles em qualquer aparelho.</p>
+        <button class="btn btn--primary" type="button" id="mapas-entrar">Entrar ou criar perfil</button>
+      </div>
+      <div class="mapas-quadro" id="mapas-quadro" hidden></div>
+    </section>
+
     <!-- ===================== TELA: REGRAS (livro em abas) ===================== -->
     <section class="screen" data-screen="rules" data-title="Compêndio" aria-labelledby="rules-title" hidden>
       <a class="back-link" id="rules-back" href="#/home" hidden>Voltar</a>
@@ -1195,10 +1212,10 @@
 
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-  <script src="pericias.js?v=242"></script>
-  <script src="regras.js?v=242"></script>
-  <script src="items.js?v=242"></script>
-  <script src="pixelart.js?v=242"></script>
-  <script src="app.js?v=242"></script>
+  <script src="pericias.js?v=243"></script>
+  <script src="regras.js?v=243"></script>
+  <script src="items.js?v=243"></script>
+  <script src="pixelart.js?v=243"></script>
+  <script src="app.js?v=243"></script>
 </body>
 </html>
