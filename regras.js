@@ -139,13 +139,13 @@ const TECNO_TIPOS = [
       ['Limite de implementos', 'Numa operação, o número de implementos é no máximo o seu atributo chave.'],
       ['Consertar Escudo (exclusivo do Engenheiro)', 'Uma ação efetiva pode recarregar o Escudo de um alvo, seguindo a regra de Cura: teste de atributo chave + Operações contra a CD; o alvo recupera a diferença.']
     ] },
-  { name: 'Patrocinado', cost: 0, resumo: 'Uma companhia patrocina você: a cada nível de Tecnomancia, recebe um catálogo inteiro dela.',
+  { name: 'Patrocinado', cost: 0, pendente: true, resumo: 'Uma companhia patrocina você: a cada nível de Tecnomancia, recebe um catálogo inteiro dela.',
     passivas: [
       ['Companhia', 'Escolha uma companhia que patrocina você (por exemplo, Wathrever, Tnnaks, Live Service ou Pinger). Ela vale para todos os níveis.'],
       ['Catálogos', 'A cada nível de Tecnomancia, escolha um catálogo da companhia, como todas as armas dela ou todas as armaduras dela, e conheça todos os componentes desse catálogo. Cada nível dá um catálogo diferente.'],
       ['Categorias universais', 'Propriedades, acessórios e mods não têm patrocinador, porque o valor deles é mecânico. Para eles, o catálogo é um tipo de arma: todos os de armas corpo a corpo ou todos os de armas de fogo.']
     ] },
-  { name: 'Insano', cost: 0, resumo: 'Conhece dispositivos de qualquer lista: a cada nível, Essência ou Operações componentes, o que for maior.',
+  { name: 'Insano', cost: 0, pendente: true, resumo: 'Conhece dispositivos de qualquer lista: a cada nível, Essência ou Operações componentes, o que for maior.',
     passivas: [
       ['Dispositivos', 'A cada nível de Tecnomancia, escolha dispositivos de qualquer lista (Poderes, Equipamento, Propriedades, Mods, Próteses e módulos): você conhece um número de componentes igual à sua Essência ou às suas Operações, o que for maior.'],
       ['Retroativo', 'O número usa os valores atuais: quando a Essência ou Operações sobem, ele sobe junto em todos os níveis já comprados, e você escolhe os componentes novos.']
@@ -488,7 +488,7 @@ window.VORTEX_REGRAS = {
     {
       id: 'cura', title: 'Cura', group: 'Combate',
       blocks: [
-        ['p', 'Recuperar **Pontos de Vida (PV)**, **Escudo (E)** e **Blindagem (BL)** usa um método específico para cada recurso, mas todos seguem a mesma regra geral: com o item certo, você faz um **teste da perícia indicada** contra a **CD do alvo**. Curar custa uma **ação completa** (veja [Ações](acoes#Normais)).'],
+        ['p', 'Recuperar **Pontos de Vida (PV)**, **Escudo (E)** e **Blindagem (BL)** usa um método específico para cada recurso, mas todos seguem a mesma regra geral: com o item certo, você faz um **teste da perícia indicada** contra a **CD do alvo**. Curar custa uma **ação padrão** (veja [Ações](acoes#Normais)).'],
 
         ['h2', 'Classe de Dificuldade (CD)'],
         ['p', 'A cura não usa a tabela geral de CD (veja [Testes e Dados](testes-e-dados#Classe de Dificuldade (CD))): a CD depende de quanto falta do recurso. Se ele estiver com **menos da metade** do máximo, a **CD é 10**; caso contrário, a **CD é 6**.'],
@@ -1068,6 +1068,8 @@ window.VORTEX_REGRAS = {
     {
       id: 'origens', title: 'Origens', group: 'Personagem',
       blocks: [
+        ['p', '**Itens iniciais ou Cronos.** Todo personagem começa com **1.500 Cronos**. Na criação, você escolhe: leva o **kit da sua origem** no lugar desse dinheiro, ou fica com os 1.500 Cronos para comprar o que quiser. O kit deve valer o mesmo que os Cronos iniciais: se o kit valer menos, você recebe em Cronos o valor que falta.'],
+        ['example', 'Um kit que vale 1.397 Cronos dá também 103 Cronos.'],
         ['card', 'Exilado Urbano', [
           ['p', 'Vivendo nas ruínas das cidades corporativas, sobreviveu nas sombras, roubando energia, vendendo informações e lidando com o submundo.'],
           ['p', 'Itens iniciais:'],
@@ -1337,7 +1339,7 @@ window.VORTEX_REGRAS = {
           ['table', ['Raridade do componente', 'Custo em PE'], TECNO_RARIDADE],
           ['example', 'Com Precisão 2, um ataque a alcance Médio: base Ataque (grátis) + Alcance duas vezes (toque → Curto → Médio) = 2 PE e 2 implementos, o máximo com Precisão 2. Com Precisão 3, ainda caberia uma Área (+2 PE).'],
           ['h3', 'Tipo de tecnomante (um por jogador)'],
-          ['p', 'Define de onde vêm os seus componentes.'],
+          ['p', 'Define de onde vêm os seus componentes. **Por enquanto, só o Engenheiro está em uso**; o Patrocinado e o Insano ficam descritos aqui, mas voltam depois.'],
           ['p', '**Engenheiro.** Característica do Engenheiro: a primeira coisa que ele escolhe é o atributo chave, **Precisão ou Essência**, que vale para toda a sua Tecnomancia (todas as listas e níveis). A cada nível de Tecnomancia, escolha uma lista de componentes. Você conhece um número de componentes da lista igual a atributo chave + Operações, e eles servem de base Item ou de implementos especiais. Escolher de novo uma lista que já tem dá mais atributo chave + Operações componentes dela.'],
           ['example', 'O Engenheiro compra Tecnomancia: escolhe Precisão como atributo chave, o modo Instantâneo e a lista Equipamento. Com Precisão 2 e Operações 1, conhece 3 itens (por exemplo, uma armadura, uma arma e uma granada).'],
           ['p', '**É retroativo:** o número de conhecidos usa os valores atuais. Quando o atributo chave ou Operações sobem, ele sobe junto em todas as listas e níveis já comprados, e você escolhe os componentes novos.'],
