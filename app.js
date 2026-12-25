@@ -12307,7 +12307,8 @@ const FIREBASE_CONFIG = {
     const kinds = /arma de fogo|pistola|rifle|fuzil|espingarda|escopeta|metralhadora|revolver/.test(t) ? ['arma-fogo'].concat(/lamina|espada|faca/.test(t) ? ['arma-melee'] : [])
       : /lamina|espada|faca|machado|marreta/.test(t) ? ['arma-melee']
       : /armadura|vestimenta|protecao/.test(t) ? ['armadura'] : INVENTORY_KINDS;
-    return { text, opts, detail, kinds, comum: /comum|basic|simples|improvisad/.test(t), free: /a escolha/.test(t) };
+    return { text, opts, detail, kinds, comum: /comum|basic|simples|improvisad/.test(t), free: /a escolha/.test(t),
+      teto: parseInt((/ate ([\d.]+) cronos/.exec(t) || ['', '0'])[1].replace(/\./g, ''), 10) || 0 }; // "até 450 Cronos": preço máximo da escolha
   }
   function gearFor(origin) { // estado da tela, refeito quando a origem muda
     const g = wz.gear;
@@ -12467,7 +12468,7 @@ const FIREBASE_CONFIG = {
         swap.addEventListener('click', async () => {
           const e = await openPicker({ title: 'Item do kit: ' + l.opts.join(' ou '), kinds: l.kinds,
             chips: (l.kinds === INVENTORY_KINDS ? [] : l.kinds.map(kindTitle)).concat(l.comum ? ['Comum'] : []),
-            filter: (x) => l.kinds.indexOf(x.kind) >= 0 && (!l.comum || !x.values || !x.values.raridade || x.values.raridade === 'Comum') });
+            filter: (x) => l.kinds.indexOf(x.kind) >= 0 && (!l.comum || !x.values || !x.values.raridade || x.values.raridade === 'Comum') && (!l.teto || priceOf(x) <= l.teto) });
           if (!e || !wz) return;
           l.bank = e;
           l.take = true;

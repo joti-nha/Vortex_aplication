@@ -1074,9 +1074,9 @@ window.VORTEX_REGRAS = {
           ['p', 'Vivendo nas ruínas das cidades corporativas, sobreviveu nas sombras, roubando energia, vendendo informações e lidando com o submundo.'],
           ['p', 'Itens iniciais:'],
           ['ul', [
-            'Pink Fang ou Hammer F-12 (espada ou fuzil de assalto);',
-            'Pente médio padrão (para o fuzil);',
-            'Tnnak Blazer (armadura média);',
+            'Pink Fang ou Storm SM-5 (espada ou submetralhadora);',
+            'Pente médio padrão (para a submetralhadora);',
+            'Tnnaks Jackt (armadura leve);',
             '1 comunicador portátil;',
             '1 injetor de estímulo (restaura 5 PE em troca de 5 PV, uma vez por cena).'
           ]]
@@ -1085,12 +1085,10 @@ window.VORTEX_REGRAS = {
           ['p', 'Viveu entre os destroços das zonas externas, endurecido e acostumado a negociar por munição.'],
           ['p', 'Itens iniciais:'],
           ['ul', [
-            '1 arma de fogo comum (à escolha);',
+            '1 arma de fogo comum (à escolha, até 450 Cronos);',
             'Pente leve padrão ou Pente médio padrão ou Caixa de cartuchos (a que servir na arma);',
             'Tnnaks Jackt (armadura leve);',
-            'Núcleo comum +2;',
-            'Kit Técnico LS-2;',
-            'Kit Médico LS-1.'
+            'Núcleo comum +2.'
           ]]
         ]],
         ['card', 'Engenheiro', [
@@ -1098,7 +1096,7 @@ window.VORTEX_REGRAS = {
           ['p', 'Itens iniciais:'],
           ['ul', [
             'Kit Técnico LS-2 (ferramenta multifunção);',
-            'Pulse P-01 ou Carbine R-10 (pistola ou rifle);',
+            'Pulse P-01 (pistola);',
             'Pente leve padrão;',
             '1 ano de Chirlez backup (guarda até 20 itens digitais);',
             'Tnnaks Jackt (armadura leve).'
@@ -1111,19 +1109,17 @@ window.VORTEX_REGRAS = {
             'Kit Médico LS-1;',
             'Pulse P-01 (pistola comum);',
             'Pente leve padrão;',
-            'Tnnaks Jackt (armadura leve);',
-            'Nano Purificador (1 dose).'
+            'Tnnaks Jackt (armadura leve).'
           ]]
         ]],
         ['card', 'Caçador de Recompensas', [
           ['p', 'Vive de contratos: rastreia fugitivos pelas zonas externas e só recebe se trouxer o alvo, vivo ou não.'],
           ['p', 'Itens iniciais:'],
           ['ul', [
-            'Iron Revolver ER-2 ou Carbine R-10;',
-            'Caixa de cartuchos ou Pente leve padrão (cartuchos para o revólver, pente para a Carbine);',
+            'Iron Revolver ER-2 ou Pulse P-01;',
+            'Caixa de cartuchos ou Pente leve padrão (cartuchos para o revólver, pente para a Pulse);',
             'Static Candy (granada elétrica);',
-            'Tnnaks Jackt (armadura leve);',
-            'Mochila pequena.'
+            'Tnnaks Jackt (armadura leve).'
           ]]
         ]],
         ['card', 'Ex-Soldado Corporativo', [
@@ -1132,9 +1128,7 @@ window.VORTEX_REGRAS = {
           ['ul', [
             'Storm SM-5 ou Crusher SG-4;',
             'Pente médio padrão ou Caixa de cartuchos (pente para a Storm, cartuchos para a Crusher);',
-            'Tnnak Blazer (armadura média);',
-            'Pink Pop (granada de fragmentação);',
-            'Kit Médico LS-1.'
+            'Tnnaks Jackt (armadura leve).'
           ]]
         ]],
         ['card', 'Fantasma da Rede', [
@@ -1153,10 +1147,9 @@ window.VORTEX_REGRAS = {
           ['p', 'Lutou em arenas clandestinas pelo entretenimento das elites e saiu de lá com cicatrizes, fama e pouca paciência.'],
           ['p', 'Itens iniciais:'],
           ['ul', [
-            'Kiss Hammer ou Bubblegum Hatchet;',
-            'Tnnak Blazer (armadura média);',
-            'Pink Veil (escudo energético);',
-            'Kit Médico LS-1.'
+            'Bubblegum Hatchet (machadinha);',
+            'Tnnaks Jackt (armadura leve);',
+            'Pink Veil (escudo energético).'
           ]]
         ]],
         ['card', 'Sucateiro', [
@@ -1165,7 +1158,7 @@ window.VORTEX_REGRAS = {
           ['ul', [
             'Kit Técnico LS-2;',
             'Bubblegum Hatchet (machadinha);',
-            'Mochila média;',
+            'Mochila pequena;',
             'Tnnaks Jackt (armadura leve);',
             '1 sucata de núcleo (pode ser vendida ou usada como peça).'
           ]]
