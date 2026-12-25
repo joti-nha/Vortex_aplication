@@ -2376,7 +2376,8 @@ const FIREBASE_CONFIG = {
 
   /* =====================================================================
      7. TELAS: navegação por endereço
-        #/home  #/novo  #/personagens  #/bestiario  #/campanhas  #/itens  #/mapas/MESA
+        #/home  #/novo  #/personagens  #/bestiario  #/campanhas  #/itens
+        #/mapas  #/mapas/mapa/ID  #/mapas/pack/ID  #/mapas/CÓDIGO-DA-MESA
         #/character/ID  #/campaign/ID  #/rules/TÓPICO
      ===================================================================== */
   const views = {};
@@ -2402,7 +2403,6 @@ const FIREBASE_CONFIG = {
 
     if (name !== 'rules') rulesFromHelp = false;
     $('#conteudo').classList.toggle('container--wide', name === 'rules'); // as regras usam a largura toda
-    $('#conteudo').classList.toggle('container--cheio', name === 'mapas'); // o Fluxo ocupa a tela toda
     $('#rules-fab').hidden = name !== 'rules';
     const target = $('[data-screen="' + name + '"]');
     $$('[data-screen]').forEach((s) => { s.hidden = s !== target; });
@@ -2808,33 +2808,16 @@ const FIREBASE_CONFIG = {
     toast('Nome do perfil salvo.');
   });
 
-  /* ---------- Mapas (o Fluxo, num iframe) ----------
-     O código dele fica em tools/fluxo e o compilado em fluxo/. Ele pergunta aqui qual perfil está aberto. */
-  window.vortexPerfil = () => (profile ? { code: profile.code, name: profile.name } : null);
-  const FLUXO_VERSAO = 243; // subir junto com o ?v= quando fluxo/ for recompilado
-  let fluxoCode = ''; // perfil do iframe carregado
-  views.mapas = async function showMapas(mesa) {
-    const box = $('#mapas-quadro');
-    $('#mapas-login').hidden = Boolean(profile);
-    box.hidden = !profile;
-    if (!profile || fluxoCode !== profile.code) { box.replaceChildren(); fluxoCode = ''; } // outro perfil: nada do anterior fica aberto
-    if (!profile) return;
-    if (!box.firstChild) {
-      fluxoCode = profile.code;
-      const f = document.createElement('iframe');
-      f.className = 'mapas-quadro__app';
-      f.title = 'Criador de mapas';
-      f.allow = 'clipboard-write; fullscreen; camera';
-      f.src = 'fluxo/index.html?v=' + FLUXO_VERSAO + (mesa ? '&mesa=' + encodeURIComponent(mesa) : '');
-      box.append(f);
-    } else if (mesa && box.firstChild.contentWindow.fluxoAbrirMesa) {
-      box.firstChild.contentWindow.fluxoAbrirMesa(mesa);
-    }
-    // o iframe fica vivo ao trocar de aba, para não perder um mapa ainda não salvo; sem a mesa no
-    // endereço, voltar para cá não reabre a mesa por cima dele
-    if (mesa) { history.replaceState(null, '', '#/mapas'); routeHash = '#/mapas'; }
+  /* ---------- Mapas (mapas.js) ---------- */
+  views.mapas = async function showMapas(param) {
+    onLeave = window.VORTEX_MAPAS.leave;
+    await window.VORTEX_MAPAS.show(param);
   };
-  $('#mapas-entrar').addEventListener('click', () => openLogin(location.hash.replace(/^#\/?/, '').split('/').slice(0, 2)));
+  window.VORTEX_MAPAS.init({
+    root: $('#mapas-raiz'), db: () => db, profile: () => profile,
+    h, go, plural, toast, errorMessage, rollTest, loadChars, copyText, openLogin, openDialog, closeDialog, askConfirm, CODE_ALPHABET,
+    fullScreen: (on) => $('#conteudo').classList.toggle('container--cheio', on)
+  });
 
   views.perfil = async function showPerfil() {
     renderThemes();

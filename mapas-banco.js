@@ -1,0 +1,218 @@
+/* =====================================================================
+   VORTEX | mapas-banco.js
+   Onde a aba Mapas guarda as coisas, no Firebase do Vortex ou neste aparelho
+   (modo local), e os packs iniciais, que vêm no código e não gastam leituras.
+
+   profiles/{código}/mapData/account      { owner, tables: [{ code, name, gm }], packs: [id] }
+   profiles/{código}/mapAssets/{id}       mapa, token, objeto ou estrutura do perfil
+   mapTables/{código da mesa}             ajustes da mesa; dentro dela: floors, items e rolls
+   mapPacks/{id} + /assets/{id}           packs; public = aparece para todos
+   mapImages/{id}                         { data } imagem reduzida, só criada, nunca trocada
+
+   owner é um id sorteado por perfil. Mesas e packs são lidos por outras pessoas,
+   então o código do perfil nunca vai neles.
+   ===================================================================== */
+(function () {
+  'use strict';
+
+  const clone = (o) => JSON.parse(JSON.stringify(o)); // também tira os undefined, que o Firestore recusa
+  const newId = () => Array.from(crypto.getRandomValues(new Uint8Array(10)), (b) => 'abcdefghijkmnpqrstuvwxyz23456789'[b % 32]).join('');
+
+  /* ---------- 1. ARMAZENAMENTO ----------
+     Os dois têm os mesmos métodos. Os caminhos são os do Firestore ("a/b/c/d").
+     opts da lista: { where: [campo, valor], order: [campo, 'desc'], limit } */
+  function cloudStore(fs) {
+    const query = (path, opts) => {
+      let q = fs.collection(path);
+      if (opts && opts.where) q = q.where(opts.where[0], '==', opts.where[1]);
+      if (opts && opts.order) q = q.orderBy(opts.order[0], opts.order[1]);
+      return opts && opts.limit ? q.limit(opts.limit) : q;
+    };
+    const toDoc = (s) => Object.assign(s.data(), { id: s.id });
+    return {
+      get: async (path) => { const s = await fs.doc(path).get(); return s.exists ? toDoc(s) : null; },
+      list: async (path, opts) => (await query(path, opts).get()).docs.map(toDoc),
+      set: (path, data) => fs.doc(path).set(clone(data)),
+      merge: (path, data) => fs.doc(path).set(clone(data), { mergeFields: Object.keys(data) }),
+      remove: (path) => fs.doc(path).delete(),
+      // writes: [{ path, data }]; data null apaga
+      async batch(writes) {
+        for (let i = 0; i < writes.length; i += 400) { // o Firestore aceita até 500 por vez
+          const b = fs.batch();
+          writes.slice(i, i + 400).forEach((w) => { if (w.data) b.set(fs.doc(w.path), clone(w.data)); else b.delete(fs.doc(w.path)); });
+          await b.commit();
+        }
+      },
+      watch: (path, cb, fail) => fs.doc(path).onSnapshot((s) => {
+        if (!s.exists && s.metadata.fromCache) return; // ainda não chegou do servidor
+        cb(s.exists ? toDoc(s) : null);
+      }, fail),
+      watchList: (path, opts, cb, fail) => query(path, opts).onSnapshot((s) => cb(s.docs.map(toDoc)), fail)
+    };
+  }
+
+  function localStore() {
+    const PRE = 'vortex.maps.v1/';
+    const watchers = new Set();
+    const read = (path) => { const raw = localStorage.getItem(PRE + path); return raw ? Object.assign(JSON.parse(raw), { id: path.split('/').pop() }) : null; };
+    const list = (path, opts) => {
+      const o = opts || {};
+      let out = [];
+      for (let i = 0; i < localStorage.length; i++) {
+        const key = localStorage.key(i);
+        if (key.indexOf(PRE + path + '/') === 0 && key.indexOf('/', PRE.length + path.length + 1) < 0) out.push(read(key.slice(PRE.length)));
+      }
+      if (o.where) out = out.filter((d) => d[o.where[0]] === o.where[1]);
+      if (o.order) out.sort((a, b) => (a[o.order[0]] - b[o.order[0]]) * (o.order[1] === 'desc' ? -1 : 1));
+      return o.limit ? out.slice(0, o.limit) : out;
+    };
+    const write = (path, data) => {
+      if (!data) { localStorage.removeItem(PRE + path); return; }
+      try { localStorage.setItem(PRE + path, JSON.stringify(data)); }
+      catch (e) { throw Object.assign(new Error('Este aparelho está sem espaço para guardar mais mapas.'), { shown: true }); }
+    };
+    const notify = (paths) => watchers.forEach((w) => { if (paths.some((p) => p === w.path || p.slice(0, p.lastIndexOf('/')) === w.path)) w.run(); });
+    window.addEventListener('storage', (ev) => { if (ev.key && ev.key.indexOf(PRE) === 0) notify([ev.key.slice(PRE.length)]); }); // outras abas
+    const watch = (path, run) => { const w = { path, run }; watchers.add(w); setTimeout(() => { if (watchers.has(w)) run(); }); return () => watchers.delete(w); };
+    const store = {
+      get: async (path) => read(path),
+      list: async (path, opts) => list(path, opts),
+      async batch(writes) { writes.forEach((w) => write(w.path, w.data)); notify(writes.map((w) => w.path)); },
+      set: (path, data) => store.batch([{ path, data }]),
+      merge: (path, data) => store.batch([{ path, data: Object.assign({}, read(path), data) }]),
+      remove: (path) => store.batch([{ path, data: null }]),
+      watch: (path, cb) => watch(path, () => cb(read(path))),
+      watchList: (path, opts, cb) => watch(path, () => cb(list(path, opts)))
+    };
+    return store;
+  }
+
+  /* ---------- 2. CONTA, BIBLIOTECA E IMAGENS ---------- */
+  /* Um item da biblioteca: { id, kind, name, folder, thumb, body, updatedAt }
+     kind: 'map' | 'token' | 'obj' | 'set'. body é o conteúdo em JSON: assim o Firestore não
+     cria um índice para cada célula e cada traço do mapa. */
+  const MAX_BODY = 900000;
+  const packAsset = (a) => {
+    const body = JSON.stringify(a.data);
+    if (body.length > MAX_BODY) throw Object.assign(new Error('Este mapa ficou grande demais para salvar. Divida em dois ou apague alguns desenhos.'), { shown: true });
+    return { kind: a.kind, name: a.name, folder: a.folder || '', thumb: a.thumb || '', body, updatedAt: Date.now() };
+  };
+  const openAsset = (d) => ({ id: d.id, kind: d.kind, name: d.name, folder: d.folder || '', thumb: d.thumb || '', updatedAt: d.updatedAt || 0, data: JSON.parse(d.body) });
+
+  function createBank(store, code) {
+    const home = 'profiles/' + code + '/';
+    const images = new Map();
+    let account = null;
+    const bank = {
+      store,
+      async account() {
+        if (account) return account;
+        account = await store.get(home + 'mapData/account');
+        if (!account) {
+          account = { owner: newId(), tables: [], packs: [] };
+          try { await store.set(home + 'mapData/account', account); } catch (e) { account = null; throw e; }
+        }
+        return account;
+      },
+      async saveAccount(patch) { Object.assign(await bank.account(), patch); return store.merge(home + 'mapData/account', patch); },
+      // a mesa mais recente fica em cima
+      async rememberTable(t) { const a = await bank.account(); return bank.saveAccount({ tables: [t].concat(a.tables.filter((x) => x.code !== t.code)).slice(0, 60) }); },
+      async forgetTable(tableCode) { const a = await bank.account(); return bank.saveAccount({ tables: a.tables.filter((x) => x.code !== tableCode) }); },
+
+      assets: async (pack) => (await store.list(pack ? 'mapPacks/' + pack + '/assets' : home + 'mapAssets')).map(openAsset).sort((a, b) => a.name.localeCompare(b.name, 'pt-BR')),
+      async asset(id) { const d = await store.get(home + 'mapAssets/' + id); return d && openAsset(d); },
+      saveAsset: async (a, pack) => { const id = a.id || newId(); await store.set((pack ? 'mapPacks/' + pack + '/assets/' : home + 'mapAssets/') + id, packAsset(a)); return id; },
+      removeAsset: (id, pack) => store.remove((pack ? 'mapPacks/' + pack + '/assets/' : home + 'mapAssets/') + id),
+
+      async addImage(data) { const id = newId(); await store.set('mapImages/' + id, { data }); images.set(id, data); return 'img:' + id; },
+      async imageData(ref) { // "img:ID" vira o conteúdo; endereço comum passa direto
+        if (ref.indexOf('img:') !== 0) return ref;
+        const id = ref.slice(4);
+        if (!images.has(id)) { const d = await store.get('mapImages/' + id); images.set(id, d ? d.data : ''); }
+        return images.get(id);
+      },
+
+      myPacks: async () => store.list('mapPacks', { where: ['owner', (await bank.account()).owner] }),
+      publicPacks: () => store.list('mapPacks', { where: ['public', true], limit: 100 }),
+      pack: (id) => store.get('mapPacks/' + id),
+      savePack: (id, data) => store.merge('mapPacks/' + id, Object.assign({ updatedAt: Date.now() }, data)),
+      async removePack(id) {
+        const list = await store.list('mapPacks/' + id + '/assets');
+        await store.batch(list.map((a) => ({ path: 'mapPacks/' + id + '/assets/' + a.id, data: null })).concat({ path: 'mapPacks/' + id, data: null }));
+      },
+      async removeTable(tableCode) {
+        const base = 'mapTables/' + tableCode;
+        const parts = await Promise.all(['floors', 'items', 'rolls'].map(async (sub) => (await store.list(base + '/' + sub)).map((d) => ({ path: base + '/' + sub + '/' + d.id, data: null }))));
+        await store.batch([].concat(...parts, { path: base, data: null }));
+      }
+    };
+    return bank;
+  }
+
+  /* Reduz uma imagem do aparelho até caber num documento. transparent: guarda o fundo transparente */
+  async function shrinkImage(file, maxSide, transparent) {
+    const url = URL.createObjectURL(file);
+    try {
+      const img = new Image();
+      await new Promise((resolve, reject) => { img.onload = resolve; img.onerror = () => reject(Object.assign(new Error('Não consegui abrir essa imagem. Use JPG, PNG ou WebP.'), { shown: true })); img.src = url; });
+      let side = Math.min(maxSide, Math.max(img.naturalWidth, img.naturalHeight));
+      let quality = 0.85;
+      for (;;) {
+        const fit = side / Math.max(img.naturalWidth, img.naturalHeight);
+        const cv = document.createElement('canvas');
+        cv.width = Math.max(1, Math.round(img.naturalWidth * fit));
+        cv.height = Math.max(1, Math.round(img.naturalHeight * fit));
+        cv.getContext('2d').drawImage(img, 0, 0, cv.width, cv.height);
+        const data = cv.toDataURL(transparent ? 'image/webp' : 'image/jpeg', quality);
+        if (data.length <= MAX_BODY) return data;
+        if (quality > 0.6) quality -= 0.12; else side = Math.round(side * 0.8);
+      }
+    } finally { URL.revokeObjectURL(url); }
+  }
+
+  /* ---------- 3. PACKS INICIAIS ---------- */
+  const CATEGORIES = ['Aliado', 'Inimigo', 'NPC', 'Criatura'];
+  const NICHES = ['Fantasia', 'Masmorra', 'Natureza', 'Cidade', 'Sci-fi', 'Horror'];
+  // nome, pasta, categoria, tamanho, cor, corpo, precisão, essência, perícias, vida, descrição
+  const token = (name, folder, cat, size, color, corpo, precisao, essencia, skills, life, note) => ({
+    kind: 'token', name, folder,
+    data: { k: 'token', name, cat, size, color, attrs: { corpo, precisao, essencia }, skills: skills.map(([n, val]) => ({ name: n, val })), bars: [{ name: 'Vida', now: life, max: life }], note }
+  });
+  const obj = (name, folder, emoji, w, h) => ({ kind: 'obj', name, folder, data: { k: 'obj', name, emoji, w: w || 1, h: h || 1 } });
+  const part = (emoji, x, y, w, h) => ({ k: 'obj', emoji, x, y, w, h });
+  const SEED_PACKS = [
+    { id: 'seed-herois', name: 'Heróis do Vórtice', niche: 'Fantasia', color: '#8b5cf6', desc: 'Quatro aventureiros prontos para começar uma campanha.', assets: [
+      token('Cavaleira Errante', 'Linha de frente', 'Aliado', 1, '#3b82f6', 3, 1, 0, [['Atletismo', 2], ['Intimidação', 1]], 14, 'Guerreira de armadura pesada que protege os aliados na linha de frente.'),
+      token('Arqueiro Élfico', 'À distância', 'Aliado', 1, '#22c55e', 1, 3, 1, [['Pontaria', 2], ['Furtividade', 1]], 10, 'Atirador ágil que prefere manter distância.'),
+      token('Mago do Vórtice', 'À distância', 'Aliado', 1, '#8b5cf6', 0, 1, 3, [['Arcanismo', 2], ['Conhecimento', 2]], 8, 'Estudioso das energias do Vórtice; frágil, mas devastador.'),
+      token('Clériga da Aurora', 'Suporte', 'Aliado', 1, '#b7860b', 1, 1, 3, [['Cura', 2], ['Persuasão', 1]], 11, 'Curandeira devota que protege o grupo com bênçãos de luz.')
+    ] },
+    { id: 'seed-bestiario', name: 'Bestiário Inicial', niche: 'Fantasia', color: '#ef4444', desc: 'Inimigos e criaturas para os primeiros combates.', assets: [
+      token('Goblin Saqueador', 'Humanoides', 'Inimigo', 1, '#5c8a14', 1, 2, 0, [['Furtividade', 2]], 6, 'Pequeno, covarde e sempre em bando.'),
+      token('Ogro da Ponte', 'Humanoides', 'Inimigo', 2, '#a16207', 4, 0, 0, [['Atletismo', 2]], 22, 'Cobra pedágio de quem atravessa a ponte.'),
+      token('Esqueleto Guardião', 'Mortos-vivos', 'Inimigo', 1, '#7c8591', 2, 1, 0, [['Lâminas', 1]], 8, 'Morto-vivo que vigia criptas antigas.'),
+      token('Dragão de Cinzas', 'Chefes', 'Inimigo', 3, '#ef4444', 4, 2, 3, [['Sopro', 3], ['Voo', 2]], 40, 'Dragão jovem que sopra brasas sufocantes.'),
+      token('Lobo das Sombras', 'Feras', 'Criatura', 1, '#374151', 2, 2, 1, [['Rastrear', 2]], 9, 'Caça em matilha e some na escuridão.'),
+      token('Aranha Gigante', 'Feras', 'Criatura', 2, '#6b21a8', 2, 2, 0, [['Escalar', 3]], 15, 'Tece teias que prendem quem entra em seu covil.'),
+      token('Golem de Pedra', 'Constructos', 'Criatura', 2, '#78716c', 4, 0, 1, [], 30, 'Construto lento e resistente, ativado por runas.')
+    ] },
+    { id: 'seed-vila', name: 'Taverna da Vila', niche: 'Cidade', color: '#f97316', desc: 'NPCs e mobília para cenas na cidade.', assets: [
+      token('Taverneiro Bartolo', 'NPCs', 'NPC', 1, '#c2570c', 2, 0, 0, [['Boatos', 3]], 10, 'Sabe de todos os boatos da região.'),
+      token('Mercadora Itinerante', 'NPCs', 'NPC', 1, '#0f8b7f', 0, 1, 1, [['Negociar', 3]], 8, 'Carroça cheia de itens raros (e preços salgados).'),
+      obj('Barril', 'Mobília', '🛢️'), obj('Cadeira', 'Mobília', '🪑'), obj('Cama', 'Mobília', '🛏️', 1, 2), obj('Caneca', 'Utensílios', '🍺')
+    ] },
+    { id: 'seed-floresta', name: 'Floresta Antiga', niche: 'Natureza', color: '#22c55e', desc: 'Árvores, rochas e um acampamento pronto.', assets: [
+      obj('Pinheiro', 'Vegetação', '🌲', 2, 2), obj('Carvalho', 'Vegetação', '🌳', 2, 2), obj('Arbusto', 'Vegetação', '🌿'), obj('Cogumelos', 'Vegetação', '🍄'),
+      obj('Rocha', 'Terreno', '🪨'), obj('Tronco caído', 'Terreno', '🪵', 2, 1), obj('Fogueira', 'Acampamento', '🔥'),
+      { kind: 'set', name: 'Acampamento', folder: 'Acampamento', data: { w: 4, h: 3, items: [part('⛺', 0, -0.5, 2, 2), part('🔥', 0, 1, 1, 1), part('🪵', -1.5, 1, 1, 1), part('🪵', 1.5, 1, 1, 1)] } }
+    ] },
+    { id: 'seed-masmorra', name: 'Masmorra Básica', niche: 'Masmorra', color: '#a8a29e', desc: 'Portas, baús, armadilhas e uma sala do tesouro.', assets: [
+      obj('Porta', 'Passagens', '🚪'), obj('Alçapão', 'Passagens', '🕳️'), obj('Baú', 'Tesouro', '🧰'), obj('Ossada', 'Decoração', '💀'),
+      obj('Vela', 'Decoração', '🕯️'), obj('Correntes', 'Decoração', '⛓️'), obj('Estátua', 'Decoração', '🗿', 1, 2),
+      { kind: 'set', name: 'Sala do tesouro', folder: 'Tesouro', data: { w: 4, h: 3, items: [{ k: 'rect', x: 0, y: 0, w: 4, h: 3, color: '#78716c', width: 0.12 }, part('🧰', 0, -0.2, 1, 1), part('🕯️', -1.6, -1.1, 0.5, 0.5), part('🕯️', 1.6, -1.1, 0.5, 0.5), part('🚪', 0, 1.2, 0.6, 0.6)] } }
+    ] }
+  ];
+  SEED_PACKS.forEach((p) => { p.seed = true; p.author = 'Vortex'; p.assets.forEach((a, i) => { a.id = p.id + '-' + i; }); });
+
+  window.VORTEX_MAPAS_BANCO = { cloudStore, localStore, createBank, shrinkImage, newId, clone, CATEGORIES, NICHES, SEED_PACKS };
+})();
