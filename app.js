@@ -9522,7 +9522,7 @@ const FIREBASE_CONFIG = {
     const out = [h('p', 'block__hint', 'Nível de Tecnomancia ' + lvl + (tipo ? ' · ' + tipo.name : '') + ' · Operações ' + ops + '. Um efeito ativo por modo de ação; até ' + plural(lvl, 'implemento especial', 'implementos especiais') + ' por operação.'),
       h('p', 'tec__modes', h('strong', '', 'Modos de ação: '), modes.length ? modes.join(', ') : 'nenhum ainda.', ' ', tecLevelBtn(sheetChar, p, 'tec-nivel'))];
     if (!lvl || !tipo) {
-      out.push(h('p', 'empty', !lvl ? 'Compre um nível de Tecnomancia (um modo de ação) na aba Poderes.' : 'Escolha o tipo de tecnomante (Engenheiro ou Patrocinado) na aba Poderes.'));
+      out.push(h('p', 'empty', !lvl ? 'Compre um nível de Tecnomancia (um modo de ação) na aba Poderes.' : 'Escolha o tipo de tecnomante na aba Poderes.'));
     } else if (tipo.name === 'Engenheiro') {
       const picks = tecnoPicks(p);
       const known = p.conhecidos && typeof p.conhecidos === 'object' ? p.conhecidos : {};
@@ -12147,6 +12147,13 @@ const FIREBASE_CONFIG = {
       const target = await db.getCampaign(code);
       if (target && !(await passGate(target))) return;
       const camp = await db.joinCampaign(code, sheetChar.id);
+      const ss = sheetChar.sheet;
+      if (ss && ss.startCronos !== undefined && !(ss.money && ss.money[camp.id] !== undefined)) { // dinheiro inicial da ficha nesta campanha
+        ss.money = Object.assign({}, ss.money);
+        ss.money[camp.id] = Math.max(0, num(ss.startCronos));
+        changed();
+        flushSave();
+      }
       profileSet('chars', sheetChar.id, true);
       profileSet('camps', camp.id, true);
       formAttach.reset();
@@ -12194,7 +12201,7 @@ const FIREBASE_CONFIG = {
     { id: 'atributos', tab: 'Atributos', title: 'Atributos', lead: '3 pontos para distribuir. Você pode baixar um atributo para –1 e ganhar +1 ponto. Máximo inicial: +3.' },
     { id: 'pericias', tab: 'Perícias', title: 'Perícias', lead: 'Escolha 2 perícias com +2 e 1 com +1, ou use a distribuição livre: os mesmos 5 pontos vão onde você quiser, até o limite de +3 por perícia. Toque numa perícia para subir o bônus.', search: true },
     { id: 'profs', tab: 'Proficiências', title: 'Proficiências', lead: 'Escolha 4 tipos de arma ou armadura em que o personagem é proficiente desde o início.', search: true },
-    { id: 'equip', tab: 'Itens iniciais', title: 'Itens iniciais', lead: 'Leve o kit da origem (trocando o que quiser por itens do banco) ou compre do banco com o dinheiro inicial, igual para todos.', search: true },
+    { id: 'equip', tab: 'Itens iniciais', title: 'Itens iniciais', lead: 'Leve o kit da origem no lugar dos Cronos iniciais (se valer menos, a diferença vem em Cronos), compre do banco com o dinheiro inicial ou fique só com os Cronos.', search: true },
     { id: 'resumo', tab: 'Resumo', title: 'Tudo pronto?', lead: 'Confira a ficha. Os recursos já saem calculados dos atributos.' }
   ];
   const STEP = {};
@@ -12286,7 +12293,8 @@ const FIREBASE_CONFIG = {
   }
 
   /* ---------- Itens iniciais: kit da origem ou compra por preço ----------
-     Todo personagem começa com START_CRONOS (1.500 Cronos: uma arma comum mais uma armadura leve comum). */
+     Todo personagem começa com START_CRONOS (1.500 Cronos: uma arma comum mais uma armadura leve comum).
+     O kit da origem entra no lugar desse dinheiro: se valer menos, a diferença vem em Cronos. */
   const priceOf = (e) => parseInt(String((e && e.values && e.values.preco) || '').replace(/[^0-9]/g, ''), 10) || 0;
   const invEntryFrom = (e) => Object.assign(slotSnap(e), { uid: uid(), slots: normSlots(e.slots), thumb: e.thumb || '', qty: 1, slot: '' });
   function parseOriginLine(text) {
@@ -12320,6 +12328,10 @@ const FIREBASE_CONFIG = {
     return list.find((x) => INVENTORY_KINDS.indexOf(x.kind) >= 0 && keys.indexOf(nameKey(x.name)) >= 0) || null;
   }
   const cartTotal = (g) => g.cart.reduce((t, e) => t + priceOf(e), 0);
+  // valor do kit: soma dos preços dos itens marcados que são do banco (texto sem item não tem preço)
+  const kitTotal = (g) => g.lines.filter((l) => l.take).reduce((t, l) => t + priceOf(gearPick(l)), 0);
+  // Cronos com que a ficha sai: o que sobra da compra, a diferença do kit ou o dinheiro inteiro
+  const gearCronos = (g) => Math.max(0, g.mode === 'preco' ? g.budget - cartTotal(g) : g.mode === 'kit' ? START_CRONOS - kitTotal(g) : START_CRONOS);
   // a opção escolhida numa linha "A ou B" vira o item do banco com esse nome, quando ele existe
   const gearPick = (l) => l.bank || (l.unbanked ? null : (gearLib || BUILTINS).find((x) => INVENTORY_KINDS.indexOf(x.kind) >= 0 && nameKey(x.name) === nameKey(l.opts[l.opt]))) || null;
   function gearEntries(g) { // o que entra no inventário ao concluir
@@ -12402,7 +12414,7 @@ const FIREBASE_CONFIG = {
         g.guideMissing = gi.filter((n) => !g.shop.some((e) => nameKey(e.name) === nameKey(n)));
       }
     }
-    const modes = [['kit', 'Kit da origem'], ['preco', 'Por preço'], ['nenhum', 'Nenhum']];
+    const modes = [['kit', 'Kit da origem'], ['preco', 'Por preço'], ['nenhum', 'Só Cronos']];
     const seg = h('div', 'segmented gear__modes', ...modes.map((m) => {
       const inp = h('input');
       inp.type = 'radio';
@@ -12416,7 +12428,7 @@ const FIREBASE_CONFIG = {
     body.append(seg);
     if (sheetChar.sheet.originItems) body.append(h('p', 'field__hint', 'Esta ficha já recebeu itens iniciais (' + sheetChar.sheet.originItems + '). O que você escolher aqui entra a mais no inventário.'));
 
-    if (g.mode === 'nenhum') { body.append(h('p', 'empty', 'Nenhum item inicial. Dá para pôr tudo depois pelo inventário.')); return; }
+    if (g.mode === 'nenhum') { body.append(h('p', 'empty', 'Sem itens iniciais: a ficha sai com os ' + fmtCronos(START_CRONOS) + ' Cronos inteiros, para gastar nas lojas da campanha.')); return; }
 
     if (g.mode === 'kit') {
       if (!origin) {
@@ -12480,6 +12492,12 @@ const FIREBASE_CONFIG = {
         renderSetup();
       });
       body.append(h('div', 'gear-line__acts', more));
+      const kv = kitTotal(g);
+      body.append(h('div', 'gear__budget',
+        h('p', 'setup__pool', 'Valor do kit: ', h('strong', '', fmtCronos(kv)), ' Cronos'),
+        h('p', 'setup__pool', 'Recebe em Cronos: ', h('strong', '', fmtCronos(gearCronos(g))))),
+        h('p', 'field__hint', 'O kit entra no lugar dos ' + fmtCronos(START_CRONOS) + ' Cronos iniciais. Se ele valer menos, a diferença vem em Cronos.' +
+          (g.lines.some((l) => l.take && !gearPick(l)) ? ' Itens que não são do banco não têm preço e não entram na conta.' : '')));
       return;
     }
 
@@ -12624,7 +12642,7 @@ const FIREBASE_CONFIG = {
     const skills = [];
     ATTRS.forEach((at) => SKILLS[at.id].forEach((sk) => { if (wz.skills[sk[0]]) skills.push(sk[1] + ' +' + wz.skills[sk[0]]); }));
     const g = wz.gear;
-    const money = g.mode === 'preco' ? fmtCronos(g.budget - cartTotal(g)) + ' de ' + fmtCronos(g.budget) + ' Cronos sobrando' : fmtCronos(START_CRONOS) + ' Cronos para gastar na loja';
+    const money = g.mode === 'preco' ? fmtCronos(g.budget - cartTotal(g)) + ' de ' + fmtCronos(g.budget) + ' Cronos sobrando' : fmtCronos(gearCronos(g)) + ' Cronos' + (g.mode === 'kit' ? ' (a diferença do kit)' : '');
     const stat = (k, v, cls) => h('div', 'cside__stat' + (cls ? ' ' + cls : ''), h('span', '', k), h('strong', '', v));
     const probs = allProblems().length;
     side.replaceChildren(
@@ -12876,9 +12894,11 @@ const FIREBASE_CONFIG = {
     dirty.add('origin'); dirty.add('age');
     const origin = originOf(wz.origin);
     const g = gearFor(origin);
+    const had = Boolean(s.originItems); // já recebeu os itens iniciais: o dinheiro inicial também já foi definido
     const got = gearEntries(g);
     got.forEach((e) => s.inventory.push(e));
     if (got.length) s.originItems = g.mode === 'preco' ? 'Compra inicial' : origin.name;
+    if (!had) s.startCronos = gearCronos(g); // entra como dinheiro em cada campanha em que a ficha entrar
     const guided = wz.guide && !(s.guide && s.guide.id === wz.guide.id && s.guide.name === wz.guide.name);
     if (guided) s.guide = guideFrom(wz.guide); // as folhas até os UP iniciais entram já no próximo desenho da ficha
     wz = null;
