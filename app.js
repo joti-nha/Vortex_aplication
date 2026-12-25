@@ -3490,7 +3490,7 @@ const FIREBASE_CONFIG = {
   const tecnoView = () => {
     const R = window.VORTEX_REGRAS || {};
     return [h('h3', 'entry__sub', 'Operação = base + implementos'),
-      h('p', 'pwview__efeito', 'Toda operação começa por uma base. Depois você soma implementos, pagando o PE de cada um. Numa operação, o número de implementos é no máximo o seu atributo chave, que vem do seu tipo de tecnomante (o Engenheiro escolhe Precisão ou Essência uma vez, para toda a Tecnomancia).'),
+      h('p', 'pwview__efeito', 'Toda operação começa por uma base. Depois você soma implementos, pagando o PE de cada um. Numa operação, o número de implementos é no máximo o seu atributo chave, que vem do seu tipo de tecnomante (o Engenheiro escolhe Precisão ou Essência uma vez, para toda a Tecnomancia; o Patrocinado e o Insano usam Essência).'),
       ruleTable(['Base', 'Custo', 'Como funciona'], R.tecnoBases || []),
       h('p', 'pwview__efeito', 'Dano: toda forma de causar dano segue a regra de ataque, com o multiplicador da cadência. Dado de dano ou dano que passa pela Defesa só vem de dano fixo ou dano de efeito de um componente conhecido, como o Sangramento ou o dano adicional de alguns itens.'),
       h('h3', 'entry__sub', 'Implementos padrão'),
@@ -9224,6 +9224,8 @@ const FIREBASE_CONFIG = {
      nível, uma lista. Conhece atributo chave + Operações componentes por nível da lista (retroativo).
      Fichas antigas guardavam um atributo por lista (p.chaves): vale o primeiro que houver. */
   const TECNO_CHAVES = [['precisao', 'Precisão'], ['essencia', 'Essência']];
+  // Patrocinado e Insano: o atributo chave é sempre Essência
+  const tecEssKey = (s) => 'Atributo chave: Essência ' + attrOf(s, 'essencia') + '. Até ' + plural(Math.max(0, attrOf(s, 'essencia')), 'implemento', 'implementos') + ' por operação.';
   const isKey = (k) => TECNO_CHAVES.some((c) => c[0] === k);
   const engKey = (p) => (p && isKey(p.chave) ? p.chave : (Object.values((p && p.chaves) || {}).find(isKey) || ''));
   function tecnoListRow(s, p, fid) {
@@ -9605,13 +9607,13 @@ const FIREBASE_CONFIG = {
         if (picked.length > got.length) toast('Cabem só ' + plural(cap, 'dispositivo', 'dispositivos') + '. Ficaram os ' + got.length + ' primeiros.');
         changed();
       });
-      const info = 'Conhecidos: ' + have.length + ' de ' + cap + ' (' + (lvl > 1 ? lvl + ' níveis × ' : '') + fanPer(s) + ': Essência ' + attrOf(s, 'essencia') + ' ou Operações ' + ops + ', o maior; retroativo: sobe junto quando a Essência ou Operações sobem). Dispositivos de qualquer lista.' + (have.length > cap ? ' Passou do limite: tire ' + (have.length - cap) + '.' : '');
+      const info = 'Conhecidos: ' + have.length + ' de ' + cap + ' (' + (lvl > 1 ? lvl + ' níveis × ' : '') + fanPer(s) + ': Essência ' + attrOf(s, 'essencia') + ' ou Operações ' + ops + ', o maior; retroativo: sobe junto quando a Essência ou Operações sobem). Dispositivos de qualquer lista. ' + tecEssKey(s) + (have.length > cap ? ' Passou do limite: tire ' + (have.length - cap) + '.' : '');
       out.push(h('section', 'tec__group', h('div', 'block__head tec__head', h('h3', 'pickchar__sub', 'Dispositivos'), add), h('p', 'field__hint' + (have.length > cap ? ' tec__over' : ''), info),
         have.length ? tecRows(have, (j) => { const l = have.slice(); l.splice(j, 1); p.conhecidos = Object.assign({}, known, { [FAN_POOL]: l }); changed(); }) : h('p', 'empty', 'Nenhum dispositivo escolhido ainda.')));
     } else if (tipo.name === 'Patrocinado') {
       const cats = tecnoCatalogs(p.companhia);
       const cur = (Array.isArray(p.catalogos) ? p.catalogos : []).slice(0, lvl).filter((c) => cats.some((x) => x.id === c));
-      out.push(tecnoSponsorRow(p, 'tec')); // companhia e um tipo (catálogo) por nível, aqui mesmo
+      out.push(tecnoSponsorRow(p, 'tec'), h('p', 'field__hint', tecEssKey(s))); // companhia e um tipo (catálogo) por nível, aqui mesmo
       if (!p.companhia || !cur.length) out.push(h('p', 'empty', 'Escolha acima a companhia e o tipo de cada nível.'));
       cur.forEach((c) => {
         const list = tecnoSponsorKnown(p, c);

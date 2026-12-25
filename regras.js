@@ -139,14 +139,16 @@ const TECNO_TIPOS = [
       ['Limite de implementos', 'Numa operação, o número de implementos é no máximo o seu atributo chave.'],
       ['Consertar Escudo (exclusivo do Engenheiro)', 'Uma ação efetiva pode recarregar o Escudo de um alvo, seguindo a regra de Cura: teste de atributo chave + Operações contra a CD; o alvo recupera a diferença.']
     ] },
-  { name: 'Patrocinado', cost: 0, pendente: true, resumo: 'Uma companhia patrocina você: a cada nível de Tecnomancia, recebe um catálogo inteiro dela.',
+  { name: 'Patrocinado', cost: 0, resumo: 'Uma companhia patrocina você: a cada nível de Tecnomancia, recebe um catálogo inteiro dela.',
     passivas: [
+      ['Atributo chave', 'Essência. Entra nos testes das operações, na CD contra os seus efeitos e no limite de implementos por operação.'],
       ['Companhia', 'Escolha uma companhia que patrocina você (por exemplo, Wathrever, Tnnaks, Live Service ou Pinger). Ela vale para todos os níveis.'],
       ['Catálogos', 'A cada nível de Tecnomancia, escolha um catálogo da companhia, como todas as armas dela ou todas as armaduras dela, e conheça todos os componentes desse catálogo. Cada nível dá um catálogo diferente.'],
       ['Categorias universais', 'Propriedades, acessórios e mods não têm patrocinador, porque o valor deles é mecânico. Para eles, o catálogo é um tipo de arma: todos os de armas corpo a corpo ou todos os de armas de fogo.']
     ] },
-  { name: 'Insano', cost: 0, pendente: true, resumo: 'Conhece dispositivos de qualquer lista: a cada nível, Essência ou Operações componentes, o que for maior.',
+  { name: 'Insano', cost: 0, resumo: 'Conhece dispositivos de qualquer lista: a cada nível, Essência ou Operações componentes, o que for maior.',
     passivas: [
+      ['Atributo chave', 'Essência. Entra nos testes das operações, na CD contra os seus efeitos e no limite de implementos por operação.'],
       ['Dispositivos', 'A cada nível de Tecnomancia, escolha dispositivos de qualquer lista (Poderes, Equipamento, Propriedades, Mods, Próteses e módulos): você conhece um número de componentes igual à sua Essência ou às suas Operações, o que for maior.'],
       ['Retroativo', 'O número usa os valores atuais: quando a Essência ou Operações sobem, ele sobe junto em todos os níveis já comprados, e você escolhe os componentes novos.']
     ] },
@@ -202,6 +204,74 @@ window.VORTEX_REGRAS = {
         ['h2', 'Bônus de mesma fonte'],
         ['note', 'Regra geral', '**Qualquer bônus de mesma fonte não acumula.** Vale para itens, poderes, operações de Tecnomancia, habilidades e qualquer outra fonte: usar, vestir ou ativar a mesma fonte de novo não soma o bônus dela outra vez.'],
         ['example', 'Duas camisas iguais vestidas valem como uma, e ativar duas vezes o mesmo poder que dá +2 de Defesa continua dando +2. Bônus de fontes diferentes somam normalmente.']
+      ]
+    },
+
+    /* ------------------------------------------------------------ */
+    {
+      id: 'criacao', title: 'Criando seu Personagem', group: 'Fundamentos',
+      blocks: [
+        ['p', 'O caminho completo, na ordem em que uma escolha ajuda a outra. Se quiser ir direto ao jogo, escolha uma das builds prontas do banco: ela já resolve atributos, perícias e proficiências.'],
+
+        ['h2', 'Conceito'],
+        ['p', 'Diga em uma frase quem é o personagem e como ele resolve problemas: atirando, na pancada, na conversa, com tecnologia. Essa frase decide o atributo principal.'],
+
+        ['h2', 'Espécime'],
+        ['p', 'Escolha a raça em [Espécimes](especimes). Ela traz as habilidades raciais e os UP iniciais:'],
+        ['table', ['Espécime', 'UP iniciais'], [
+          ['Humano', '3 (mais, com Perdas, na regra opcional de idade)'],
+          ['Etheriano', '2'],
+          ['Android', '0 (1, se a habilidade racial escolhida conceder UP)'],
+          ['Robô e Simbionte', '0: a força deles está nas habilidades raciais']
+        ]],
+
+        ['h2', 'Origem'],
+        ['p', 'Escolha em [Origens](origens) o que você fazia antes. A origem conta a sua história e define o seu kit de itens iniciais.'],
+
+        ['h2', 'Atributos'],
+        ['p', 'Distribua **3 pontos** entre Corpo, Precisão e Essência, com máximo de +3 em cada um. Você pode baixar um deles para –1 e ganhar +1 ponto (veja [Atributos](atributos-e-recursos#Distribuição Inicial)).'],
+
+        ['h2', 'Perícias'],
+        ['p', 'Coloque **+2 em duas perícias e +1 em uma**. Ou distribua os mesmos 5 pontos como quiser, até +3 em cada (veja [Perícias](pericias)).'],
+
+        ['h2', 'Proficiências'],
+        ['p', 'Escolha **4 tipos** de arma ou armadura (veja [Proficiência](pericias#Proficiência)). Inclua a arma que você pretende usar.'],
+
+        ['h2', 'Itens iniciais'],
+        ['p', 'Escolha um dos dois: o **kit da sua origem**, mais a diferença em Cronos se ele valer menos que 1.500, ou os **1.500 Cronos** para comprar o que quiser. Equipe a arma e a armadura, e confira se o pente serve na arma.'],
+
+        ['h2', 'UP e Perdas'],
+        ['p', 'Gaste os UP iniciais em [Habilidades](habilidades) ou nas [compras com UP](pericias#Compras com UP). Quer mais? Cada [Perda](perdas) dá +1 UP em troca de uma desvantagem.'],
+
+        ['h2', 'Contas finais'],
+        ['p', 'Com tudo escolhido, anote na [Ficha](ficha):'],
+        ['table', ['Valor', 'Conta'], [
+          ['PV', '5 + (Corpo × 5), mínimo 5. No Robô e no Android, vira Blindagem'],
+          ['PE', '5 + (Essência × 5), mínimo 5'],
+          ['PA', 'Precisão, mínimo 1'],
+          ['Defesa mínima', 'Armadura (6, ou a da armadura vestida, se for maior) + Corpo + Resistência'],
+          ['Defesa', '2d6 + Corpo + Resistência, rolada no começo de cada combate'],
+          ['Iniciativa', '2d6 + Precisão + Iniciativa'],
+          ['Deslocamento', '9 m, mais o que o espécime der'],
+          ['Carga', '2 + (Corpo × 5) + Precisão + (Essência × 2)'],
+          ['Ataque', '2d6 + atributo + perícia da arma']
+        ]],
+
+        ['h2', 'Exemplo completo'],
+        ['card', 'Lia, a fantasma que incendeia servidores', [
+          ['ul', [
+            '**Conceito:** invasora que luta com tecnologia, então Essência é o principal.',
+            '**Espécime:** Humano, 3 UP.',
+            '**Origem:** Fantasma da Rede.',
+            '**Atributos:** Corpo 1, Precisão 0, Essência 2.',
+            '**Perícias:** Operações +2, Resistência +2, Mira +1.',
+            '**Proficiências:** Pistola, Submetralhadora, Laser e Armadura leve.',
+            '**Itens:** o kit do Fantasma da Rede vale 690 Cronos, então ela recebe mais 810.',
+            '**UP:** 2 em Tecnomancia nível 2 (Engenheira, atributo chave Essência; modo Instantâneo com a lista Equipamento e modo Passivo com Próteses e módulos) e 1 em Regeneração. Ela conhece 2 + 2 = 4 componentes de cada lista.',
+            '**Contas:** PV 10, PE 15, PA 1, Defesa mínima 6 + 1 + 2 = 9, Defesa 2d6 + 3, Iniciativa 2d6, Carga 2 + 5 + 0 + 4 = 11.'
+          ]],
+          ['p', 'O que ela faz com esses PE está nas operações de exemplo da [Tecnomancia](habilidades#Tecnomancia).']
+        ]]
       ]
     },
 
@@ -1314,10 +1384,10 @@ window.VORTEX_REGRAS = {
           ['p', 'Cada efeito criado se chama **operação**. Você começa com algo simples, como um ataque de toque, e vai somando melhorias (os **implementos**): mais alcance, uma área, mais dano. Cada melhoria custa PE.'],
           ['p', 'Cada nível compra um jeito de usar o poder (o **modo de ação**, como Instantâneo ou Reativo). O seu **tipo de tecnomante** diz de onde vêm os efeitos que você conhece. Cada jogador tem um só tipo.'],
           ['h3', 'Nível de Tecnomancia'],
-          ['p', 'O **nível de Tecnomancia** é o nível deste poder, e não o nível do personagem: é quantas vezes você comprou a Tecnomancia. Cada nível de Tecnomancia, incluindo o primeiro, custa 1 UP e compra **um modo de ação** e um grupo de componentes (uma **lista** no Engenheiro, um **catálogo** no Patrocinado). Um modo não pode ser comprado duas vezes, então o nível máximo de Tecnomancia é 5. Você mantém **um efeito ativo por modo de ação** que tem.'],
+          ['p', 'O **nível de Tecnomancia** é o nível deste poder, e não o nível do personagem: é quantas vezes você comprou a Tecnomancia. Cada nível de Tecnomancia, incluindo o primeiro, custa 1 UP e compra **um modo de ação** e um grupo de componentes (uma **lista** no Engenheiro, um **catálogo** no Patrocinado, **dispositivos** de qualquer lista no Insano). Um modo não pode ser comprado duas vezes, então o nível máximo de Tecnomancia é 5. Você mantém **um efeito ativo por modo de ação** que tem.'],
           ['table', ['Modo', 'Ação', 'Como funciona'], TECNO_ACOES],
           ['h3', 'Operação = base + implementos'],
-          ['p', 'Toda operação começa por uma **base**. Depois você soma **implementos**, pagando o PE de cada um. Numa operação, o número de implementos é no máximo o seu **atributo chave**, que vem do seu tipo de tecnomante (o Engenheiro escolhe Precisão ou Essência uma vez, para toda a Tecnomancia).'],
+          ['p', 'Toda operação começa por uma **base**. Depois você soma **implementos**, pagando o PE de cada um. Numa operação, o número de implementos é no máximo o seu **atributo chave**, que vem do seu tipo de tecnomante: o Engenheiro escolhe Precisão ou Essência uma vez, para toda a Tecnomancia; o Patrocinado e o Insano usam sempre **Essência**.'],
           ['table', ['Base', 'Custo', 'Como funciona'], TECNO_BASES],
           ['p', '**CD padrão.** Quando alguém faz um teste para resistir a uma operação sua, a CD é **6 + o seu atributo chave**.'],
           ['note', 'Dano', 'Toda forma de causar dano segue a regra de ataque, com o multiplicador da cadência. Dado de dano ou dano que passa pela Defesa só vem de **dano fixo** ou **dano de efeito** de um componente conhecido, como o Sangramento ou o dano adicional de alguns itens.'],
@@ -1332,17 +1402,35 @@ window.VORTEX_REGRAS = {
           ['table', ['Raridade do componente', 'Custo em PE'], TECNO_RARIDADE],
           ['example', 'Com Precisão 2, um ataque a alcance Médio: base Ataque (grátis) + Alcance duas vezes (toque → Curto → Médio) = 2 PE e 2 implementos, o máximo com Precisão 2. Com Precisão 3, ainda caberia uma Área (+2 PE).'],
           ['h3', 'Tipo de tecnomante (um por jogador)'],
-          ['p', 'Define de onde vêm os seus componentes. **Por enquanto, só o Engenheiro está em uso**; o Patrocinado e o Insano ficam descritos aqui, mas voltam depois.'],
+          ['p', 'Os três usam a Tecnomancia do mesmo jeito: as mesmas bases, os mesmos implementos e os mesmos modos de ação. O tipo só muda **como você obtém as peças** (os componentes que conhece).'],
           ['p', '**Engenheiro.** Característica do Engenheiro: a primeira coisa que ele escolhe é o atributo chave, **Precisão ou Essência**, que vale para toda a sua Tecnomancia (todas as listas e níveis). A cada nível de Tecnomancia, escolha uma lista de componentes. Você conhece um número de componentes da lista igual a atributo chave + Operações, e eles servem de base Item ou de implementos especiais. Escolher de novo uma lista que já tem dá mais atributo chave + Operações componentes dela.'],
           ['example', 'O Engenheiro compra Tecnomancia: escolhe Precisão como atributo chave, o modo Instantâneo e a lista Equipamento. Com Precisão 2 e Operações 1, conhece 3 itens (por exemplo, uma armadura, uma arma e uma granada).'],
           ['p', '**É retroativo:** o número de conhecidos usa os valores atuais. Quando o atributo chave ou Operações sobem, ele sobe junto em todas as listas e níveis já comprados, e você escolhe os componentes novos.'],
           ['p', '**Consertar Escudo (exclusivo do Engenheiro).** Uma ação efetiva do Engenheiro pode recarregar o Escudo de um alvo, seguindo a regra de Cura: teste de atributo chave + Operações contra a CD; o alvo recupera a diferença.'],
           ['dl', TECNO_LISTAS],
-          ['p', '**Patrocinado.** Uma companhia patrocina você. Escolha a companhia uma vez; a cada nível de Tecnomancia, escolha um catálogo dela (todas as armas dela, todas as armaduras dela...) e conheça todos os componentes desse catálogo. Cada nível dá um catálogo diferente.'],
+          ['p', '**Patrocinado.** Atributo chave: **Essência**. Uma companhia patrocina você. Escolha a companhia uma vez; a cada nível de Tecnomancia, escolha um catálogo dela (todas as armas dela, todas as armaduras dela...) e conheça todos os componentes desse catálogo. Cada nível dá um catálogo diferente.'],
           ['p', 'Propriedades, acessórios e mods não têm patrocinador, porque o valor deles é mecânico. Para essas categorias, o catálogo é um tipo de arma: todas as de armas corpo a corpo ou todas as de armas de fogo.'],
           ['example', 'Um Patrocinado escolhe a Wathrever. No nível 1 de Tecnomancia, pega o catálogo de armas de fogo dela e conhece todas. No nível 2, pega acessórios de armas de fogo.'],
-          ['p', '**Insano.** A cada nível de Tecnomancia, escolha dispositivos de qualquer lista (Poderes, Equipamento, Propriedades, Mods, Próteses e módulos). Você conhece um número de componentes igual à sua **Essência ou às suas Operações, o que for maior**, por nível. Também é retroativo: subir a Essência ou Operações aumenta os conhecidos de todos os níveis já comprados.'],
+          ['p', '**Insano.** Atributo chave: **Essência**. A cada nível de Tecnomancia, escolha dispositivos de qualquer lista (Poderes, Equipamento, Propriedades, Mods, Próteses e módulos). Você conhece um número de componentes igual à sua **Essência ou às suas Operações, o que for maior**, por nível. Também é retroativo: subir a Essência ou Operações aumenta os conhecidos de todos os níveis já comprados.'],
           ['example', 'Um Insano com Essência 3 e Operações 1 conhece 3 componentes por nível: no nível 2, 6 componentes, como uma arma, uma granada, dois poderes e dois mods. Se a Essência subir para 4, passa a conhecer 8.'],
+          ['h3', 'Operações de exemplo'],
+          ['p', 'Servem para os três tipos de tecnomante: o que muda entre eles é só como cada um conhece as peças. As contas usam **atributo chave 2, Operações +2 e nível 2**: o teste é 2d6 + 4, cabem até 2 implementos por operação (até 2 deles especiais) e a CD contra os seus efeitos é 8.'],
+          ['ul', [
+            '**Toque de energia (0 PE).** *Base Ataque.* Ataque de toque: 2d6 + 4 contra a Defesa. Dano = ataque – Defesa, de Energia.',
+            '**Disparo de energia (1 PE).** *Base Ataque + Alcance (1).* O mesmo ataque, num alvo a até 10 m.',
+            '**Explosão de energia (3 PE).** *Base Ataque + Alcance (1) + Área (2).* O mesmo ataque contra a Defesa de cada um numa área de 3 m de raio, a até 10 m.',
+            '**Disparo ofuscante (3 PE).** *Base Ataque + Alcance (1) + Kiss Flash como implemento especial (Incomum, 2).* Ataque a até 10 m. Se acertar, além do dano, o alvo fica Ofuscado até o fim do próximo turno dele.',
+            '**Batom de fogo (2 PE).** *Base Item: Thermite Lipstick (Incomum, 2).* Você cria a granada em vez de gastar uma: ataque de 2d6 + 4 contra a Defesa de cada um em 3 m de raio, a até 10 m, com dano de Fogo ×1. A área queima por 2 rodadas (1d6 em quem começar o turno nela).',
+            '**Batom certeiro (3 PE).** *Batom de fogo (2) + Modificador (1).* Como o Batom de fogo, com 2d6 + 5 no ataque.',
+            '**Filtro de ar (1 PE).** *Base Item: Pulmão com filtro (Suporte, 1).* No modo Passivo: até o fim da cena, você fica imune a fumaça, poeira e gases comuns.',
+            '**Recarga à distância (só o Engenheiro) (2 PE).** *Base Ação efetiva: Consertar Escudo + Alcance (1) + Modificador (1).* Teste de 2d6 + 5 contra a CD de Cura do Escudo de um aliado a até 10 m (6, ou 10 abaixo da metade). Ele recupera a diferença.'
+          ]],
+          ['p', '**A mesma operação em outros modos.** A montagem não muda, só o jeito de pagar e de ativar:'],
+          ['ul', [
+            '**Concentrado:** a Explosão de energia custa 2 PE por rodada (metade de 3, para cima), com a sua ação toda rodada.',
+            '**Ativo:** o Batom de fogo custa os 2 PE na fabricação e 2 horas de trabalho; depois, você o ativa com uma ação, quando quiser.',
+            '**Reativo:** o Disparo de energia sai como reação a uma ação de outra pessoa, por 1 PE.'
+          ]],
         ]],
         ['card', 'Telecinese', [
           ['kv', '', [['Custo', '1 UP (+1 UP por melhoria)']]],
