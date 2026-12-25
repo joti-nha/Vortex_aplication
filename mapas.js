@@ -287,7 +287,7 @@
         row(field('Tipo', select(B.CATEGORIES.map((c) => [c, c]), it.cat || 'Aliado', (v) => o.change({ cat: v }))), field('Tamanho', select([['1', '1 casa'], ['2', '2 casas'], ['3', '3 casas'], ['4', '4 casas']], String(it.size || 1), (v) => o.change({ size: Number(v) }))), field('Cor', colorInput(it.color || '#2b7896', (v) => o.change({ color: v })))),
         it.char ? row(ghost('Abrir a ficha', () => window.open('#/character/' + encodeURIComponent(it.char), '_blank'))) : imageRow(512),
         h('h3', 'mp-sub', 'Barras'),
-        ...bars.map((b, i) => h('div', 'mp-bar',
+        ...bars.map((b, i) => h('div', 'mp-bar mp-bar--wrap',
           textInput(b.name, (v) => edit('bars', i, { name: v }), { max: 20 }),
           iconButton('minus', 'Tirar 1 de ' + b.name, () => edit('bars', i, (x) => ({ now: Math.max(0, x.now - 1) }))),
           numberInput(b.now, 0, 9999, 1, (v) => edit('bars', i, { now: v })),

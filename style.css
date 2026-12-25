@@ -4176,7 +4176,11 @@ dt.rule-hot:hover, dt.rule-hot:focus-visible { color: var(--mare, #5ef2ff); }
 .mp-color { width: 100%; min-width: 3rem; height: 44px; padding: 4px; border: 1px solid var(--linha-forte); border-radius: 10px; background: var(--casco-2); cursor: pointer; }
 .mp-bar { display: flex; align-items: center; gap: 0.3rem; }
 .mp-bar .input { flex: 1 1 0; min-width: 0; padding-inline: 0.45rem; }
-.mp-bar .input[type="text"], .mp-bar .input:not([type]) { flex-grow: 2; }
+.mp-bar .input:not([type]) { flex-grow: 2; }
+.mp-bar--wrap { flex-wrap: wrap; }
+.mp-bar--wrap .input:not([type]) { flex-basis: 100%; } /* o nome em cima, para caberem números de 4 dígitos */
+.mp-bar .input[type="number"] { appearance: textfield; text-align: center; }
+.mp-bar .input::-webkit-inner-spin-button { display: none; }
 
 /* Editor: ocupa a área toda ao lado da navegação */
 .container--cheio { width: 100%; max-width: none; padding: 0; }
