@@ -99,17 +99,20 @@
     near.observe(view.canvas);
     return view.canvas;
   }
-  function label(c, names, view, ratio) { // nome de cada sala numa plaquinha
+  function label(c, names, view, ratio) { // nome de cada sala numa plaquinha. A que ficaria em cima de outra não entra
     c.setTransform(ratio, 0, 0, ratio, 0, 0);
     const small = view.s < 9;
     c.font = '600 ' + (small ? 10 : 12) + 'px Figtree, system-ui, sans-serif';
     c.textAlign = 'center';
     c.textBaseline = 'middle';
+    const taken = [];
     names.forEach((n) => {
       const w = c.measureText(n.name).width + (small ? 8 : 14);
       const hh = small ? 15 : 20;
       const x = clamp(view.x + n.x * view.s, w / 2, c.canvas.width / ratio - w / 2);
       const y = view.y + n.y * view.s;
+      if (taken.some(([a, b, half]) => Math.abs(x - a) < w / 2 + half && Math.abs(y - b) < hh)) return;
+      taken.push([x, y, w / 2]);
       c.fillStyle = 'rgba(11, 22, 30, 0.84)';
       c.beginPath();
       if (c.roundRect) c.roundRect(x - w / 2, y - hh / 2, w, hh, 6); else c.rect(x - w / 2, y - hh / 2, w, hh);
@@ -159,7 +162,7 @@
       return sizeText(floors[0].rows[0].length, floors[0].rows.length) + ' · ' + floorsText(floors.length);
     };
     body.replaceChildren(F.panel({
-      memory, hint: 'Buscar por nome, sala, cena ou peça', empty: 'Nada aqui ainda.', types: order,
+      memory, hint: 'Nome, sala, cena ou peça', empty: 'Nada aqui ainda.', types: order,
       sources: [{ when: 'now', get: F.myMaps }, { when: 'now', get: builds }, { when: 'now', get: F.examples }],
       sections: (list) => order.map((t) => [F.TYPES[t].name, list.filter((x) => x.type === t), 'mp-readies']).filter(([, some]) => some.length),
       act: (x) => { K.bank.use(x.id); return x.card ? openMine(x.card) : openPlace(x.asset ? ownBuilding(x.asset) : x.def); },
@@ -365,7 +368,7 @@
     });
     if (!o.shelf) pick(base.some((d) => d.id === o.start) ? o.start : base[0].id);
     if (o.maps) o.maps.then((all) => { maps = all; if (all.length) options(); }).catch(report);
-    if (o.only) return { node: h('div', 'mp-plan mp-plan--one', h('div', 'mp-plan__main', h('div', 'mp-plan__head', title, size), h('div', 'mp-viewbox', view.canvas, floorTabs), stateBox, about, inside), side), choose };
+    if (o.only) return { node: h('div', 'mp-plan mp-plan--one', h('div', 'mp-plan__main', h('div', 'mp-plan__head', size), h('div', 'mp-viewbox', view.canvas, floorTabs), stateBox, about, inside), side), choose }; // o nome já é o título da janela
     if (!o.shelf) {
       return { node: h('div', 'mp-plan', h('div', 'mp-plan__side', places.node),
         h('div', 'mp-plan__main', h('div', 'mp-plan__head', title, size, other), h('div', 'mp-viewbox', view.canvas, floorTabs), stateBox, go, about, inside), side), choose };

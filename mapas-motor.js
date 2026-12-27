@@ -831,7 +831,8 @@
   // nas outras vale qualquer tamanho, porque o pintor encolhe a cena por inteiro. Quase 1 vira 1, que é mais nítido e mais leve
   const fitSide = (fits, ratio) => (fits <= CELL ? fits : ratio >= 2 ? (Math.floor((fits / CELL) * 4) / 4) * CELL : fits < CELL * 1.15 ? CELL : fits);
 
-  /* Um pintor guarda o que é caro de refazer (chão, grade e luzes).
+  /* Um pintor guarda o que é caro de refazer (ordem das peças, chão, grade e luzes). Peça e lista de peças nunca mudam por dentro:
+     quem muda algo troca por outra, e é assim que o pintor sabe o que refazer.
      draw(ctx, cena, opções): view { x, y, s } em pixels; ratio da tela; floorId; gm (vê o que está oculto);
      lift (itens fora do lugar enquanto são arrastados); plain (sem marcas); now (espera tudo ficar pronto);
      t (instante da animação; sem ele tudo fica parado). Devolve em quantos instantes o que está à vista muda, ou 0. */
@@ -840,7 +841,11 @@
     const ripples = createRipples();
     let lines = {};
     let gapInfo = { key: '', set: new Set() };
-    let glowing = {};
+    let sorted = {};
+    let barrier = { list: [], n: 0 }; // o que barra a luz; n sobe a cada mudança
+    let glowing = { n: 0 };
+    let glow = ''; // o que está no mapa de luz agora
+    let rays = 0; // quantas luzes já foram calculadas: dá o número de cada uma
     const beams = new Map();
     const glowMap = document.createElement('canvas');
     const shade = document.createElement('canvas');
@@ -870,7 +875,8 @@
 
       const hiddenLayers = new Set(scene.layers.filter((l) => l.hidden).map((l) => l.id));
       const secret = (it) => it.hidden || hiddenLayers.has(it.l);
-      const here = sortedItems(scene, floor.id).map((it) => (o.lift && o.lift.get(it.id)) || it);
+      if (sorted.items !== scene.items || sorted.layers !== scene.layers || sorted.floor !== floor.id) sorted = { items: scene.items, layers: scene.layers, floor: floor.id, list: sortedItems(scene, floor.id) };
+      const here = o.lift && o.lift.size ? sorted.list.map((it) => o.lift.get(it.id) || it) : sorted.list;
       const visible = here.filter((it) => o.gm || (!secret(it) && it.k !== 'entry'));
 
       const gaps = [];
@@ -958,7 +964,7 @@
     function paintLight(ctx, scene, floor, here, lights, area, scale, place, o) {
       // lava e Éter brilham sozinhos: uma mancha pequena a cada duas casas
       if (glowing.rows !== floor.rows) {
-        glowing = { rows: floor.rows, list: [] };
+        glowing = { rows: floor.rows, list: [], n: glowing.n + 1 };
         floor.rows.forEach((r, y) => { if (/[qs]/.test(r)) for (let x = 0; x < r.length; x++) if ((r[x] === 'q' || r[x] === 's') && ((x + y) % 2 === 0 || !/[qs]/.test(cellAt(floor.rows, x - 1, y) + cellAt(floor.rows, x + 1, y)))) glowing.list.push([x + 0.5, y + 0.5, r[x] === 'q' ? '#ff8a3a' : '#a06bff']); });
       }
       const dark = o.gm && o.dimDark ? scene.dark * 0.65 : scene.dark;
@@ -968,56 +974,15 @@
       if (!dark && !lit.length && !pools.length) return;
       const q = scale >= CELL ? CELL : scale >= 8 ? 8 : 4; // resolução do mapa de luz, em pixels por casa
       const [w, hh] = [(area.x1 - area.x0) * q, (area.y1 - area.y0) * q];
-      [glowMap, shade].forEach((cv) => { if (cv.width !== w || cv.height !== hh) { cv.width = w; cv.height = hh; } });
-      const g = glowMap.getContext('2d');
-      g.setTransform(1, 0, 0, 1, 0, 0);
-      g.globalCompositeOperation = 'source-over';
-      g.clearRect(0, 0, w, hh);
-      g.globalCompositeOperation = 'lighter';
-      g.imageSmoothingEnabled = q < CELL;
-      const stamp = (cv, x, y, r) => { const R = cv.width / CELL / 2; g.drawImage(cv, Math.round((x - R - area.x0) * q), Math.round((y - R - area.y0) * q), R * 2 * q, R * 2 * q); return r; };
-      pools.forEach(([x, y, c]) => stamp(halo(2, c, 0.42), x, y));
-      if (lit.length) {
-        const walls = blockersOf(floor, here);
-        const used = new Set();
-        lit.forEach((l) => {
-          const [x1, y1, x2, y2] = [Math.floor(l.x - l.r) - 1, Math.floor(l.y - l.r) - 1, Math.ceil(l.x + l.r) + 1, Math.ceil(l.y + l.r) + 1];
-          const sign = [l.x, l.y, l.r, l.c, l.p, walls.sign(x1, y1, x2, y2)].join('|');
-          let b = beams.get(l.id);
-          if (!b || b.sign !== sign) {
-            const base = halo(l.r, l.c, l.p);
-            const cv = b ? b.cv : document.createElement('canvas');
-            cv.width = base.width;
-            cv.height = base.height;
-            const c = cv.getContext('2d');
-            const stops = wallLines(walls, l.x, l.y, x1, y1, x2, y2);
-            if (stops.length) {
-              c.beginPath();
-              sightPolygon(l.x, l.y, l.r + 0.5, stops).forEach(([a, d], i) => { const [X, Y] = [(a - l.x) * CELL + base.width / 2, (d - l.y) * CELL + base.height / 2]; if (i) c.lineTo(X, Y); else c.moveTo(X, Y); });
-              c.closePath(); c.clip();
-            }
-            c.drawImage(base, 0, 0);
-            b = { sign, cv };
-            beams.set(l.id, b);
-          }
-          used.add(l.id);
-          g.globalAlpha = l.beat || 1; // a luz pisca junto com o desenho
-          stamp(b.cv, l.x, l.y);
-        });
-        g.globalAlpha = 1;
-        if (beams.size > 400) beams.forEach((_, id) => { if (!used.has(id)) beams.delete(id); });
-      }
+      const beamsNow = lit.length ? castAll(floor, here, lit) : [];
+      const now = [area.x0, area.y0, w, hh, q, dark, pools.length ? glowing.n : 0].concat(beamsNow.map((b, i) => b.n + '*' + (lit[i].beat || 1))).join(' ');
+      if (glow !== now) mixLight(lit, beamsNow, pools, area, q, w, hh, dark);
+      glow = now;
       const [a, b] = place(area.x0, area.y0);
       const [c, d] = place(area.x1, area.y1);
       ctx.setTransform(1, 0, 0, 1, 0, 0);
       ctx.imageSmoothingEnabled = scale < CELL;
       if (dark > 0) { // o escuro multiplica a cena: noite azulada, com as luzes por cima
-        const s = shade.getContext('2d');
-        s.globalCompositeOperation = 'source-over';
-        s.fillStyle = 'rgb(' + [0.07, 0.09, 0.17].map((t) => Math.round(255 * (1 - dark * (1 - t)))).join(',') + ')';
-        s.fillRect(0, 0, w, hh);
-        s.globalCompositeOperation = 'lighter';
-        s.drawImage(glowMap, 0, 0);
         ctx.globalCompositeOperation = 'multiply';
         ctx.drawImage(shade, a, b, c - a, d - b);
       }
@@ -1026,6 +991,59 @@
       ctx.drawImage(glowMap, a, b, c - a, d - b);
       ctx.globalAlpha = 1;
       ctx.globalCompositeOperation = 'source-over';
+    }
+
+    // O desenho de cada luz, já cortado pelas paredes. Só refaz a luz que mudou ou que teve algo mudado em volta
+    function castAll(floor, here, lit) {
+      const list = here.filter((it) => it.k === 'door' || it.k === 'wall' || blocksLight(it));
+      if (barrier.rows !== floor.rows || barrier.list.length !== list.length || list.some((it, i) => it !== barrier.list[i])) barrier = { rows: floor.rows, list, n: barrier.n + 1, walls: blockersOf(floor, list) };
+      const { walls } = barrier;
+      const got = lit.map((l) => {
+        const key = [l.x, l.y, l.r, l.c, l.p].join('|');
+        const old = beams.get(l.id);
+        if (old && old.key === key && old.seen === barrier.n) return old;
+        const [x1, y1, x2, y2] = [Math.floor(l.x - l.r) - 1, Math.floor(l.y - l.r) - 1, Math.ceil(l.x + l.r) + 1, Math.ceil(l.y + l.r) + 1];
+        const sign = walls.sign(x1, y1, x2, y2);
+        if (old && old.key === key && old.sign === sign) { old.seen = barrier.n; return old; }
+        const base = halo(l.r, l.c, l.p);
+        const cv = old ? old.cv : document.createElement('canvas');
+        cv.width = base.width;
+        cv.height = base.height;
+        const c = cv.getContext('2d');
+        const stops = wallLines(walls, l.x, l.y, x1, y1, x2, y2);
+        if (stops.length) {
+          c.beginPath();
+          sightPolygon(l.x, l.y, l.r + 0.5, stops).forEach(([a, d], i) => { const [X, Y] = [(a - l.x) * CELL + base.width / 2, (d - l.y) * CELL + base.height / 2]; if (i) c.lineTo(X, Y); else c.moveTo(X, Y); });
+          c.closePath(); c.clip();
+        }
+        c.drawImage(base, 0, 0);
+        const b = { key, sign, seen: barrier.n, cv, n: ++rays };
+        beams.set(l.id, b);
+        return b;
+      });
+      if (beams.size > 400) { const used = new Set(lit.map((l) => l.id)); beams.forEach((_, id) => { if (!used.has(id)) beams.delete(id); }); }
+      return got;
+    }
+    // Soma as luzes no mapa de luz (glowMap) e, com o andar escuro, monta a sombra que cobre a cena (shade)
+    function mixLight(lit, cast, pools, area, q, w, hh, dark) {
+      [glowMap, shade].forEach((cv) => { if (cv.width !== w || cv.height !== hh) { cv.width = w; cv.height = hh; } });
+      const g = glowMap.getContext('2d');
+      g.setTransform(1, 0, 0, 1, 0, 0);
+      g.globalCompositeOperation = 'source-over';
+      g.clearRect(0, 0, w, hh);
+      g.globalCompositeOperation = 'lighter';
+      g.imageSmoothingEnabled = q < CELL;
+      const stamp = (cv, x, y) => { const R = cv.width / CELL / 2; g.drawImage(cv, Math.round((x - R - area.x0) * q), Math.round((y - R - area.y0) * q), R * 2 * q, R * 2 * q); };
+      pools.forEach(([x, y, c]) => stamp(halo(2, c, 0.42), x, y));
+      lit.forEach((l, i) => { g.globalAlpha = l.beat || 1; stamp(cast[i].cv, l.x, l.y); }); // a luz pisca junto com o desenho
+      g.globalAlpha = 1;
+      if (!(dark > 0)) return;
+      const s = shade.getContext('2d');
+      s.globalCompositeOperation = 'source-over';
+      s.fillStyle = 'rgb(' + [0.07, 0.09, 0.17].map((t) => Math.round(255 * (1 - dark * (1 - t)))).join(',') + ')';
+      s.fillRect(0, 0, w, hh);
+      s.globalCompositeOperation = 'lighter';
+      s.drawImage(glowMap, 0, 0);
     }
   }
 

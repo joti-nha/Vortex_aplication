@@ -117,6 +117,17 @@
     const images = new Map();
     const lists = new Map(); // listas já lidas: { at, list }
     let account = null;
+    let opening = null;
+    async function openAccount() {
+      const found = await store.get(accountPath);
+      if (found) return found;
+      const fresh = { owner: newId(), tables: [], packs: [] };
+      try { await store.set(accountPath, fresh); return fresh; } catch (e) { // outra aba ou outro aparelho criou no mesmo instante
+        const now = await store.get(accountPath);
+        if (now) return now;
+        throw e;
+      }
+    }
     async function kept(key, read) {
       const old = lists.get(key);
       if (old && Date.now() - old.at < KEEP) return old.list.slice();
@@ -150,13 +161,10 @@
 
     const bank = {
       store,
-      async account() {
+      async account() { // dois pedidos ao mesmo tempo esperam a mesma resposta: criar duas vezes daria dois donos
         if (account) return account;
-        account = await store.get(accountPath);
-        if (!account) {
-          account = { owner: newId(), tables: [], packs: [] };
-          try { await store.set(accountPath, account); } catch (e) { account = null; throw e; }
-        }
+        opening = opening || openAccount();
+        try { account = await opening; } finally { opening = null; }
         return account;
       },
       // change(conta) devolve o que muda. Parte do que está gravado agora: outro aparelho pode ter mexido desde que a página abriu

@@ -1,7 +1,8 @@
 /* =====================================================================
    VORTEX | mapas-construcoes.js
-   As construções prontas. Só é baixado quando alguém abre a aba Mapas. Como se
-   escreve um andar está explicado em mapas-prancheta.js.
+   Construções desenhadas à mão. Aparecem em Salvos, no bloco Exemplos, junto com os
+   mapas de mapas-prontos.js. Só é baixado quando alguém abre a aba Mapas. Como se escreve
+   um andar está explicado em mapas-prancheta.js.
    Fora das paredes fica vazio: ao encaixar num mapa aberto, só o que está
    desenhado cobre o chão.
    Cada construção: { id, name, env: ambiente, use: tipos de cena, state: estado, dark:
