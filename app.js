@@ -111,6 +111,7 @@ const FIREBASE_CONFIG = {
     out = words(key).map(stemWord);
     // palavras coladas também valem ("P-01" acha com "p01")
     const n = out.length;
+    out.own = n; // quantas foram escritas, sem contar as coladas
     for (let i = 0; i < n - 1; i++) if (out[i].length <= 3 || out[i + 1].length <= 3) out.push(out[i] + out[i + 1]);
     if (STEM_CACHE.size > 6000) STEM_CACHE.clear();
     STEM_CACHE.set(key, out);
@@ -161,8 +162,9 @@ const FIREBASE_CONFIG = {
   }
   /* Pontua um registro: fields = [[texto, peso], ...] (nome pesa mais que tipo, que pesa mais que descrição).
      Volta 0 se alguma palavra da busca não aparece; sem busca, tudo vale 1. */
+  const ownWords = (text) => { const list = stemWords(text); return list.slice(0, list.own); };
   function searchScore(fields, q) {
-    const qs = stemWords(q);
+    const qs = ownWords(q); // colada não é exigida: "apagar luz" acha "apagar as luzes"
     if (!qs.length) return 1;
     const parts = fields.filter((f) => f && f[0]).map((f) => [stemWords(f[0]), f[1]]);
     let total = 0;
@@ -175,7 +177,7 @@ const FIREBASE_CONFIG = {
       if (!best) return 0;
       total += best;
     }
-    const name = fields[0] && fields[0][0] ? stemWords(fields[0][0]).join(' ') : '';
+    const name = fields[0] && fields[0][0] ? ownWords(fields[0][0]).join(' ') : '';
     const query = qs.join(' ');
     if (name === query) total += 40;
     else if (name.indexOf(query) === 0) total += 20;
@@ -592,6 +594,7 @@ const FIREBASE_CONFIG = {
           .sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0)).map(toLib);
         return rankSearch(all, query, (e) => entryFields(decorate(e)));
       },
+      async getLibrary(id) { const e = read().library[id]; return e ? toLib(e) : null; },
 
       async saveLibrary(entry) {
         const d = read();
@@ -1117,6 +1120,7 @@ const FIREBASE_CONFIG = {
         all = all.filter((e) => !kinds || kinds.indexOf(e.kind) >= 0);
         return rankSearch(all, query, (e) => entryFields(decorate(e)));
       },
+      async getLibrary(id) { const snap = await lib().doc(id).get(); return snap.exists ? toLib(snap) : null; },
 
       async saveLibrary(entry) {
         const e = deep(entry);
@@ -2832,7 +2836,14 @@ const FIREBASE_CONFIG = {
   window.VORTEX_MAPAS.init({
     root: $('#mapas-raiz'), db: () => db, profile: () => profile,
     h, go, plural, toast, errorMessage, rollTest, loadChars, copyText, openLogin, openDialog, closeDialog, askConfirm, CODE_ALPHABET,
-    fullScreen: (on) => document.body.classList.toggle('is-cheio', on)
+    fullScreen: (on) => document.body.classList.toggle('is-cheio', on),
+    // a busca dos Mapas é esta mesma, da Oficina: o que melhorar aqui melhora lá
+    search: {
+      rank: rankSearch, suggest: suggestQuery, has: (q) => hasQuery(q), didYouMean, facetBox, starButton,
+      items: libSearch, fields: entryFields, meta: entryMeta, open: openEntry, art: (e) => e.thumb || e.image || itemArt(e), secretOk: (e, q) => secretOk(e, q),
+      official: () => BUILTINS, itemKinds: () => INVENTORY_KINDS,
+      entry: async (id) => { const e = BUILTINS.find((x) => x.id === id) || await db.getLibrary(id); return e ? decorate(e) : null; } // um item ou criatura pela id
+    }
   });
 
   views.perfil = async function showPerfil() {
@@ -3015,7 +3026,8 @@ const FIREBASE_CONFIG = {
     const arr = Array.isArray(v) ? v : d.multi && typeof v === 'string' ? v.split(',') : [v];
     return arr.map((x) => String(x == null ? '' : x).trim()).filter(Boolean);
   };
-  // uma caixa de filtros: apply(lista, kinds) desenha os grupos e devolve a lista filtrada
+  /* uma caixa de filtros: apply(lista, kinds) desenha os grupos e devolve a lista filtrada.
+     cfg.defs(kinds, facetDefs): os grupos de outra tela (a Busca dos Mapas); sem isso, saem dos campos da categoria */
   function facetBox(onChange, cfg) {
     const o = cfg || {};
     const box = h('details', 'facets');
@@ -3025,7 +3037,7 @@ const FIREBASE_CONFIG = {
     st.reset = () => { st.on = {}; };
     st.apply = (list, kinds) => {
       const ks = kinds && kinds.length ? kinds : Array.from(new Set(list.map((e) => e.kind)));
-      const defs = facetDefs(ks, typeof o.skip === 'function' ? o.skip() : o.skip);
+      const defs = o.defs ? o.defs(ks, facetDefs) : facetDefs(ks, typeof o.skip === 'function' ? o.skip() : o.skip);
       Object.keys(st.on).forEach((k) => { if (!defs.some((d) => d.key === k) || !st.on[k].size) delete st.on[k]; });
       const pass = (e, skip) => defs.every((d) => d.key === skip || !st.on[d.key] || facetVals(d, e).some((v) => st.on[d.key].has(v)));
       const groups = [];
@@ -3128,7 +3140,8 @@ const FIREBASE_CONFIG = {
   const priceText = (p) => (String(p || '').trim() ? String(p).trim() + ' Cronos' : '');
   const entryText = (e) => { const v = e.values || {}; return v.efeito || v.especial || v.descricao || v.tracos || ''; };
 
-  function starButton(e, onToggle) {
+  // store: { has(id), toggle(id) } de outra lista de favoritos; sem ele, vale a deste aparelho
+  function starButton(e, onToggle, store) {
     const b = h('button', 'star');
     b.type = 'button';
     const paint = (on) => {
@@ -3137,8 +3150,8 @@ const FIREBASE_CONFIG = {
       b.setAttribute('aria-label', (on ? 'Tirar dos favoritos: ' : 'Favoritar: ') + e.name);
       b.title = on ? 'Favorito' : 'Favoritar';
     };
-    paint(favLoad().has(e.id));
-    b.addEventListener('click', () => { paint(favToggle(e.id)); if (onToggle) onToggle(); });
+    paint(store ? store.has(e.id) : favLoad().has(e.id));
+    b.addEventListener('click', () => { paint(store ? store.toggle(e.id) : favToggle(e.id)); if (onToggle) onToggle(); });
     return b;
   }
 

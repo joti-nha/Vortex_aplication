@@ -14,7 +14,7 @@
   const R = window.VORTEX_MAPAS_PRONTOS;
   const ART = window.VORTEX_MAPAS_ARTE;
   const K = window.VORTEX_MAPAS.kit;
-  const { ctx, h, root, button, primary, ghost, icon, field, textInput, numberInput, select, check, row, segmented, group, modal, ask, run, report, plain, fail, metres, sizeText } = K;
+  const { ctx, h, root, button, primary, ghost, icon, field, textInput, numberInput, select, check, row, segmented, group, modal, ask, run, report, fail, metres, sizeText } = K;
   const { clamp } = M;
 
   /* ---------- 1. DO MODELO AO MAPA ---------- */
@@ -72,6 +72,29 @@
     new ResizeObserver(redraw).observe(canvas);
     return { canvas, show(next) { now = Object.assign({}, now, next); redraw(); } };
   }
+  /* Miniatura para um cartão: só é desenhada quando chega perto da tela, e uma por quadro, para a lista
+     abrir na hora mesmo com muitos mapas. scene pode ser uma função, montada só nesse momento */
+  const waiting = [];
+  let working = false;
+  function next() {
+    const show = waiting.shift();
+    working = Boolean(show);
+    if (show) { show(); requestAnimationFrame(next); }
+  }
+  const near = new IntersectionObserver((list) => list.forEach((e) => {
+    if (!e.isIntersecting) return;
+    near.unobserve(e.target);
+    waiting.push(jobs.get(e.target));
+    if (!working) { working = true; requestAnimationFrame(next); }
+  }), { rootMargin: '300px 0px' });
+  const jobs = new WeakMap();
+  function miniature(scene, cls) {
+    const view = viewer(cls || 'mp-thumb mp-mini');
+    view.canvas.setAttribute('aria-hidden', 'true');
+    jobs.set(view.canvas, () => view.show({ scene: typeof scene === 'function' ? scene() : scene, cover: true }));
+    near.observe(view.canvas);
+    return view.canvas;
+  }
   function label(c, names, view, ratio) { // nome de cada sala numa plaquinha
     c.setTransform(ratio, 0, 0, ratio, 0, 0);
     const small = view.s < 9;
@@ -94,7 +117,8 @@
 
   /* ---------- 3. PÁGINA ---------- */
   const WAYS = [['', 'Mapas prontos'], ['construcoes', 'Construções'], ['branco', 'Em branco']];
-  function newPage(way, alive) {
+  const memory = {}; // o que estava sendo procurado nos mapas prontos
+  function newPage(way, id) { // id: a construção que já abre escolhida
     const make = { '': readyMaps, construcoes: buildings, branco: blankMap }[way] || readyMaps;
     const back = h('a', 'back-link', 'Voltar aos mapas');
     back.href = '#/mapas';
@@ -110,53 +134,31 @@
     nav.setAttribute('aria-label', 'Jeitos de criar um mapa');
     const body = h('div', '');
     root.replaceChildren(back, h('div', 'screen__head mp-newhead', title), nav, body);
-    make(body, alive);
+    make(body, id);
   }
 
   /* ---------- 4. MAPAS PRONTOS ---------- */
   function readyMaps(body) {
-    const scenes = new Map(R.MAPS.map((def) => [def.id, sceneFrom(def.name, R.compose(def, {}))]));
-    const envs = Array.from(new Set(R.MAPS.map((m) => m.env)));
-    let env = '';
-    let text = '';
-    const words = (def) => plain([def.name, def.env, def.use, def.about, def.foes.join(' '), contents(scenes.get(def.id)).map((x) => x[0]).join(' ')].join(' '));
-    const cards = R.MAPS.map((def) => {
-      const scene = scenes.get(def.id);
-      const { cols, rows } = M.sizeOf(K.mainFloor(scene));
-      const view = viewer('mp-ready__img');
-      view.show({ scene, cover: true });
-      const b = button('', 'mp-ready', () => preview(def, scene));
-      b.append(view.canvas, h('span', 'mp-ready__text',
-        h('span', 'mp-card__name', def.name),
-        h('span', 'mp-card__meta', sizeText(cols, rows) + ' · ' + floorsText(scene.floors.length)),
-        h('span', 'mp-tags', h('span', 'mp-tagline', def.tag || def.env), h('span', 'mp-tagline', def.use))));
-      view.canvas.setAttribute('aria-hidden', 'true');
-      return { def, words: words(def), li: h('li', '', b) };
-    });
-    const list = h('ul', 'mp-readies');
-    const none = h('p', 'empty', 'Nenhum mapa pronto com essas palavras.');
-    const chips = h('div', 'mp-chips');
-    const paint = () => {
-      const found = cards.filter((c) => plain(text).split(/\s+/).every((w) => c.words.includes(w)));
-      chips.replaceChildren(...[''].concat(envs).map((e) => {
-        const b = button(e || 'Todos', 'mp-chip', () => { env = e; paint(); });
-        b.append(h('span', 'mp-chip__n', String(found.filter((c) => !e || c.def.env === e).length)));
-        b.setAttribute('aria-pressed', String(env === e));
-        return b;
-      }));
-      const show = found.filter((c) => !env || c.def.env === env);
-      list.replaceChildren(...show.map((c) => c.li));
-      none.hidden = show.length > 0;
-    };
-    const find = textInput('', null, { placeholder: 'Buscar por nome, lugar ou tipo de cena' });
-    find.type = 'search';
-    find.setAttribute('aria-label', 'Buscar mapa pronto');
-    find.addEventListener('input', () => { text = find.value; paint(); });
-    body.replaceChildren(h('div', 'mp-find', find, chips), list, none);
-    paint();
+    const F = K.search;
+    body.replaceChildren(F.panel({
+      memory, hint: 'Buscar por nome, cena, criatura ou peça', empty: 'Nenhum mapa pronto.', types: ['mapa'],
+      sources: [{ when: 'now', get: F.readyMaps }], sections: (list) => [['', list, 'mp-readies']],
+      act: (x) => { K.bank.use(x.id); previewReady(x.def); },
+      draw(x, act) {
+        const { scene } = F.sceneOf(x.def);
+        const { cols, rows } = M.sizeOf(K.mainFloor(scene));
+        const b = button('', 'mp-ready', () => act(x));
+        b.append(miniature(scene, 'mp-ready__img'), h('span', 'mp-ready__text',
+          h('span', 'mp-card__name', x.name),
+          h('span', 'mp-card__meta', sizeText(cols, rows) + ' · ' + floorsText(scene.floors.length)),
+          h('span', 'mp-tags', h('span', 'mp-tagline', x.facts.ambiente), h('span', 'mp-tagline', x.def.use))));
+        return h('li', 'mp-readybox', b, F.starOf(x));
+      }
+    }).node);
   }
   // Prévia grande de um mapa pronto
-  function preview(def, scene) {
+  function previewReady(def) {
+    const { scene } = K.search.sceneOf(def);
     const { cols, rows } = M.sizeOf(K.mainFloor(scene));
     const view = viewer('mp-view');
     const inside = contents(scene);
@@ -180,18 +182,20 @@
   }
 
   /* ---------- 5. CONSTRUÇÕES ----------
-     builder({ maps, own, open, use }) monta a tela e devolve { node, choose }. open: já existe um mapa aberto, então não
-     pergunta destino nem nome, e quem chama põe o botão que confirma, ligado a choose.
+     builder({ start, maps, open, use }) monta a tela e devolve { node, choose }. start: id da construção que abre escolhida.
+     open: já existe um mapa aberto, então não pergunta destino nem nome, e quem chama põe o botão que confirma, ligado a choose.
      use(got, { name, map }) recebe a construção pronta e o mapa escolhido ('' é um mapa novo) */
   const STATES = [['uso', 'Em uso'], ['abandonada', 'Abandonada'], ['alerta', 'Em alerta']];
   function builder(o) {
+    const F = K.search;
     const base = R.BUILDINGS.concat(R.GENERATORS);
+    const own = new Map(); // as guardadas pela pessoa: { id: molde }
+    const lines = new Map(); // botões da lista: { id: botão }
     const v = { id: base[0].id, floors: [], state: 'uso', furniture: 'completa', doors: 'projeto', turn: 0, flip: false, look: 0, name: '', map: '', make: {} };
-    let own = [];
     let maps = [];
-    let find = '';
     let got = null;
-    const defNow = () => base.concat(own).find((d) => d.id === v.id) || base[0];
+    const defOf = (id) => own.get(id) || base.find((d) => d.id === id);
+    const defNow = () => defOf(v.id);
     const view = viewer('mp-view');
     const states = STATES.map(([id, text]) => {
       const small = viewer('mp-state3__img');
@@ -205,7 +209,6 @@
     const about = h('p', 'block__hint');
     const floorTabs = h('div', 'mp-plan__floors');
     const side = h('div', 'mp-form mp-plan__opts');
-    const list = h('div', 'mp-plan__list');
     const choose = () => o.use(got, { name: v.name || got.name, map: v.map });
     const composeAs = (patch) => R.compose(defNow(), Object.assign({}, v, { floors: v.floors.length ? v.floors : null }, patch));
 
@@ -233,10 +236,10 @@
       });
     }
     function pick(id) {
-      const def = base.concat(own).find((d) => d.id === id);
+      const def = defOf(id);
       Object.assign(v, { id, floors: [], look: 0, name: '', turn: 0, flip: false });
       if (def.make) v.make = { cols: def.cols, rows: def.rows, floors: def.floors, rooms: def.rooms, water: def.water, kind: def.kinds && def.kinds[0].id, seed: Math.floor(Math.random() * 1e6) };
-      listing();
+      lines.forEach((b, x) => b.setAttribute('aria-pressed', String(x === id)));
       options();
       update();
     }
@@ -278,43 +281,40 @@
       }
       K.refill(side, parts);
     }
-    function listing() {
-      const line = (def) => {
-        const n = def.make ? 'Tamanho livre' : sizeOf(R.compose(def, {}).floors[0].rows) + ' · ' + floorsText(def.floors.length);
-        const b = button('', 'mp-place', () => pick(def.id));
-        b.append(icon('build'), h('span', 'mp-place__text', h('strong', '', def.name), h('small', '', n)));
-        b.setAttribute('aria-pressed', String(def.id === v.id));
-        return h('li', '', b);
-      };
-      const section = (name, defs) => {
-        const words = (d) => plain(d.name + ' ' + (d.about || '') + ' ' + (d.make ? '' : R.compose(d, {}).floors.flatMap((f) => f.names.map((x) => x.name)).join(' ')));
-        const show = defs.filter((d) => plain(find).split(/\s+/).every((w) => words(d).includes(w)));
-        return show.length ? [h('h3', 'mp-place__head', name), h('ul', 'mp-places', ...show.map(line))] : [];
-      };
-      const all = [...section('Construções', R.BUILDINGS), ...section('Geradores', R.GENERATORS), ...section('Suas construções', own)];
-      list.replaceChildren(...(all.length ? all : [h('p', 'empty', 'Nada encontrado.')]));
-    }
-    const search = textInput('', null, { placeholder: 'Buscar construção ou sala' });
-    search.type = 'search';
-    search.setAttribute('aria-label', 'Buscar construção ou sala');
-    search.addEventListener('input', () => { find = search.value; listing(); });
-    pick(v.id);
-    o.own.then((assets) => { own = assets.map(ownBuilding); if (own.length) listing(); }).catch(report);
+    const idOf = (x) => (x.asset ? 'minha:' + x.asset.id : x.def.id);
+    const saved = async () => {
+      const list = (await F.library()).filter((x) => x.type === 'construcao');
+      list.forEach((x) => own.set(idOf(x), ownBuilding(x.asset)));
+      if (own.has(o.start) && v.id !== o.start) pick(o.start);
+      return list;
+    };
+    const places = F.panel({
+      compact: true, hint: 'Buscar construção, sala ou peça', empty: 'Nenhuma construção.', types: ['construcao'],
+      sources: [{ when: 'now', get: F.buildings }, { when: 'now', get: saved }],
+      act: (x) => { K.bank.use(x.id); pick(idOf(x)); },
+      sections: (list) => [['Construções', (x) => !x.asset && !x.def.make], ['Geradores', (x) => !x.asset && x.def.make], ['Suas construções', (x) => x.asset]]
+        .map(([name, is]) => [name, list.filter(is), 'mp-places']).filter(([, some]) => some.length),
+      draw(x, act) {
+        const id = idOf(x);
+        const b = button('', 'mp-place', () => act(x));
+        const floor = x.asset ? x.asset.data.floors[0].rows : x.def.make ? null : F.sceneOf(x.def).got.floors[0].rows;
+        b.append(icon('build'), h('span', 'mp-place__text', h('strong', '', x.name), h('small', '', floor ? sizeOf(floor) + ' · ' + x.facts.andares.replace(' ', '\u00a0') : 'Tamanho livre')));
+        b.setAttribute('aria-pressed', String(id === v.id));
+        lines.set(id, b);
+        return h('li', 'mp-placebox', b, F.starOf(x));
+      }
+    });
+    pick(base.some((d) => d.id === o.start) ? o.start : v.id);
     o.maps.then((all) => { maps = all; if (all.length) options(); }).catch(report);
     const node = h('div', 'mp-plan',
-      h('div', 'mp-plan__side', search, list),
+      h('div', 'mp-plan__side', places.node),
       h('div', 'mp-plan__main', h('div', 'mp-plan__head', title, size), h('div', 'mp-viewbox', view.canvas, floorTabs), h('div', 'mp-states', ...states.map((s) => s.b)), about),
       side);
     return { node, choose };
   }
-  // Construções guardadas na biblioteca e nos packs em uso
-  async function ownBuildings() {
-    const { packs } = await K.bank.account();
-    return (await Promise.all([K.bank.assets()].concat(packs.map((id) => K.bank.assets(id))))).flat().filter((a) => a.kind === 'build');
-  }
-  function buildings(body) {
+  function buildings(body, start) {
     body.replaceChildren(builder({
-      own: ownBuildings(), maps: K.bank.maps(),
+      start, maps: K.bank.maps(),
       async use(got, to) {
         if (!to.map) return K.saveNewMap(sceneFrom(to.name, got));
         K.pending = { map: to.map, build: got };
@@ -323,10 +323,10 @@
     }).node);
   }
   // A mesma tela numa janela, para o editor. Devolve a construção escolhida, ou null
-  function pickBuilding() {
+  function pickBuilding(start) {
     return new Promise((resolve) => {
       let close = null;
-      const { node, choose } = builder({ own: ownBuildings(), maps: Promise.resolve([]), open: true, use: (got) => close(got) });
+      const { node, choose } = builder({ start, maps: Promise.resolve([]), open: true, use: (got) => close(got) });
       const made = modal('Construções', [node], (done) => [ghost('Fechar', () => done()), primary('Escolher o lugar no mapa', choose)], resolve);
       close = made.close;
       made.dlg.classList.add('mp-dialog--full');
@@ -387,7 +387,7 @@
       const { cols, rows } = v;
       const r = await ask('Guardar ' + cols + ' × ' + rows, [{ key: 'name', label: 'Nome da medida', value: '', required: true, max: 40 }], 'Guardar');
       if (!r) return;
-      await K.bank.saveAccount({ sizes: ((await K.bank.account()).sizes || []).concat({ name: r.name, cols, rows }).slice(-40) });
+      await K.bank.saveAccount((a) => ({ sizes: (a.sizes || []).concat({ name: r.name, cols, rows }).slice(-40) }));
       await sizes();
     });
     function use(patch, typing) { // typing: o campo em que a pessoa está escrevendo
@@ -404,8 +404,8 @@
     }
     async function sizes() {
       const mine = (await K.bank.account()).sizes || [];
-      saved.replaceChildren(...mine.map((x, i) => {
-        const drop = K.iconButton('close', 'Apagar a medida ' + x.name, async () => { await K.bank.saveAccount({ sizes: mine.filter((_, j) => j !== i) }); return sizes(); });
+      saved.replaceChildren(...mine.map((x) => {
+        const drop = K.iconButton('close', 'Apagar a medida ' + x.name, async () => { await K.bank.saveAccount((a) => ({ sizes: (a.sizes || []).filter((y) => !K.same(y, x)) })); return sizes(); });
         return h('span', 'mp-saved', chip(x.name, x.cols, x.rows), drop);
       }), keep);
       paint(document.activeElement);
@@ -477,5 +477,5 @@
     });
   }
 
-  Object.assign(K, { sceneFrom, newPage, pickBuilding, askSize, shiftFor });
+  Object.assign(K, { sceneFrom, contents, miniature, previewReady, newPage, pickBuilding, askSize, shiftFor });
 })();

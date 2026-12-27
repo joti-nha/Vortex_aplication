@@ -8,9 +8,10 @@
    O resto, que é pesado, este arquivo só baixa quando alguém abre a aba (PARTS):
      mapas-arte.js, mapas-pecas.js   pixel art
      mapas-prontos.js                mapas prontos, construções e geradores
+     mapas-busca.js                  a Busca, com o motor da Oficina
      mapas-novo.js                   página Novo mapa e janela de dimensões
      mapas-editor.js                 editor
-   Os dois últimos usam as peças de tela daqui por VORTEX_MAPAS.kit.
+   Os três últimos usam as peças de tela daqui por VORTEX_MAPAS.kit.
    Índice: 1 Peças de tela · 2 Formulários · 3 Início · 4 Biblioteca e packs
            5 Abrir mapa ou mesa · 6 Navegação
    ===================================================================== */
@@ -20,7 +21,7 @@
   const M = window.VORTEX_MAPAS_MOTOR;
   const B = window.VORTEX_MAPAS_BANCO;
   const { clamp } = M;
-  const PARTS = ['mapas-arte.js', 'mapas-pecas.js', 'mapas-prontos.js', 'mapas-novo.js', 'mapas-editor.js'];
+  const PARTS = ['mapas-arte.js', 'mapas-pecas.js', 'mapas-prontos.js', 'mapas-busca.js', 'mapas-novo.js', 'mapas-editor.js'];
   const VERSION = document.currentScript.src.split('?')[1] || ''; // o mesmo ?v= da página
   let ctx = null; // utilitários do site
   let h = null;
@@ -30,7 +31,6 @@
   let editor = null; // editor aberto: { destroy }
   let turn = 0; // muda a cada navegação: resposta atrasada de outra tela é descartada
   let saving = Promise.resolve(); // último salvamento em andamento
-  let search = '';
   let parts = null; // promessa dos arquivos de PARTS
 
   /* =====================================================================
@@ -62,6 +62,7 @@
     pieces: 'M4 4h7v7H4zM14 4h6v7h-6zM4 14h7v6H4zM14 14h6v6h-6z', people: 'M9 11a3.5 3.5 0 1 0-.01 0zM2.5 20c0-3.5 3-5.8 6.5-5.8s6.5 2.3 6.5 5.8M15.5 11a3.3 3.3 0 1 0-1-6.3M18 14.6c2.2.7 3.5 2.7 3.5 5.4',
     image: 'M4 5h16v14H4zM4 16.5l5-5 4 4 2.5-2.5 4.5 4.5M15.5 9.3v.01', map: 'M9 4L3 6.5V20l6-2.5 6 2.5 6-2.5V4l-6 2.5zM9 4v13.5M15 6.5V20',
     eye: 'M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12zM12 9a3 3 0 1 0 .01 0z', eyeoff: 'M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12zM4 4l16 16',
+    search: 'M10.5 4a6.5 6.5 0 1 0 .01 0zM15.3 15.3L21 21', star: 'M12 3.5l2.6 5.4 6 .8-4.4 4.1 1.1 5.9-5.3-2.9-5.3 2.9 1.1-5.9-4.4-4.1 6-.8z', clock: 'M12 3.5a8.5 8.5 0 1 0 .01 0zM12 7.5V12l3.2 2', filter: 'M3.5 5h17l-6.6 7.6v6l-3.8 1.9v-7.9z', bolt: 'M13 2.5L5 13.5h6l-.5 8L19 10.5h-6.5z',
     lock: 'M6 11h12v9H6zM8 11V8a4 4 0 0 1 8 0v3', unlock: 'M6 11h12v9H6zM8 11V8a4 4 0 0 1 7.5-2', up: 'M6 15l6-6 6 6', down: 'M6 9l6 6 6-6', trash: 'M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13'
   };
   function icon(name) {
@@ -195,12 +196,14 @@
     return { ref: await bank.addImage(await B.shrinkImage(file, maxSide, transparent)), name: file.name.replace(/\.[^.]+$/, '').slice(0, 60) };
   }
 
-  // Imagens prontas para desenhar. "char:ID" é o retrato atual de uma ficha do site.
+  // Imagens prontas para desenhar. "char:ID" é o retrato atual de uma ficha do site; "item:ID", a figura de um item ou de uma criatura da Oficina
   const thumbs = new Set();
   const getImage = M.imageCache(async (ref) => {
-    if (ref.indexOf('char:') !== 0) return bank.imageData(ref);
-    const c = await ctx.db().getCharacter(ref.slice(5));
-    return c ? c.image || c.thumb : '';
+    if (ref.indexOf('char:') === 0) { const c = await ctx.db().getCharacter(ref.slice(5)); return c ? c.image || c.thumb : ''; }
+    if (ref.indexOf('item:') !== 0) return bank.imageData(ref);
+    const e = await ctx.search.entry(ref.slice(5));
+    const src = e ? ctx.search.art(e) : '';
+    return src.indexOf('data:image/svg') === 0 ? src.replace('viewBox%3D', 'width%3D%2218%22%20height%3D%2218%22%20viewBox%3D') : src; // sem tamanho próprio, o desenho não entra no canvas em todo navegador
   }, () => {
     if (editor) editor.draw();
     thumbs.forEach((t) => { if (t.canvas.isConnected) t.paint(); else thumbs.delete(t); });
@@ -266,7 +269,7 @@
     ctx.openDialog(dlg);
     return { dlg, close };
   }
-  // Pergunta alguns campos: [{ key, label, value, options, type, min, max, long, hint }]. Devolve os valores ou null.
+  // Pergunta alguns campos: [{ key, label, value, options, type, min, max, long, hint, list }]. list: sugestões. Devolve os valores ou null.
   function ask(title, fields, ok) {
     return new Promise((resolve) => {
       const values = Object.fromEntries(fields.map((f) => [f.key, f.value]));
@@ -276,7 +279,15 @@
         if (f.type === 'color') return field(f.label, colorInput(f.value, set(f.key)), f.hint);
         if (f.type === 'number') return field(f.label, numberInput(f.value, f.min, f.max, 1, set(f.key)), f.hint);
         if (f.options) return field(f.label, select(f.options, f.value, set(f.key)), f.hint);
-        return field(f.label, textInput(f.value, set(f.key), { long: f.long, max: f.long ? 600 : f.max }), f.hint);
+        const input = textInput(f.value, set(f.key), { long: f.long, max: f.long ? 600 : f.max });
+        const node = field(f.label, input, f.hint);
+        if (f.list && f.list.length) { // sugestões enquanto a pessoa escreve
+          const list = h('datalist', '', ...f.list.map((v) => { const o = h('option', ''); o.value = v; return o; }));
+          list.id = input.id + '-lista';
+          input.setAttribute('list', list.id);
+          node.append(list);
+        }
+        return node;
       });
       const form = h('form', 'mp-form', ...nodes);
       const { dlg, close } = modal(title, [form], (done) => {
@@ -301,6 +312,8 @@
   /* Campos de um item, usados no painel do editor e na biblioteca.
      o: change(patch) grava (patch pode ser uma função do item atual); preview(patch) só mostra; roll(resultado) publica um teste */
   function itemForm(it, o) {
+    // Item ou criatura que veio da Oficina: a janela de detalhes de lá abre aqui mesmo
+    const source = (id, label) => row(ghost(label, async () => { const e = await ctx.search.entry(id); if (!e) throw fail('Não está mais na Oficina.'); ctx.search.open(e); }));
     const live = (key, value, min, max, step) => slider(value, min, max, step, (v) => o.preview({ [key]: v }), (v) => o.change({ [key]: v }));
     const imageRow = (side) => row(
       ghost(it.img ? 'Trocar imagem' : 'Pôr imagem', async () => { const img = await pickImage(side, true); if (img) o.change({ img: img.ref }); }),
@@ -320,6 +333,7 @@
         field('Nome', textInput(it.name, (v) => o.change({ name: v }))),
         row(field('Tipo', select(B.CATEGORIES.map((c) => [c, c]), it.cat || 'Aliado', (v) => o.change({ cat: v }))), field('Tamanho', select([['1', '1 casa'], ['2', '2 casas'], ['3', '3 casas'], ['4', '4 casas']], String(it.size || 1), (v) => o.change({ size: Number(v) }))), field('Cor', colorInput(it.color || '#2b7896', (v) => o.change({ color: v })))),
         it.char ? row(ghost('Abrir a ficha', () => window.open('#/character/' + encodeURIComponent(it.char), '_blank'))) : imageRow(512),
+        it.creature && source(it.creature, 'Ver a criatura'),
         h('h3', 'mp-sub', 'Barras'),
         ...bars.map((b, i) => h('div', 'mp-bar mp-bar--wrap',
           textInput(b.name, (v) => edit('bars', i, { name: v }), { max: 20 }),
@@ -354,7 +368,7 @@
       return [
         row(field('Tipo', select(same.map((d) => [d.id, d.name]), it.a, (v) => o.change((now) => { const p = M.pieceItem(v, true); return { a: v, name: p.name, w: p.w, h: p.h, state: p.state, x: now.x, y: now.y }; }))),
           def.states && field('Estado', select(Object.entries(def.states), it.state, (v) => o.change({ state: v })))),
-        it.a === 'secreta' && h('p', 'field__hint', 'Fechada, ela é uma parede para quem joga.'),
+        h('p', 'field__hint', it.a === 'secreta' ? 'Fechada, ela é uma parede para quem joga.' : kit.search.tells(it)),
         def.grow && row(field('Largura', numberInput(it.w, 1, 8, 1, (v) => o.change({ w: Math.round(v) }))), !def.wall && field('Altura', numberInput(it.h, 1, 8, 1, (v) => o.change({ h: Math.round(v) })))),
         quarter()
       ].filter(Boolean);
@@ -364,6 +378,7 @@
         name,
         def.tints && group('Cor', swatches(def.tints, it.tint, (v) => o.change({ tint: v }))),
         def.grow ? row(field('Largura', numberInput(it.w, 0.5, 40, 0.5, (v) => o.change({ w: v }))), field('Altura', numberInput(it.h, 0.5, 40, 0.5, (v) => o.change({ h: v })))) : h('p', 'field__hint', 'Ocupa ' + sizeText(it.w, it.h)),
+        h('p', 'field__hint', kit.search.tells(it)),
         quarter(),
         field('Rotação', live('rot', it.rot || 0, 0, 345, 15)),
         def.light && check('Aceso', !it.off, (v) => o.change({ off: !v }))
@@ -374,6 +389,7 @@
       return [
         name,
         swap && row(primary('Trocar por ' + M.defOf(swap).name + ' em pixel art', () => o.change((now) => Object.assign(M.fromEmoji(now), { emoji: undefined })))),
+        it.item && source(it.item, 'Ver o item'),
         !it.img && field('Emoji', textInput(it.emoji, (v) => o.change({ emoji: v || '📦' }), { max: 12 }), 'Aparece enquanto o objeto não tem imagem.'),
         imageRow(768),
         row(field('Largura', numberInput(it.w, 0.25, 40, 0.25, (v) => o.change({ w: v }))), field('Altura', numberInput(it.h, 0.25, 40, 0.25, (v) => o.change({ h: v })))),
@@ -400,28 +416,31 @@
 
   /* =====================================================================
      3. INÍCIO DA ABA
+     Mapas, Mesas, Biblioteca e Packs são o mesmo painel da Busca. Parado, cada um mostra o que é dele;
+     quando a pessoa procura, o campo olha os quatro de uma vez, mais os mapas prontos e as construções.
      ===================================================================== */
   const TABS = [['', 'Mapas'], ['mesas', 'Mesas'], ['biblioteca', 'Biblioteca'], ['packs', 'Packs']];
-  function page(tab, actions, body) {
+  const memories = {}; // o que estava sendo procurado em cada uma
+  function page(tab, actions, body, find) {
     const nav = h('nav', 'mp-tabs', ...TABS.map(([id, label]) => {
       const a = h('a', '', label);
       a.href = '#/mapas' + (id ? '/' + id : '');
       if (id === tab) a.setAttribute('aria-current', 'page');
+      a.addEventListener('click', () => { memories[id] = {}; if (id === tab && location.hash === a.getAttribute('href')) run(show)(id); });
       return a;
     }));
     nav.setAttribute('aria-label', 'Partes dos mapas');
     const title = h('h1', '', 'Mapas');
     title.tabIndex = -1;
-    root.replaceChildren(h('div', 'screen__head', title), nav, actions.length ? h('div', 'mp-actions', ...actions) : '', ...body);
+    root.replaceChildren(h('div', 'screen__head', title), find || '', nav, actions.length ? h('div', 'mp-actions', ...actions) : '', ...body);
   }
   const loading = () => h('p', 'empty', 'Carregando...');
   const when = (ms) => (ms ? new Date(ms).toLocaleDateString('pt-BR') : '');
   function card(a, meta, open, extra) {
     const b = button('', 'mp-card__open', open);
-    b.append(assetThumb(a), h('span', 'mp-card__name', a.name), h('span', 'mp-card__meta', meta));
+    b.append(a.view || assetThumb(a), h('span', 'mp-card__name', a.name), h('span', 'mp-card__meta', meta));
     return h('li', 'mp-card', b, extra && extra.length ? h('div', 'mp-card__actions', ...extra) : null);
   }
-  const grid = (cards, empty) => (cards.length ? h('ul', 'mp-grid', ...cards) : h('p', 'empty', empty));
 
   // Mapa novo. floors: [{ name, rows, level }], com o andar de entrada primeiro. Sem level, cada um fica em cima do anterior
   function newScene(name, floors) {
@@ -460,42 +479,108 @@
     if (!card) throw fail('Este mapa não existe mais.');
     return M.openScene(card.data);
   }
-
-  async function homeMaps(mine) {
-    const create = primary('Novo mapa', () => ctx.go('mapas', 'novo'));
-    const load = ghost('Importar do Dungeondraft', async () => {
-      const file = await pickFile('.dd2vtt,.uvtt,.df2vtt,.json');
-      if (!file) return;
-      let vtt;
-      try { vtt = M.readVtt(await file.text()); } catch (e) { throw fail(e.message); }
-      ctx.toast('Importando o mapa...');
-      const blob = await (await fetch(vtt.image)).blob();
-      const scene = newScene(file.name.replace(/\.[^.]+$/, '').slice(0, 60), [{ name: 'Térreo', rows: M.emptyRows(vtt.cols, vtt.rows) }]);
-      scene.floors[0].bg = await bank.addImage(await B.shrinkImage(blob, 2600, false));
-      scene.items = vtt.lights.concat(vtt.walls).map((l, i) => Object.assign(l, { id: B.newId(), f: 'f1', l: 'cena', z: i }));
-      await saveNewMap(scene);
-    });
-    page('', [create, load], [loading()]);
-    const maps = await bank.maps();
-    if (mine !== turn) return;
-    page('', [create, load], [grid(maps.map((a) => card(a, [sizeOfCard(a.size), 'Salvo em ' + when(a.updatedAt)].filter(Boolean).join(' · '), () => ctx.go('mapas', 'mapa/' + a.id), [
-      ghost('Abrir mesa', async () => createTable(await fetchScene(a.id))),
-      ghost('Duplicar', async () => { const scene = await fetchScene(a.id); await storeScene(bank, { folder: a.folder }, Object.assign(scene, { name: ('Cópia de ' + a.name).slice(0, 80) })); return homeMaps(turn); }),
-      danger('Excluir', async () => {
-        if (!await ctx.askConfirm({ title: 'Excluir ' + a.name + '?', text: 'O mapa some do seu perfil em todos os aparelhos.', ok: 'Excluir' })) return;
-        await bank.removeMap(a.id);
-        return homeMaps(turn);
-      })
-    ])), 'Nenhum mapa ainda. Em "Novo mapa" você escolhe um lugar pronto, monta uma construção ou começa em branco.')]);
-  }
   async function saveNewMap(scene) {
     const id = await storeScene(bank, {}, scene);
+    memories[''] = {}; // ao voltar, a lista mostra o mapa novo
     ctx.go('mapas', 'mapa/' + id);
   }
 
-  async function homeTables(mine) {
-    const account = await bank.account();
-    if (mine !== turn) return;
+  // Um resultado de cada tipo: abre com um toque e traz as ações dele embaixo. again redesenha a tela depois de uma mudança
+  function homeCard(x, act, again) {
+    const F = kit.search;
+    const open = () => act(x);
+    const withStar = (li) => { li.append(F.starOf(x)); return li; };
+    if (x.type === 'meu') {
+      const a = x.card;
+      return withStar(card(a, [sizeOfCard(a.size), a.folder, 'Salvo em ' + when(a.updatedAt)].filter(Boolean).join(' · '), open, [
+        ghost('Abrir mesa', async () => createTable(await fetchScene(a.id))),
+        ghost('Duplicar', async () => { const scene = await fetchScene(a.id); await storeScene(bank, { folder: a.folder }, Object.assign(scene, { name: ('Cópia de ' + a.name).slice(0, 80) })); return again(); }),
+        ghost('Pasta', async () => {
+          const folders = Array.from(new Set((await bank.maps()).map((m) => m.folder).filter(Boolean)));
+          const v = await ask('Pasta de ' + a.name, [{ key: 'folder', label: 'Pasta', value: a.folder, list: folders, hint: 'Serve para filtrar os seus mapas. Vazio tira da pasta.' }]);
+          if (v) { await bank.saveCard(a.id, { folder: v.folder }); return again(); }
+        }),
+        danger('Excluir', async () => {
+          if (!await ctx.askConfirm({ title: 'Excluir ' + a.name + '?', text: 'O mapa some do seu perfil em todos os aparelhos.', ok: 'Excluir' })) return;
+          await bank.removeMap(a.id);
+          return again();
+        })
+      ]));
+    }
+    if (x.type === 'mesa') {
+      const t = x.table;
+      const a = h('a', 'row__open', h('span', 'row__main', h('span', 'row__title', t.name), h('span', 'row__meta', t.gm ? 'Você mestra' : 'Você joga')), h('span', 'code-tag', t.code));
+      a.href = '#/mapas/' + t.code;
+      a.addEventListener('click', () => bank.use(x.id));
+      return h('li', 'row', a, F.starOf(x), t.gm
+        ? danger('Excluir', async () => {
+          if (!await ctx.askConfirm({ title: 'Excluir ' + t.name + '?', text: 'A mesa some para todos, com os itens e as rolagens. Os mapas salvos no perfil continuam.', ok: 'Excluir' })) return;
+          await bank.removeTable(t.code);
+          await bank.forgetTable(t.code);
+          return again();
+        })
+        : ghost('Tirar da lista', async () => { await bank.forgetTable(t.code); return again(); }));
+    }
+    if (x.type === 'pack') return packCard(x.pack, { Meus: x.pack.public ? 'Publicado' : 'Só você vê', Oficial: x.pack.seed && x.pack.assets.length + ' itens' + (x.used ? ' · em uso' : '') }[x.src] || [x.pack.author && 'por ' + x.pack.author, x.used && 'em uso'].filter(Boolean).join(' · '));
+    if (x.asset) {
+      const a = x.asset;
+      return withStar(card(a, [F.TYPES[x.type].one, a.kind === 'token' ? a.data.cat : '', x.pack ? 'do pack ' + x.pack.name : a.folder].filter(Boolean).join(' · '), open, x.pack ? [ghost('Copiar', () => copyAsset(a))] : [
+        a.kind === 'build' && ghost('Usar', () => ctx.go('mapas', 'novo/construcoes/minha:' + a.id)),
+        ghost('Pôr num pack', () => sendToPack(a)),
+        danger('Excluir', async () => { if (await ctx.askConfirm({ title: 'Excluir ' + a.name + '?', text: 'Some da sua biblioteca. O que já está nos mapas continua lá.', ok: 'Excluir' })) { await bank.removeAsset(a.id); return again(); } })
+      ].filter(Boolean)));
+    }
+    return withStar(card({ name: x.name, view: x.def.make ? F.thumbOf(x) : kit.miniature(F.sceneOf(x.def).scene) }, F.says(x), open)); // mapa pronto ou construção do site
+  }
+  function openResult(x, again) {
+    bank.use(x.id);
+    if (x.type === 'meu') return ctx.go('mapas', 'mapa/' + x.card.id);
+    if (x.type === 'mapa') return kit.previewReady(x.def);
+    if (x.asset && x.pack) return copyAsset(x.asset);
+    if (x.asset) return editAsset(x.asset).then(async (v) => { if (v) { await bank.saveAsset(v); again(); } });
+    return ctx.go('mapas', 'novo/construcoes/' + x.def.id);
+  }
+  // Resultado misturado sai em blocos, um por tipo; o do melhor resultado vem primeiro
+  const LISTS = { mesa: 'rows', pack: 'mp-packs' };
+  const byType = (list) => Array.from(new Set(list.map((x) => x.type))).map((t) => [kit.search.TYPES[t].name, list.filter((x) => x.type === t), LISTS[t]]);
+  const byFolder = (list) => { const names = Array.from(new Set(list.map((x) => x.facts.pasta || ''))).sort((a, b) => a.localeCompare(b, 'pt-BR')); return names.map((f) => [names.length > 1 && (f || 'Sem pasta'), list.filter((x) => (x.facts.pasta || '') === f)]); };
+  /* o: { actions, before, get (a lista da tela), rest (o que aparece parado), sections, empty } */
+  function home(tab, o) {
+    const F = kit.search;
+    const again = () => home(tab, o);
+    const known = async () => (await F.packs()).filter((x) => !x.initial || x.used); // os packs iniciais só aparecem na tela deles
+    const sources = [['', F.myMaps], ['mesas', F.tables], ['biblioteca', F.library], ['packs', known]];
+    const panel = F.panel({
+      memory: memories[tab] = memories[tab] || {}, hint: 'Buscar em mapas, mesas, biblioteca e packs', empty: o.empty,
+      types: ['meu', 'mesa', 'token', 'objeto', 'conjunto', 'construcao', 'pack', 'mapa'], rest: o.rest,
+      sources: [{ when: 'now', get: o.get }].concat(sources.filter(([id]) => id !== tab).map(([, get]) => ({ when: 'use', get })), { when: 'use', get: F.readyMaps }, { when: 'use', get: F.buildings }),
+      draw: (x, act) => homeCard(x, act, again), act: (x) => openResult(x, again),
+      sections: (list, calm) => (calm ? o.sections || ((all) => [['', all, LISTS[o.kind]]]) : byType)(list),
+      searching: (on) => root.classList.toggle('is-searching', on)
+    });
+    page(tab, o.actions, [o.before, panel.node].filter(Boolean), panel.top);
+  }
+
+  function homeMaps() {
+    home('', {
+      kind: 'meu', get: kit.search.myMaps, rest: (x) => x.type === 'meu',
+      empty: 'Nenhum mapa ainda. Em "Novo mapa" você escolhe um lugar pronto, monta uma construção ou começa em branco.',
+      actions: [primary('Novo mapa', () => ctx.go('mapas', 'novo')), ghost('Importar do Dungeondraft', async () => {
+        const file = await pickFile('.dd2vtt,.uvtt,.df2vtt,.json');
+        if (!file) return;
+        let vtt;
+        try { vtt = M.readVtt(await file.text()); } catch (e) { throw fail(e.message); }
+        ctx.toast('Importando o mapa...');
+        const blob = await (await fetch(vtt.image)).blob();
+        const scene = newScene(file.name.replace(/\.[^.]+$/, '').slice(0, 60), [{ name: 'Térreo', rows: M.emptyRows(vtt.cols, vtt.rows) }]);
+        scene.floors[0].bg = await bank.addImage(await B.shrinkImage(blob, 2600, false));
+        scene.items = vtt.lights.concat(vtt.walls).map((l, i) => Object.assign(l, { id: B.newId(), f: 'f1', l: 'cena', z: i }));
+        await saveNewMap(scene);
+      })]
+    });
+  }
+
+  function homeTables() {
     const code = textInput('', null, { max: 6, placeholder: 'Ex.: VX7K2Q' });
     code.classList.add('input--code');
     const form = h('form', 'mp-join', field('Código da mesa', code), h('button', 'btn btn--primary', 'Entrar'));
@@ -516,28 +601,16 @@
       const scene = def ? kit.sceneFrom(def.name, window.VORTEX_MAPAS_PRONTOS.compose(def, {})) : v.map ? await fetchScene(v.map) : newScene('', [{ name: 'Térreo', rows: M.emptyRows(30, 20).map((r) => 'a'.repeat(r.length)) }]);
       await createTable(Object.assign(scene, { name: v.name }));
     });
-    const rows = account.tables.map((t) => {
-      const a = h('a', 'row__open', h('span', 'row__main', h('span', 'row__title', t.name), h('span', 'row__meta', t.gm ? 'Você mestra' : 'Você joga')), h('span', 'code-tag', t.code));
-      a.href = '#/mapas/' + t.code;
-      return h('li', 'row', a, t.gm
-        ? danger('Excluir', async () => {
-          if (!await ctx.askConfirm({ title: 'Excluir ' + t.name + '?', text: 'A mesa some para todos, com os itens e as rolagens. Os mapas salvos no perfil continuam.', ok: 'Excluir' })) return;
-          await bank.removeTable(t.code);
-          await bank.forgetTable(t.code);
-          return homeTables(turn);
-        })
-        : ghost('Tirar da lista', async () => { await bank.forgetTable(t.code); return homeTables(turn); }));
+    home('mesas', {
+      kind: 'mesa', get: kit.search.tables, rest: (x) => x.type === 'mesa', actions: [create], before: form,
+      empty: 'Nenhuma mesa ainda. Crie uma para jogar com o grupo ou entre com o código que o mestre passou.'
     });
-    page('mesas', [create], [form, rows.length ? h('ul', 'rows', ...rows) : h('p', 'empty', 'Nenhuma mesa ainda. Crie uma para jogar com o grupo ou entre com o código que o mestre passou.')]);
   }
 
   /* =====================================================================
      4. BIBLIOTECA E PACKS
      ===================================================================== */
   const KIND = { token: 'Token', obj: 'Objeto', set: 'Conjunto', build: 'Construção' };
-  const metaOf = (a) => [KIND[a.kind], a.kind === 'token' ? a.data.cat : '', a.folder].filter(Boolean).join(' · ');
-  const matches = (a, text) => plain(a.name + ' ' + (a.folder || '') + ' ' + (a.data.cat || '')).includes(plain(text));
-  const inLibrary = (a) => a.kind !== 'build'; // construções têm a própria tela
   const BLANK = {
     token: () => ({ k: 'token', name: 'Novo token', cat: 'Aliado', size: 1, color: '#2b7896', bars: [{ name: 'Vida', now: 10, max: 10 }] }),
     obj: () => ({ k: 'obj', name: 'Novo objeto', emoji: '📦', w: 1, h: 1 })
@@ -566,33 +639,14 @@
       modal(a.id ? 'Editar ' + a.name : data.name, [thumb, box], (done) => [ghost('Cancelar', () => done(null)), primary('Salvar', () => done(Object.assign({}, a, { name: data.name || 'Sem nome', folder, data })))], resolve);
     });
   }
-  // Lista com busca, agrupada por pasta. make(a) devolve o cartão
-  function assetList(list, make, empty) {
-    const out = h('div', '');
-    const paint = () => {
-      const found = list.filter((a) => matches(a, search));
-      const folders = Array.from(new Set(found.map((a) => a.folder || ''))).sort((a, b) => a.localeCompare(b, 'pt-BR'));
-      out.replaceChildren(...(found.length ? folders.map((f) => h('section', 'mp-folder', folders.length > 1 && h('h3', 'mp-sub', f || 'Sem pasta'), h('ul', 'mp-grid', ...found.filter((a) => (a.folder || '') === f).map(make)))) : [h('p', 'empty', list.length ? 'Nada encontrado.' : empty)]));
-    };
-    const inp = textInput(search, null, { placeholder: 'Buscar por nome, tipo ou pasta' });
-    inp.type = 'search';
-    inp.setAttribute('aria-label', 'Buscar na lista');
-    inp.addEventListener('input', () => { search = inp.value; paint(); });
-    paint();
-    return [list.length > 6 ? inp : '', out];
-  }
 
-  async function homeLibrary(mine) {
-    const again = () => homeLibrary(turn);
-    const make = (kind) => async () => { const a = await editAsset({ kind, folder: '', data: BLANK[kind]() }); if (a) { await bank.saveAsset(a); return again(); } };
-    const actions = [primary('Novo token', make('token')), ghost('Novo objeto', make('obj'))];
-    page('biblioteca', actions, [loading()]);
-    const list = await bank.assets();
-    if (mine !== turn) return;
-    page('biblioteca', actions, assetList(list, (a) => card(a, metaOf(a), async () => { const v = await editAsset(a); if (v) { await bank.saveAsset(v); return again(); } }, [
-      ghost('Pôr num pack', () => sendToPack(a)),
-      danger('Excluir', async () => { if (await ctx.askConfirm({ title: 'Excluir ' + a.name + '?', text: 'Some da sua biblioteca. O que já está nos mapas continua lá.', ok: 'Excluir' })) { await bank.removeAsset(a.id); return again(); } })
-    ]), 'Sua biblioteca está vazia. Crie tokens e objetos aqui, ou guarde peças e partes de um mapa pelo editor.'));
+  function homeLibrary() {
+    const make = (kind) => async () => { const a = await editAsset({ kind, folder: '', data: BLANK[kind]() }); if (a) { await bank.saveAsset(a); return homeLibrary(); } };
+    home('biblioteca', {
+      get: kit.search.library, rest: (x) => Boolean(x.asset) && !x.pack, sections: byFolder,
+      actions: [primary('Novo token', make('token')), ghost('Novo objeto', make('obj'))],
+      empty: 'Sua biblioteca está vazia. Crie tokens e objetos aqui, ou guarde peças e partes de um mapa pelo editor.'
+    });
   }
   async function sendToPack(a) {
     const packs = await bank.myPacks();
@@ -614,9 +668,10 @@
     const a = h('a', 'mp-pack', h('span', 'mp-pack__name', p.name), h('span', 'mp-card__meta', [p.niche, note].filter(Boolean).join(' · ')), h('span', 'mp-pack__desc', p.desc || ''));
     a.href = '#/mapas/pack/' + p.id;
     a.style.setProperty('--pack', p.color);
+    a.addEventListener('click', () => bank.use('pack:' + p.id));
     return h('li', '', a);
   }
-  async function homePacks(mine) {
+  function homePacks() {
     const create = primary('Novo pack', async () => {
       const v = await ask('Novo pack', PACK_FIELDS({}), 'Criar pack');
       if (!v) return;
@@ -624,24 +679,19 @@
       await bank.savePack(id, Object.assign(v, { public: Boolean(v.public), owner: (await bank.account()).owner, author: ctx.profile().name || 'Anônimo' }));
       ctx.go('mapas', 'pack/' + id);
     });
-    page('packs', [create], [loading()]);
-    const [own, shared, account] = await Promise.all([bank.myPacks(), bank.publicPacks(), bank.account()]);
-    if (mine !== turn) return;
-    const others = shared.filter((p) => p.owner !== account.owner);
-    const section = (title, list) => (list.length ? [h('h2', 'mp-sub', title), h('ul', 'mp-packs', ...list)] : []);
-    page('packs', [create], [
-      ...section('Seus packs', own.map((p) => packCard(p, p.public ? 'Publicado' : 'Só você vê'))),
-      ...section('Packs do Vortex', B.SEED_PACKS.map((p) => packCard(p, p.assets.length + ' itens'))),
-      ...section('Publicados por outras pessoas', others.map((p) => packCard(p, [p.author && 'por ' + p.author, account.packs.includes(p.id) && 'em uso'].filter(Boolean).join(' · '))))
-    ]);
+    const TITLE = { Meus: 'Seus packs', Oficial: 'Packs do Vortex', 'Do banco': 'Publicados por outras pessoas' };
+    home('packs', {
+      get: kit.search.packs, rest: (x) => x.type === 'pack', actions: [create], empty: 'Nenhum pack ainda.',
+      sections: (list) => Object.keys(TITLE).map((src) => [TITLE[src], list.filter((x) => x.src === src), 'mp-packs']).filter(([, some]) => some.length)
+    });
   }
   async function packPage(id, mine) {
     page('packs', [], [loading()]);
     const again = () => packPage(id, turn);
     const account = await bank.account();
-    const p = B.SEED_PACKS.find((x) => x.id === id) || await bank.pack(id);
+    const p = await bank.pack(id);
     if (!p) { if (mine === turn) page('packs', [], [h('p', 'empty', 'Este pack não existe mais.')]); return; }
-    const assets = p.seed ? p.assets : await bank.assets(id);
+    const assets = await bank.assets(id);
     if (mine !== turn) return;
     const own = !p.seed && p.owner === account.owner;
     const used = account.packs.includes(id);
@@ -661,17 +711,25 @@
         await bank.removePack(id);
         ctx.go('mapas', 'packs');
       }));
-    } else if (!p.seed) {
-      actions.push(primary(used ? 'Parar de usar' : 'Usar nos meus mapas', async () => { await bank.saveAccount({ packs: used ? account.packs.filter((x) => x !== id) : account.packs.concat(id) }); return again(); }));
+    } else {
+      actions.push(primary(used ? 'Parar de usar' : 'Usar nos meus mapas', async () => { await bank.saveAccount((a) => ({ packs: a.packs.filter((x) => x !== id).concat(used ? [] : id) })); return again(); }));
     }
+    const F = kit.search;
+    const panel = F.panel({
+      hint: 'Buscar em ' + p.name, empty: 'Este pack ainda está vazio.', types: ['token', 'objeto', 'conjunto', 'construcao'],
+      sources: [{ when: 'now', get: () => assets.map((a) => F.ofAsset(a, p)) }], sections: (list, calm) => (calm ? byFolder(list) : [['', list]]),
+      act: async (x) => { if (!own) return copyAsset(x.asset); const v = await editAsset(x.asset); if (v) { await bank.saveAsset(v, id); return again(); } },
+      draw(x, act) {
+        const a = x.asset;
+        const li = card(a, [F.TYPES[x.type].one, a.kind === 'token' ? a.data.cat : '', a.folder].filter(Boolean).join(' · '), () => act(x), [own ? danger('Tirar', async () => { await bank.removeAsset(a.id, id); return again(); }) : ghost('Copiar', () => copyAsset(a))]);
+        li.append(F.starOf(x));
+        return li;
+      }
+    });
     page('packs', actions, [
       h('h2', 'mp-packtitle', p.name),
-      h('p', 'block__hint', [p.desc, 'Por ' + p.author + '.', own && (p.public ? 'Publicado para todos.' : 'Só você vê. Para publicar, use "Editar pack".')].filter(Boolean).join(' ')),
-      ...assetList(assets, (a) => card(a, metaOf(a), async () => {
-        if (!own) return copyAsset(a);
-        const v = await editAsset(a);
-        if (v) { await bank.saveAsset(v, id); return again(); }
-      }, [own ? danger('Tirar', async () => { await bank.removeAsset(a.id, id); return again(); }) : ghost('Copiar', () => copyAsset(a))]), 'Este pack ainda está vazio.')
+      h('p', 'block__hint', [p.desc, 'Por ' + p.author + '.', own ? (p.public ? 'Publicado para todos.' : 'Só você vê. Para publicar, use "Editar pack".') : used ? 'As peças dele aparecem na busca do editor.' : 'Ao usar, as peças dele entram na busca do editor.'].filter(Boolean).join(' ')),
+      assets.length > 6 ? panel.top : '', panel.node
     ]);
   }
   async function copyAsset(a) {
@@ -869,6 +927,8 @@
   function leave() {
     turn++;
     if (editor) { const e = editor; editor = null; e.destroy(); }
+    if (bank) bank.saveMarks();
+    root.classList.remove('is-searching');
     ctx.fullScreen(false);
   }
   async function show(param) {
@@ -882,20 +942,21 @@
     const cloud = ctx.db().mode === 'firebase';
     const key = (cloud ? 'fb/' : 'local/') + profile.code;
     if (key !== bankKey) { bankKey = key; bank = B.createBank(cloud ? B.cloudStore(window.firebase.firestore()) : B.localStore(), profile.code); }
-    const [part, id] = (param || '').split('/');
+    const [part, id, more] = (param || '').split('/');
     try {
       if (!window.VORTEX_MAPAS_ARTE || !kit.createEditor) { message('Carregando...'); await loadParts(); }
       if (part !== 'mapa' && part !== 'pack') await saving.catch(() => {}); // a lista já mostra o que acabou de ser salvo
+      await bank.account(); // favoritos e recentes vêm dela
       if (mine !== turn) return;
       if (part === 'mapa' && id) await openMap(id, mine);
-      else if (part === 'novo') await kit.newPage(id || '', () => mine === turn);
+      else if (part === 'novo') await kit.newPage(id || '', more);
       else if (part === 'pack' && id) await packPage(id, mine);
-      else if (part === 'mesas') await homeTables(mine);
-      else if (part === 'biblioteca') await homeLibrary(mine);
-      else if (part === 'packs') await homePacks(mine);
+      else if (part === 'mesas') homeTables();
+      else if (part === 'biblioteca') homeLibrary();
+      else if (part === 'packs') homePacks();
       else if (part && TABLE_CODE.test(part.toUpperCase())) await openTable(part.toUpperCase(), mine);
       else if (part) { page('', [], [h('p', 'empty', 'Não existe mesa com esse código. Ele tem 6 letras e números.')]); }
-      else await homeMaps(mine);
+      else homeMaps();
     } catch (err) {
       if (mine === turn) message(friendly(err));
       if (!(err && (err.shown || err.code))) console.error(err);
@@ -908,7 +969,7 @@
     get ctx() { return ctx; }, get h() { return h; }, get root() { return root; }, get bank() { return bank; },
     pending: null, // construção que espera um mapa abrir: { map, build }
     num, same, plain, fail, report, run, icon, button, primary, ghost, danger, iconButton, field, textInput, numberInput, slider, colorInput, select, check, row, refill, segmented, group, swatches,
-    pickImage, getImage, pieceThumb, materialThumb, assetThumb, metres, sizeText, modal, ask, soon, itemForm, loading, assetList, inLibrary, newScene, mainFloor, sceneThumb, saveNewMap, storeScene, fetchScene, createTable, settingsOf
+    pickImage, getImage, pieceThumb, materialThumb, assetThumb, metres, sizeText, sizeOfCard, friendly, modal, ask, soon, itemForm, loading, newScene, mainFloor, sceneThumb, saveNewMap, storeScene, fetchScene, createTable, settingsOf
   };
   window.VORTEX_MAPAS = { init, show, leave, kit };
 })();

@@ -716,6 +716,7 @@
       const img = getImage(it.img);
       if (img) {
         const fit = Math.min(it.w / img.width, it.h / img.height);
+        if (Math.max(img.width, img.height) <= 64) c.imageSmoothingEnabled = false; // figura pequena é pixel art
         c.drawImage(img, (-img.width * fit) / 2, (-img.height * fit) / 2, img.width * fit, img.height * fit);
       } else if (!it.img) glyph(c, it.emoji || '📦', Math.min(it.w, it.h) * 0.8);
     } else if (it.k === 'token') {
@@ -1116,7 +1117,7 @@
   window.VORTEX_MAPAS_MOTOR = {
     EMPTY, MIN_SIDE, MAX_SIDE, MAX_FLOORS, LIMITS, GENERATORS,
     clamp, isFloor, isWall, defOf, emptyRows, sizeOf, cellAt, fillRect, paintLine, wallAround, flood, dress, upgrade, fromEmoji, randomFrom,
-    tokenRadius, spanOf, boundsOf, hits, lineFrom, sortedItems, structureFrom, doorCells, pieceItem, turnItems, turnPart, turnScene, alignStairs, reframe, contentBox,
+    looksWall, tokenRadius, spanOf, boundsOf, hits, lineFrom, sortedItems, structureFrom, doorCells, pieceItem, turnItems, turnPart, turnScene, alignStairs, reframe, contentBox,
     fitSide, slimItem, fullItem, packScene, openScene, snap, imageCache, createPainter, snapshot, drawItem, readVtt, rollDice
   };
 })();

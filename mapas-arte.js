@@ -187,6 +187,13 @@
     } }
   };
 
+  /* O que o piso faz no jogo. kind: do que é feito. hard: terreno difícil, gasta o dobro do deslocamento.
+     harm: o dano de quem pisa ou cai ali */
+  Object.entries({ 'Pedra e concreto': 'abcjkt', Azulejo: 'de', Metal: 'fg', 'Madeira e tecido': 'hi', 'Terra e mato': 'lmn', 'Líquido': 'opqrs' })
+    .forEach(([kind, list]) => Array.from(list).forEach((ch) => { FLOORS[ch].kind = kind; }));
+  Array.from('opqrst').forEach((ch) => { FLOORS[ch].hard = true; });
+  Object.entries({ p: 'Afogamento', q: 'Fogo', r: 'Ácido/químico', s: 'Energia' }).forEach(([ch, harm]) => { FLOORS[ch].harm = harm; });
+
   /* ---------- 3. PAREDES ----------
      Cada parede é uma letra maiúscula no mapa. Vista de cima ela é uma faixa no meio da casa, que se
      liga às vizinhas. pad: folga de cada lado em pixels (parede fina tem folga grande). up: tamanho da
@@ -206,6 +213,7 @@
     K: { id: 'campo', name: 'Campo de força', color: '#5fe3ff', pad: 6, up: 0, line: true, block: { move: 1, sight: 0, light: 0, shot: 1 } },
     L: { id: 'mata', name: 'Mata fechada', color: '#2b6b3b', pad: 0, up: 3, leaves: true, block: { move: 0, sight: 1, light: 1, shot: 0 } }
   };
+  Object.entries({ Alvenaria: 'ACDEH', Metal: 'BI', Vidro: 'G', Energia: 'JK', Natural: 'FL' }).forEach(([kind, list]) => Array.from(list).forEach((ch) => { WALLS[ch].kind = kind; }));
   const isFloor = (ch) => ch >= 'a' && ch <= 'z';
   const isWall = (ch) => ch >= 'A' && ch <= 'Z';
   const floorOf = (ch) => FLOORS[ch] || FLOORS.a;
@@ -512,11 +520,16 @@
     } }
   };
   Object.keys(DOORS).forEach((id) => { const d = DOORS[id]; d.id = id; if (d.wall) { d.states = d.states || STATES; d.up = 2; } });
+  // Do que é feita e o que barra enquanto está fechada
+  Object.entries({ Madeira: ['porta'], Metal: ['automatica', 'blindada', 'cela', 'garagem', 'escada-mao', 'elevador', 'escotilha'], Alvenaria: ['secreta', 'escada'], Vidro: ['janela'] })
+    .forEach(([kind, list]) => list.forEach((id) => { DOORS[id].kind = kind; }));
+  Object.values(DOORS).filter((d) => d.wall).forEach((d) => { d.block = d.id === 'cela' || d.see ? { move: 1, sight: 0, light: 0, shot: 0 } : FULL; });
 
   /* ---------- 6. PEÇA PRONTA PARA USAR ----------
      Objetos: mapas-pecas.js acrescenta em PIECES e GROUPS. Cada um tem { id, name, grp, w, h (casas), d(W, H, o) } e pode ter
      up (0 no chão, 1 baixo, 2 móvel, 4 alto: tamanho da sombra), grow (redesenha em qualquer tamanho), tints (cores),
-     n (desenhos sorteados), light { r, c, p } (já vem aceso) e tall (barra a luz). A frente fica virada para baixo. */
+     n (desenhos sorteados), light { r, c, p } (já vem aceso) e tall (barra a luz e a visão). A frente fica virada para baixo.
+     cover, block, holds e words são os dados de jogo e de busca, no fim de mapas-pecas.js. */
   const PIECES = {};
   const GROUPS = [];
   function addPieces(id, name, list) { GROUPS.push({ id, name }); Object.keys(list).forEach((key) => { PIECES[key] = Object.assign({ id: key, grp: id, w: 1, h: 1, up: 2 }, list[key]); }); }

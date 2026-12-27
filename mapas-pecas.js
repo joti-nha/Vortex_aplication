@@ -6,6 +6,7 @@
    Índice: 1 Partes repetidas · 2 Cobertura e veículos · 3 Laboratório
            4 Clínica · 5 Escritório · 6 Tecnologia · 7 Rua · 8 Bar e moradia
            9 Indústria e sucata · 10 Natureza e abismo · 11 Saque e marcas · 12 Luzes
+           13 Dados de jogo e de busca
    ===================================================================== */
 (function () {
   'use strict';
@@ -296,5 +297,35 @@
     'barril-chamas': { name: 'Barril em chamas', light: { r: 5, c: '#ff9a4a', p: 0.85 }, d() { disc(1, 1, 14, '#6d4a38'); oval(3, 3, 10, 10, K); oval(4, 4, 8, 8, '#b53a1f'); oval(5, 5, 6, 6, 'o'); oval(6, 6, 4, 4, 'y'); r(7, 7, 2, 2, '#fff6cf'); dots([[4, 3], [11, 5], [6, 11], [10, 11]], 'y'); r(3, 7, 1, 2, 'o'); r(12, 8, 1, 2, 'o'); } },
     fogueira: { name: 'Fogueira', up: 1, light: { r: 5.5, c: '#ff9a4a', p: 0.9 }, d() { for (let i = 0; i < 8; i++) { const q = (i / 8) * 6.283; disc(Math.round(8 + Math.cos(q) * 5.6 - 2.5), Math.round(8 + Math.sin(q) * 5.6 - 2.5), 5, i % 2 ? '#7d8794' : '#6c7787'); } oval(4, 4, 8, 8, '#6b2417'); line(5, 6, 11, 10, '#5b3c29', 2); line(11, 6, 5, 10, '#5b3c29', 2); oval(5, 5, 6, 6, 'o'); oval(6, 6, 4, 4, 'y'); r(7, 7, 2, 2, '#fff6cf'); dots([[8, 3], [4, 8], [11, 6], [9, 12]], 'y'); } },
     'cristal-eter': { name: 'Cristal de Éter', up: 2, grow: true, n: 3, tints: ['#b57bff', '#5fe3ff', '#ff5fa8'], light: { r: 5, c: 0, p: 0.8 }, d(W, H, o) { const z = Math.min(W, H) / 16; const n = z < 1.5 ? 5 : 8; for (let i = 0; i < n; i++) shard(W / 2, H / 2, (i / n) * 6.283 + o.seed * 0.7 + 0.3, (5.4 + hash(i, o.seed, 85) * 2) * z, (z < 1.5 ? 2.5 : 1.9) * z, i % 3 === 1 ? tom(o.tint, -0.12) : o.tint); if (z >= 1.5) [0.9, 3.9].forEach((a, i) => shard(W / 2 + (i ? 1 : -1), H / 2, a + o.seed, 4.6 * z, 2 * z, tom(o.tint, 0.2))); } }
+  });
+
+  /* ---------- 13. DADOS DE JOGO E DE BUSCA ----------
+     cover: cobertura que o objeto dá (0 nenhuma, 1 parcial, 2 meia, 3 completa) · block: barra o passo · holds: guarda itens
+     words: outros nomes pelos quais alguém procuraria a peça
+     Quem não está nas listas segue a altura: rente ao chão não cobre nem barra, móvel dá meia cobertura e o que
+     barra a visão (tall) dá cobertura completa. */
+  const COVER = {
+    0: 'soro cadeira cadeira-rodas biombo planta tela painel-eletrico camera neon cone semaforo banqueta arbusto poste bandeira arvore-seca valvula',
+    1: 'microscopio centrifuga braco-robotico botijao lavatorio amostras maca cama-hospitalar monitor pia cadeira-implante mesa-cirurgica mesa mesa-computador poltrona bebedouro impressora mesa-reuniao terminal antena catraca hidrante lixeira banco moto ponto-onibus mesa-redonda cama beliche televisao guindaste tubulacao mala bau acampamento holofote cristal-apagado cristal-eter'
+  };
+  const PASS = 'soro cadeira cadeira-rodas tela painel-eletrico camera neon cone banqueta arbusto bandeira mala'; // móvel leve, preso na parede ou que não segura ninguém
+  const HOLDS = 'caixa caixa-metal pilha-caixas barril carro van conteiner reagentes amostras remedios estacao-medica mesa mesa-computador estante arquivo cacamba lixeira venda balcao geladeira guarda-roupa bebidas trailer sucata bau cofre mala mochila corpo';
+  const WORDS = {
+    caixa: 'caixote engradado', 'caixa-metal': 'caixote baú metálico', 'pilha-caixas': 'caixotes engradados', barril: 'tambor tonel', 'barril-toxico': 'tambor químico radioativo lixo', barricada: 'barreira bloqueio', 'sacos-areia': 'trincheira saco', bloco: 'mureta barreira jersey',
+    carro: 'veículo automóvel', van: 'veículo furgão', conteiner: 'container carga', bancada: 'mesa laboratório', tanque: 'aquário cápsula cultura', criogenica: 'câmara congelamento', contencao: 'jaula cela câmara', botijao: 'cilindro gás', amostras: 'frasco tubo', 'tanque-quebrado': 'vidro líquido',
+    maca: 'hospital', soro: 'hospital', monitor: 'hospital cardíaco tela', remedios: 'farmácia medicamento', 'cadeira-rodas': 'hospital', biombo: 'cortina divisória', pia: 'lavabo banheiro', tomografo: 'exame scanner', 'cadeira-implante': 'prótese cirurgia', 'mesa-cirurgica': 'cirurgia operação',
+    mesa: 'escrivaninha', 'mesa-computador': 'pc estação trabalho escrivaninha', estante: 'prateleira livros', arquivo: 'gaveta documentos', planta: 'vaso', tela: 'monitor painel televisão', rack: 'data center computador máquina', console: 'painel controle comando', 'painel-eletrico': 'disjuntor energia',
+    gerador: 'energia motor', camera: 'vigilância segurança', holoprojetor: 'holograma', nucleo: 'reator energia', cabos: 'fio', 'drone-desligado': 'robô', catraca: 'roleta', cacamba: 'lixo entulho', 'barraca-comida': 'lanchonete quiosque', venda: 'vending refrigerante', neon: 'letreiro placa', bueiro: 'esgoto tampa', moto: 'veículo motocicleta',
+    balcao: 'bar atendimento', banqueta: 'banco bar', geladeira: 'freezer', beliche: 'cama alojamento', 'guarda-roupa': 'armário', jukebox: 'música', 'capsula-dormir': 'cama hotel', sinuca: 'bilhar', bebidas: 'garrafa bar', esteira: 'linha montagem', tubulacao: 'cano', valvula: 'cano', sucata: 'lixo entulho ferro velho', combustivel: 'gasolina',
+    mecha: 'robô destroço', trailer: 'veículo caravana', pedregulho: 'rocha', pedra: 'rocha', ossada: 'esqueleto osso', casulo: 'ovo criatura', gosma: 'slime meleca', bau: 'tesouro', cofre: 'dinheiro', cronos: 'dinheiro moeda', corpo: 'cadáver morto', acampamento: 'tenda', emergencia: 'sirene alarme', holofote: 'refletor', 'barril-chamas': 'fogo tambor', fogueira: 'fogo', lampada: 'luminária', poste: 'luminária rua'
+  };
+  const listed = (text) => new Set(text.split(' '));
+  const [none, partial, pass, holds] = [COVER[0], COVER[1], PASS, HOLDS].map(listed);
+  ART.PIECES.biombo.tall = true; // é para isso que ele serve
+  Object.values(ART.PIECES).forEach((d) => {
+    d.cover = none.has(d.id) || d.up < 2 ? 0 : partial.has(d.id) ? 1 : d.tall ? 3 : 2;
+    d.block = d.up >= 2 && !pass.has(d.id);
+    d.holds = holds.has(d.id);
+    d.words = WORDS[d.id] || '';
   });
 })();
