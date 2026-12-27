@@ -30,7 +30,7 @@
   // Construção guardada na biblioteca, no mesmo formato dos exemplos
   const ownBuilding = (a) => ({
     id: 'minha:' + a.id, name: a.name, about: 'Construção sua.', dark: a.data.dark, back: a.data.back,
-    floors: a.data.floors.map((f) => [f.name, () => ({ g: f.rows.map((r) => r.split('')), items: f.items.map((o, i) => M.fullItem(o, { id: 'p' + i, z: i })), names: [] }), f.level])
+    floors: a.data.floors.map((f) => [f.name, () => R.filled(f.rows, f.items.map((o, i) => M.fullItem(o, { id: 'p' + i, z: i }))), f.level])
   });
   const sizeOf = (rows) => rows[0].length + ' × ' + rows.length;
   const floorsText = (n) => ctx.plural(n, 'andar', 'andares').replace(' ', '\u00a0');
@@ -205,8 +205,9 @@
      builder(o) monta a lista de lugares, a planta e as opções. Tem três usos:
        página   { start, maps, use }   lista, planta e opções lado a lado, com o botão que cria o mapa
        janela   { only, use }          um lugar só, sem a lista; quem chama põe o botão, ligado a choose
-       editor   { shelf, changed }     primeiro a lista, com o que está em Salvos no fim; depois as opções. A planta é o
-                próprio mapa: changed(got) recebe o lugar a cada mudança e null quando a pessoa volta para a lista
+       editor   { shelf, extra, done, changed }   primeiro a lista, com o que está em Salvos no fim; depois as opções. A
+                planta é o próprio mapa: changed(got) recebe o lugar a cada mudança e null quando a pessoa volta para a
+                lista. extra são os botões do alto da lista; done, o botão que devolve a planta para a mão
      start: id do lugar que abre escolhido · maps: promessa com os mapas da pessoa, para pôr o lugar dentro de um deles
      use(got, { name, map }): o lugar montado e o mapa escolhido ('' é um mapa novo)
      Devolve { node, choose, pick, turn, again }. */
@@ -347,7 +348,7 @@
         .filter(([, some]) => some.length).map(([name, some]) => [name, some, 'mp-places']);
     };
     const places = o.only ? null : F.panel({
-      compact: true, hint: 'Buscar lugar', empty: 'Nenhum lugar com esse nome.', types: ['gerador'].concat(o.shelf ? ['construcao', 'exemplo'] : []),
+      compact: true, extra: o.extra, hint: 'Buscar lugar', empty: 'Nenhum lugar com esse nome.', types: ['gerador'].concat(o.shelf ? ['construcao', 'exemplo'] : []),
       sources: [{ when: 'now', get: F.generators }].concat(o.shelf ? [{ when: 'now', get: saved }, { when: 'now', get: F.examples }] : []),
       act: (x) => { K.bank.use(x.id); pick(idOf(x)); },
       sections: placesOf,
@@ -370,7 +371,7 @@
         h('div', 'mp-plan__main', h('div', 'mp-plan__head', title, size, other), h('div', 'mp-viewbox', view.canvas, floorTabs), stateBox, go, about, inside), side), choose };
     }
     // No editor: a lista e, com um lugar escolhido, as opções dele no lugar dela
-    const list = h('div', 'mp-form', places.node, o.foot);
+    const list = places.node;
     const back = button(icon('back'), 'link-btn mp-backline', () => { v.id = ''; lines.forEach((b) => b.setAttribute('aria-pressed', 'false')); show(false); o.changed(null); });
     back.append('Todos os lugares');
     const chosen = h('div', 'mp-form', back, h('div', 'mp-plan__head', title, size, other), about, o.done, stateBox, side, inside);

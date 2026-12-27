@@ -4466,6 +4466,7 @@ strong.mp-opt { flex: 0 1 auto; min-width: 5rem; overflow: hidden; color: var(--
 .mp-storey__text small { font-size: 0.8rem; font-weight: 500; color: var(--nevoa-2); }
 .mp-shelf .mp-place__img { width: 4rem; height: 2.9rem; }
 .mp-shelf .mp-plan__name { font-size: 1.2rem; }
+.mp-shelf .mp-plan__luck { margin: 0.2rem 0; }
 .mp-backline { display: inline-flex; align-items: center; gap: 0.3rem; justify-self: start; }
 .mp-backline .mp-icon { width: 1.1rem; height: 1.1rem; }
 .mp-side .mp-grid { grid-template-columns: repeat(auto-fill, minmax(5.2rem, 1fr)); gap: 0.5rem; margin-top: 0; }
@@ -4487,6 +4488,7 @@ strong.mp-opt { flex: 0 1 auto; min-width: 5rem; overflow: hidden; color: var(--
 @media (max-width: 1023px) {
   .mp-head [aria-label^="Busca"] { display: none; }
   .mp-editor.is-open :is(.mp-zoom, .mp-levels) { display: none; }
+  body:has(.mp-editor) .toast { top: 12rem; bottom: auto; } /* em cima ficam os botões do que está na mão; embaixo, os ícones e a gaveta */
   .mp-state.is-quiet { display: none; } /* no celular o espaço é do nome do mapa: só aparece quando está salvando ou falhou */
 }
 
@@ -4553,6 +4555,7 @@ strong.mp-opt { flex: 0 1 auto; min-width: 5rem; overflow: hidden; color: var(--
 }
 /* Celular deitado: a navegação do site some, os ícones vão para a esquerda e a gaveta para a direita */
 @media (max-width: 1023px) and (max-height: 500px) {
+  body:has(.mp-editor) .toast { top: 7.2rem; }
   .is-cheio .app-bar { display: none; }
   .mp-editor {
     grid-template: "head head head" auto "mains stage side" minmax(0, 1fr) / auto minmax(0, 1fr) auto;

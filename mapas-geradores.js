@@ -54,10 +54,14 @@
      space() vira isso para o lado certo do mapa. Metade das salas sai espelhada.
        back  onde o fundo fica no mapa: 0 em cima, 1 à direita, 2 embaixo, 3 à esquerda
        keep  trechos que precisam ficar livres, em casas do mapa */
-  const PART = /^([a-z-]+?)(?:\*(\d+))?(\?)?$/;
-  // 'planta?|estante*3 w3|-|cama T': as repetidas são abertas, metade das que têm "?" não entra, o traço pula uma casa
-  // e T é a cor sorteada para a sala
-  const partsOf = (text, rnd) => words(text).flatMap(([id, ...rest]) => { const [, name, n, maybe] = id.match(PART); return maybe && rnd.chance(0.5) ? [] : Array.from({ length: Number(n || 1) }, () => [name, rest]); });
+  // 'planta t1?|estante*3 w3|-|cama T': as repetidas são abertas, metade das que têm "?" no fim não entra, o traço pula
+  // uma casa e T é a cor sorteada para a sala
+  const partsOf = (text, rnd) => text.split('|').flatMap((part) => {
+    if (part.trim().endsWith('?') && rnd.chance(0.5)) return [];
+    const [id, ...rest] = part.replace('?', '').trim().split(/\s+/);
+    const [name, n] = id.split('*');
+    return name ? Array.from({ length: Number(n || 1) }, () => [name, rest]) : [];
+  });
   function space(p, box, back, keep, rnd) {
     const [W, H] = back % 2 ? [box.h, box.w] : [box.w, box.h];
     const flip = rnd.chance(0.5);
@@ -203,9 +207,10 @@
     if (lamps.length > M.LIMITS.light) drop(lamps.slice(0, lamps.length - M.LIMITS.light));
     const over = p.items.filter((it) => it.k !== 'light').length - M.LIMITS.piece;
     if (over <= 0) return;
+    const some = (list, n) => list.filter((it, i) => Math.floor(((i + 1) * n) / list.length) > Math.floor((i * n) / list.length)); // n peças, espalhadas pela lista
     const small = p.items.filter((it) => it.k === 'obj' && it.w * it.h <= 1);
-    const step = small.length / Math.min(over, small.length);
-    drop(Array.from({ length: Math.min(over, small.length) }, (_, i) => small[Math.floor(i * step)]));
+    const out = some(small, Math.min(over, small.length));
+    drop(out.concat(some(p.items.filter((it) => it.k === 'obj' && it.w * it.h > 1), over - out.length)));
   }
   const lamp = (p, x, y, w, h, color, power) => p.light([x + w / 2, y + h / 2, clamp(Math.round(Math.max(w, h) * 0.7), 3, 8), color, power || 0.7].join(' '));
 
@@ -393,7 +398,8 @@
           const id = chain.shift();
           const own = ROOMS[id].door || spec.door;
           const size = w > 9 && ART.DOORS[own].grow ? 2 : 1;
-          const mine = inner ? [inner] : [[x + rnd.int(1, w - size), front, size, own]];
+          const at = ROOMS[id].bath ? rnd.pick([1, w - size]) : rnd.int(1, w - size); // com banheiro na frente, a porta fica numa ponta
+          const mine = inner ? [inner] : [[x + at, front, size, own]];
           if (!inner) doors.push(mine[0]);
           inner = chain.length && j + 1 < list.length ? [x + w, y + 1 + Math.floor((h - 2) / 2), 1, 'porta'] : null;
           chamber(p, spec, id, x, y, w + 1, h, back, mine.concat(inner ? [inner] : []), rnd);
@@ -626,6 +632,17 @@
       if (x < wave(0, y) || y < wave(1, x) || W - 1 - x < wave(2, y) || H - 1 - y < wave(3, x)) p.g[y][x] = wall;
     });
   }
+  // O que ficou cercado de parede, sem caminho até a casa from, vira parede também
+  function seal(p, wall, from) {
+    const seen = new Uint8Array(p.cols * p.rows);
+    const todo = [from];
+    seen[from[0] + from[1] * p.cols] = 1;
+    while (todo.length) {
+      const [x, y] = todo.pop();
+      SIDES.forEach(([dx, dy]) => { const [a, b] = [x + dx, y + dy]; const at = a + b * p.cols; if (isFloor(p.at(a, b)) && !seen[at]) { seen[at] = 1; todo.push([a, b]); } });
+    }
+    p.each(0, 0, p.cols, p.rows, (x, y) => { if (isFloor(p.g[y][x]) && !seen[x + y * p.cols]) p.g[y][x] = wall; });
+  }
   // Trilha de ponta a ponta. Devolve as alturas em que ela entra e sai
   function path(p, ch, wide, rnd, on) {
     const [W, H] = [p.cols, p.rows];
@@ -688,11 +705,11 @@
     const [a, b] = path(p, q.soil === q.base ? 'l' : q.soil, 2.6, rnd);
     p.each(0, 0, W, H, (x, y) => { if ('op'.includes(wet[y][x]) && p.g[y][x] !== wet[y][x]) p.g[y][x] = o.kind === 'pantano' || q.base !== 'm' ? 'i' : 'o'; });
     if (q.rim !== q.base) rim(p, q.rim, on + 'F', rnd, [[0, a, 4], [W - 1, b, 4]]);
-    const track = p.g.map((r) => r.slice());
+    if (!isFloor(p.g[a][0])) p.g[a][0] = q.soil;
+    if (q.rim !== q.base) seal(p, q.rim, [0, a]);
     const camp = area > 420 ? setCamp(p, rnd.pick(q.base === 'm' ? ['queda', 'ossos', 'viajantes'] : ['viajantes', 'viajantes', 'ossos']), on, rnd) : [];
     holding(p, camp, () => { strew(p, q.trees, q.tree, rnd, q.base); strew(p, q.small, 22, rnd, on); });
     p.entry(`0 ${a} Entrada | ${W - 1} ${b} Saída`);
-    if (!M.isFloor(track[a][0])) p.g[a][0] = q.soil;
     openWays(p, [0, a]);
   }
 
@@ -717,6 +734,7 @@
       p.put(`torre-vigia 2 2 | torre-vigia ${W - 5} ${H - 5} | sacos-areia 3 ${cy - 3} | sacos-areia 3 ${cy + 3} | holofote 2 ${H - 3} r2 | holofote ${W - 3} 2 | bandeira ${cx - 1} ${cy - 3} | holoprojetor ${cx - 1} ${cy - 1} | caixa-metal ${cx + 2} ${cy} t2 | van ${W - 6} ${2} | barricada 0 ${cy - 2} r1`);
       p.light([cx, cy, 7, 'fria', 0.7].join(' '));
     } else {
+      if (q.out.rim) { rim(p, q.out.rim, q.base, rnd, [[0, cy, 4]]); seal(p, q.out.rim, [0, cy]); }
       p.put(`fogueira ${cx} ${cy} | tronco ${cx - 1} ${cy - 2} | tronco ${cx - 1} ${cy + 2} r2 | tronco ${cx - 2} ${cy - 1} r3 | tronco ${cx + 2} ${cy - 1} r1`);
       p.light([cx + 0.5, cy + 0.5, 7, 'fogo', 0.8].join(' '));
     }
@@ -734,7 +752,7 @@
         const near = rnd.pick(q.goods).replace(' T', ' t' + rnd.int(0, 4));
         p.scatter([near], 1, rnd.int(1, 9999), q.base + q.soil, [clamp(px - 1, 0, W - 5), clamp(py - 1, 0, H - 5), Math.min(W, w + 2), Math.min(H, h + 2)]);
       }
-      if (!q.fence) { if (q.out.rim) rim(p, q.out.rim, q.base, rnd, [[0, cy, 4]]); strew(p, q.out.trees, q.out.tree * 2, rnd, q.base); }
+      if (!q.fence) strew(p, q.out.trees, q.out.tree * 2, rnd, q.base);
       strew(p, q.out.small, 34, rnd, q.base + q.soil);
     });
     p.entry(`0 ${cy} Entrada`);
@@ -787,7 +805,8 @@
     const mid = Math.floor(W / 2);
     p.fill(q.base, 0, 0, W, H);
     for (let i = 0; i < (W * H) / 120; i++) p.patch(q.soil, rnd.int(0, W), rnd.int(0, H), rnd.int(2, 5), rnd.int(1, 3), rnd.int(1, 99));
-    if (q.rim !== q.base) rim(p, q.rim, on, rnd, [[0, y + 3, 6], [W - 1, y + 3, 6]]);
+    const clear = [[0, y + 3, 6], [W - 1, y + 3, 6]].concat(o.kind === 'bloqueio' ? [[mid + 4, y - 3, 8], [mid + 4, y + 8, 8]] : []); // os dois lados do bloqueio também ficam limpos
+    if (q.rim !== q.base) rim(p, q.rim, on, rnd, clear);
     p.fill('b', 0, y, W, 6).put(`faixa-pista 0 ${y} w${W} h1 t1 | faixa-pista 0 ${y + 2.5} w${W} h1 | faixa-pista 0 ${y + 5} w${W} h1 t1`);
     const held = [];
     if (o.kind === 'posto') {
@@ -1279,7 +1298,8 @@
       p.fill('.', 1, y - 8 < 0 ? 0 : y - 8, 10, Math.min(8, y));
       chamber(p, { wall: 'A', hall: 'a', door: 'porta' }, 'maquinas', 1, y - 7, 9, 7, 0, [[5, y - 1, 1, 'porta']], rnd);
     }
-    p.put(`trilhos 0 ${y + 1} w${W - 4} h2 | vagonete ${rnd.int(5, 9)} ${y + 1.5} | vagonete ${Math.floor(W * 0.6)} ${y + 1.5} | vagonete ${Math.floor(W * 0.6) + 2} ${y + 1.5} | pedregulho ${W - 4} ${y + 1}`);
+    const train = 6 + 7 * Math.round((W * 0.6 - 6) / 7); // entre duas escoras: elas ficam a cada 7 casas
+    p.put(`trilhos 0 ${y + 1} w${W - 4} h2 | vagonete ${rnd.int(5, 8)} ${y + 1.5} | vagonete ${train} ${y + 1.5} | vagonete ${train + 2} ${y + 1.5} | pedregulho ${W - 4} ${y + 1}`);
     for (let x = 4; x < W - 4; x += 7) { p.put(`escora ${x} ${y} r1 w4`); p.light([x + 3.5, y + 2, 4.5, 'quente', 0.6].join(' ')); }
     pockets.forEach(([x, b, rx, ry, tx, k]) => {
       const mid = k ? Math.floor((y + 4 + b - ry) / 2) : Math.floor((y + b + ry) / 2);
@@ -1534,6 +1554,8 @@
     industria: { shops: 'oficina:2 deposito:3 maquinas laboratorio escritorio servidores', back: 'deposito escritorio vestiario maquinas banheiro', walls: 'BACBA' }
   };
   const outdoors = (draw) => (o) => floorsOf(o, (p, W, H, f, rnd) => draw(p, W, H, o, rnd));
+  // Lugar comprido: o lado maior tem pelo menos long casas
+  const atLeast = (long, make) => (o) => make(Object.assign({}, o, o.cols >= o.rows ? { cols: Math.max(o.cols, long) } : { rows: Math.max(o.rows, long) }));
   place('floresta', 'Floresta', 'Zona externa', 'Exploração, emboscada', 'Trilha entre árvores, com um ponto de interesse.', 40, 30, outdoors(land),
     { kinds: [{ id: 'mata', name: 'Mata' }, { id: 'pantano', name: 'Pântano' }, { id: 'seco', name: 'Mata seca' }, { id: 'campo', name: 'Campo' }], water: true, dark: 0.3, words: 'mato selva bosque árvore rio natureza pântano brejo' });
   place('deserto', 'Deserto', 'Zona externa', 'Exploração, perseguição', 'Areia, rochas e restos no caminho.', 44, 30, outdoors(land),
@@ -1565,7 +1587,7 @@
   place('ninho', 'Ninho', 'Subterrâneo', 'Chefe, terror', 'Galerias com casulos, teias e ácido.', 40, 30, outdoors((p, W, H, o, rnd) => cave(p, W, H, Object.assign({}, o, { kind: 'ninho' }), rnd)), { tag: 'Abismo', dark: 0.85, words: 'colmeia criatura casulo teia gosma abismo' });
   place('metro', 'Metrô', 'Cidade', 'Perseguição, combate', 'Bilheteria em cima, trilhos e plataforma embaixo.', 44, 22, metro,
     { kinds: [{ id: 'ilha', name: 'Plataforma no meio' }, { id: 'lados', name: 'Plataforma dos lados' }], min: 18, dark: 0.45, words: 'trem estação trilho plataforma subterrâneo transporte' });
-  place('nave', 'Nave', 'Espaço', 'Combate, cerco', 'Motores atrás, ponte no bico e salas no corredor.', 44, 19, outdoors(ship),
+  place('nave', 'Nave', 'Espaço', 'Combate, cerco', 'Motores atrás, ponte no bico e salas no corredor.', 44, 19, atLeast(24, outdoors(ship)),
     { kinds: [{ id: 'carga', name: 'Carga' }, { id: 'militar', name: 'Militar' }, { id: 'passageiros', name: 'Passageiros' }], min: 13, dark: 0.5, back: 'stars', words: 'espaçonave cargueiro transporte tripulação foguete' });
   place('estacao', 'Estação espacial', 'Espaço', 'Exploração, terror', 'Módulos ligados por túneis de vidro.', 46, 28, outdoors(station), { min: 26, dark: 0.45, back: 'stars', words: 'órbita orbital módulo espaço plataforma sideral' });
   place('arena', 'Arena', 'Indústria', 'Duelo, chefe', 'Piso com barreiras e arquibancada em volta.', 30, 24, outdoors(arena),

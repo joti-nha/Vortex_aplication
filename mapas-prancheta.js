@@ -132,12 +132,16 @@
      Aplica as opções da página Novo mapa e devolve { floors: [{ name, level, rows, items, names }], dark, back }.
      Um andar é [nome, desenho, nível]. O nível conta a partir da entrada: -1 fica embaixo dela. Sem ele, vale a ordem. */
   const GLOWING = ['gosma', 'casulo', 'cristal-eter', 'cogumelos', 'barril-toxico', 'nucleo']; // continuam acesos sem energia
-  function turned(p, turn, flip) { // o mesmo andar girado, ainda uma prancheta
+  // Prancheta com um andar já desenhado. items pode trazer junto os nomes das salas
+  function filled(rows, items) {
+    const p = plan(rows[0].length, rows.length);
+    rows.forEach((r, y) => { p.g[y] = r.split(''); });
+    items.forEach((it) => (it.k === 'name' ? p.names : p.items).push(it));
+    return p;
+  }
+  function turned(p, turn, flip) { // o mesmo andar girado
     const t = M.turnPart({ rows: p.g.map((r) => r.join('')), items: p.items.concat(p.names) }, turn, flip);
-    const out = plan(t.rows[0].length, t.rows.length);
-    t.rows.forEach((r, y) => { out.g[y] = r.split(''); });
-    t.items.forEach((it) => (it.k === 'name' ? out.names : out.items).push(it));
-    return out;
+    return filled(t.rows, t.items);
   }
   function abandon(p, n) {
     p.items.forEach((it, i) => {
@@ -187,5 +191,5 @@
   const hashSeed = (id) => Number(String(id).replace(/\D/g, '')) || 0;
 
   // GENERATORS e EXAMPLES são preenchidos pelos arquivos de lugares
-  window.VORTEX_MAPAS_PRONTOS = { COLORS, plan, hull, words, options, turned, GENERATORS: [], EXAMPLES: [], compose };
+  window.VORTEX_MAPAS_PRONTOS = { COLORS, plan, filled, hull, words, options, turned, GENERATORS: [], EXAMPLES: [], compose };
 })();

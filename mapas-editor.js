@@ -106,10 +106,10 @@
     let found = null; // peça que a busca acabou de achar no mapa: { it, until }. Fica com um anel em volta por um instante
     const lift = new Map(); // itens mostrados fora do lugar enquanto são arrastados ou ajustados
     const pointers = new Map();
-    // as escolhas de cada painel. at: a parte do desenho que fica parada ao mudar a medida · step: casas por clique · every: vale para todos os andares
+    // as escolhas de cada painel. at: a parte do desenho que fica parada ao mudar a medida · step: casas por clique · spread: o espaço novo continua o chão da borda · every: vale para todos os andares
     const opt = {
       mat: 'a', around: '', brush: 1, recent: ['n', 'i', 'o'], wall: 'A', shown: true, door: 'porta', doorTurn: 0, doorWide: 0, doorState: '',
-      pen: Object.assign({}, PENS[0]), shape: '#63d6e8', light: R.COLORS.quente, radius: 5, at: 0, step: 5, every: false
+      pen: Object.assign({}, PENS[0]), shape: '#63d6e8', light: R.COLORS.quente, radius: 5, at: 0, step: 5, spread: true, every: false
     };
     const off = new AbortController();
     const on = (el, type, fn, o) => el.addEventListener(type, fn, Object.assign({ signal: off.signal }, o));
@@ -958,6 +958,7 @@
     function showDrawer(open) { // só no celular: no PC o painel está sempre à vista
       box.classList.toggle('is-open', open);
       refresh();
+      if (tool === 'size') { resized(); if (!framed()) fit(); } // as alças das bordas ficam à vista
       if (!open || !selected.size) return;
       resized();
       const b = M.boundsOf(chosen()[0]); // a gaveta não pode esconder a peça que está sendo ajustada
@@ -1017,11 +1018,12 @@
     function inHand() {
       if (tool === 'crop') return [h('span', 'mp-opt', 'Arraste em volta da parte que você quer guardar.'), ghost('Cancelar', release)];
       const one = stamp.items && stamp.items.length === 1 && M.defOf(stamp.items[0]);
-      return [h('strong', 'mp-opt', stamp.name), iconButton('rotate', 'Girar (X)', () => turnStamp(false)), iconButton('flip', 'Espelhar (Shift+X)', () => turnStamp(true)),
+      const small = !wide.matches && stamp.build; // no celular, a planta tem mais botões e o nome dela não cabe
+      return [!small && h('strong', 'mp-opt', stamp.name), iconButton('rotate', 'Girar (X)', () => turnStamp(false)), iconButton('flip', 'Espelhar (Shift+X)', () => turnStamp(true)),
         one && one.tints && stamp.items[0].k === 'obj' && swatches(one.tints, stamp.items[0].tint, (i) => { stamp.items[0] = Object.assign({}, stamp.items[0], { tint: i }); draw(); }),
-        !wide.matches && stamp.build && places && places.now() && ghost('Opções', () => showDrawer(true)),
-        !wide.matches && stamp.build && primary('Pôr aqui', () => drop()),
-        ghost('Soltar', release)].filter(Boolean);
+        small && places && places.now() && ghost('Opções', () => showDrawer(true)),
+        small && primary('Pôr aqui', () => drop()),
+        small ? iconButton('close', 'Soltar', release) : ghost('Soltar', release)].filter(Boolean);
     }
     // Celular, com a gaveta fechada: as ferramentas do ícone, o que está escolhido (um toque abre as opções) e o que mais se usa
     function summary() {
@@ -1165,8 +1167,9 @@
     let places = null;
     function openPlaces() {
       if (places) return places;
-      const crop = ghost('Guardar parte do mapa', () => { stamp = null; tool = 'crop'; showDrawer(false); });
-      places = K.builder({ shelf: true, changed: holdPlace, done: putB, foot: h('div', 'mp-form', crop, h('p', 'block__hint', 'Arraste em volta de uma sala ou de um prédio deste mapa. Ele entra em Salvos e pode ser posto em qualquer mapa.')) });
+      const crop = button('Guardar parte do mapa', 'link-btn', () => { stamp = null; tool = 'crop'; showDrawer(false); });
+      crop.title = 'Uma sala ou um prédio deste mapa entra em Salvos e pode ser posto em qualquer mapa';
+      places = K.builder({ shelf: true, extra: [crop], changed: holdPlace, done: putB });
       return places;
     }
     function holdPlace(got) { // a pessoa trocou de lugar ou mudou uma opção: a planta na mão muda junto, sem sair de onde está
@@ -1431,6 +1434,7 @@
           many && segmented('Vale para', [[false, 'Só este andar'], [true, 'Todos os andares']], opt.every, (x) => { opt.every = x; }),
           group('Mais espaço no mapa', K.sidePicker(planNow(f), (side, dir) => resizeBy(Object.assign({ l: 0, t: 0, r: 0, b: 0 }, { [side]: dir * opt.step }))), 'Ou arraste as bordas direto no mapa. Um clique numa alça também abre espaço daquele lado.'),
           segmented('Casas por clique', [1, 5, 10, 20].map((n) => [n, String(n)]), opt.step, (n) => { opt.step = n; }),
+          segmented('Chão do espaço novo', [[true, 'Igual ao da borda'], [false, 'Vazio']], opt.spread, (x) => { opt.spread = x; }),
           K.sizePicker(v, { unit: scene.grid.unit, late: true, changed: () => resizeTo(v.cols, v.rows) }).node,
           group('O que fica parado ao mudar a medida', K.anchorPicker(opt.at, (i) => { opt.at = i; })),
           group('O mapa todo', h('div', 'mp-two', ghost('Girar 90°', () => turnMap(1, false)), ghost('Espelhar', () => turnMap(0, true)), ghost('Cortar no conteúdo', cropFloor)), 'Cortar tira a borda vazia em volta do que já foi feito.')
@@ -1549,20 +1553,20 @@
       });
     }
     // Troca o tamanho de um andar. dx e dy: quanto o desenho anda; o alinhamento com os outros andares continua
-    function frameOps(f, cols, rows, dx, dy) {
+    function frameOps(f, { cols, rows, dx, dy }, spread) {
       const old = scene.items.filter((it) => it.f === f.id);
-      const made = M.reframe({ rows: f.rows, items: old }, cols, rows, dx, dy);
+      const made = M.reframe({ rows: f.rows, items: old }, cols, rows, dx, dy, spread);
       const now = new Map(made.items.map((it) => [it.id, it]));
       return [floorOp(f, { rows: made.rows, ox: (f.ox || 0) - dx, oy: (f.oy || 0) - dy })].concat(old.map((it) => ({ t: 'item', id: it.id, before: it, after: now.get(it.id) || null })));
     }
     const frames = () => (opt.every ? scene.floors : [floor()]); // os andares que mudam juntos
     const filled = (rows) => rows.join('').split(EMPTY).join('').length; // casas com chão ou parede
     // Troca a moldura dos andares. at(andar) diz a medida nova e quanto o desenho anda: { cols, rows, dx, dy }
-    async function reframe(at) {
-      const make = () => frames().flatMap((f) => { const q = at(f); return frameOps(f, q.cols, q.rows, q.dx, q.dy); });
+    async function reframe(at, spread) {
+      const make = () => frames().flatMap((f) => frameOps(f, at(f), spread));
       const ops = make();
       const pieces = ops.filter((op) => op.t === 'item' && !op.after).length;
-      const cells = ops.reduce((n, op) => (op.t === 'floor' ? n + filled(op.before.rows) - filled(op.after.rows) : n), 0);
+      const cells = frames().reduce((n, f) => { const q = at(f); return n + filled(f.rows) - filled(M.reframe({ rows: f.rows, items: [] }, q.cols, q.rows, q.dx, q.dy).rows); }, 0);
       const lost = [cells > 0 && ctx.plural(cells, 'casa pintada', 'casas pintadas'), pieces > 0 && ctx.plural(pieces, 'peça', 'peças')].filter(Boolean).join(' e ');
       if (pieces && !await ctx.askConfirm({ title: 'Cortar o mapa?', text: 'Fica de fora: ' + lost + '. Dá para desfazer com Ctrl+Z.', ok: 'Cortar' })) { renderPanel(true); draw(); return; }
       commit(pieces ? make() : ops); // enquanto a pergunta esperava, a mesa pode ter mudado
@@ -1576,10 +1580,10 @@
         return { cols: w, rows: hh, dx: grow.l ? w - cols : 0, dy: grow.t ? hh - rows : 0 };
       };
       if (Object.values(grow).some(Boolean) && frames().every((f) => { const [a, b] = [at(f), M.sizeOf(f)]; return a.cols === b.cols && a.rows === b.rows; })) throw fail('Cada lado do mapa vai de ' + M.MIN_SIDE + ' a ' + M.MAX_SIDE + ' casas.');
-      return reframe(at);
+      return reframe(at, opt.spread);
     }
     const sideStep = (edge) => grownBy(edge, (edge.fx * 2 - 1) * opt.step, (edge.fy * 2 - 1) * opt.step); // um toque na alça
-    const resizeTo = (cols, rows) => reframe((f) => Object.assign({ cols, rows }, K.shiftFor(M.sizeOf(f), { cols, rows }, opt.at)));
+    const resizeTo = (cols, rows) => reframe((f) => Object.assign({ cols, rows }, K.shiftFor(M.sizeOf(f), { cols, rows }, opt.at)), opt.spread);
     function cropFloor() { // com vários andares, a moldura é a mesma para todos e as escadas continuam alinhadas
       const boxes = frames().map((f) => { const b = M.contentBox(f.rows, scene.items.filter((it) => it.f === f.id)); return b && [b.x + (f.ox || 0), b.y + (f.oy || 0), b.x + b.w + (f.ox || 0), b.y + b.h + (f.oy || 0)]; }).filter(Boolean);
       if (!boxes.length) throw fail(opt.every ? 'O mapa está vazio.' : 'Este andar está vazio.');

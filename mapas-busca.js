@@ -250,7 +250,11 @@
   const visible = (x, q) => !x.secret || S.secretOk({ secreto: true }, q);
   // Procura e põe na ordem. Sem nenhum resultado, vale a palavra mais parecida: "servidro" mostra o que tem "servidor" (instead)
   function match(list, q, texts) {
-    const got = S.rank(list, q, (x) => x.fields);
+    let got = S.rank(list, q, (x) => x.fields);
+    if (got.length && got.length < 4) { // achou pouco: o erro de digitação passa a valer também para o que há dentro de cada um
+      const sure = new Set(got);
+      got = got.concat(S.rank(list, q, (x) => x.fields.map(([text, weight]) => [text, Math.max(weight, 4)])).filter((x) => !sure.has(x)));
+    }
     const instead = got.length ? '' : S.suggest(q, list.map(texts || ((x) => x.fields.map((f) => f[0]).join(' ')))) || '';
     const better = instead ? S.rank(list, instead, (x) => x.fields) : got;
     return { list: better, instead: better.length ? instead : '' };

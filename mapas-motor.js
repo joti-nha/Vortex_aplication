@@ -23,7 +23,7 @@
   const MIN_SIDE = 5;
   const MAX_SIDE = 200;
   const MAX_FLOORS = 10;
-  const LIMITS = { piece: 600, light: 60, token: 200 }; // peças e luzes por andar, tokens por mapa
+  const LIMITS = { piece: 1000, light: 60, token: 200 }; // peças e luzes por andar, tokens por mapa
   const CELL = 16; // pixels de arte por casa
   const clamp = (v, min, max) => Math.max(min, Math.min(max, v));
   const isFloor = (c) => c >= 'a' && c <= 'z';
@@ -365,11 +365,17 @@
     const [ox, oy] = Array.from(votes).sort((a, b) => b[1] - a[1])[0][0].split(',').map((v) => Math.round(Number(v)));
     return { ox, oy };
   }
-  // Põe um andar noutro tamanho. dx e dy dizem quanto o desenho atual anda; o que fica de fora some
-  function reframe(part, cols, count, dx, dy) {
+  /* Põe um andar noutro tamanho. dx e dy dizem quanto o desenho atual anda; o que fica de fora some. As casas novas
+     nascem vazias; com spread, continuam o chão da casa mais próxima da borda */
+  function reframe(part, cols, count, dx, dy, spread) {
+    const [w, hh] = [part.rows[0].length, part.rows.length];
     const rows = Array.from({ length: count }, (_, y) => {
-      const line = part.rows[y - dy] || '';
-      return Array.from({ length: cols }, (__, x) => line[x - dx] || EMPTY).join('');
+      const line = part.rows[clamp(y - dy, 0, hh - 1)];
+      return Array.from({ length: cols }, (__, x) => {
+        const old = x >= dx && x < dx + w && y >= dy && y < dy + hh;
+        const c = line[clamp(x - dx, 0, w - 1)];
+        return old || (spread && isFloor(c)) ? c : EMPTY;
+      }).join('');
     });
     const items = part.items.map((it) => Object.assign({}, it, { x: round2(it.x + dx), y: round2(it.y + dy) })).filter((it) => it.x >= 0 && it.y >= 0 && it.x <= cols && it.y <= count);
     return { rows, items };

@@ -157,7 +157,7 @@ const FIREBASE_CONFIG = {
     if (best || !fuzzy) return best;
     const max = typoLimit(t);
     if (!max) return 0;
-    for (const w of list) if (w.length >= 3 && prefixDistance(t, w, max) <= max) return 0.3;
+    for (const w of list) if (w.length >= 3 && prefixDistance(t, w, max) <= max) return 0.06; // com erro de digitação: vem sempre depois de quem tem a palavra certa
     return 0;
   }
   /* Pontua um registro: fields = [[texto, peso], ...] (nome pesa mais que tipo, que pesa mais que descrição).
