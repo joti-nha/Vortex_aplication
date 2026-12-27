@@ -642,6 +642,8 @@ const FIREBASE_CONFIG = {
       async joinProfile() { /* no modo local só existe este aparelho */ },
 
       async touchCampaign() { /* no modo local tudo já está neste aparelho */ },
+      async claimCampaign() { /* idem */ },
+      async canRunCampaign() { return true; },
 
       // ---------- Combate: inimigos que o mestre coloca na campanha ----------
       async addFoe(campaignId, foe) {
@@ -763,6 +765,7 @@ const FIREBASE_CONFIG = {
     const FV = firebase.firestore.FieldValue;
     const chars = () => fs.collection('characters');
     const camps = () => fs.collection('campaigns');
+    const gmDoc = (id) => camps().doc(id).collection('private').doc('owner'); // guarda o código do perfil do mestre
     const names = () => fs.collection('names');
     const galColl = (id) => (/^lib:/.test(id) ? fs.collection('library').doc(id.slice(4)) : chars().doc(id)).collection('gallery'); // galeria da ficha ou da criatura
     const lib = () => fs.collection('library');
@@ -995,6 +998,7 @@ const FIREBASE_CONFIG = {
         if (!s.exists) return;
         if (s.data().ownerUid !== me) throw new UserError('Só quem criou a campanha pode excluí-la.');
         // apaga primeiro o que está dentro (as regras precisam da campanha existindo)
+        await gmDoc(id).delete().catch((e) => console.warn(e)); // regras antigas não conhecem este documento
         for (const sub of ['members', 'rolls']) {
           const snap = await cRef.collection(sub).get();
           for (let i = 0; i < snap.docs.length; i += 400) {
@@ -1187,6 +1191,17 @@ const FIREBASE_CONFIG = {
         const s = await ref.get();
         if (!s.exists || s.data().ownerUid === me || (s.data().memberUids || []).indexOf(me) >= 0) return;
         await ref.update({ memberUids: FV.arrayUnion(me) });
+      },
+
+      // Liga a campanha ao perfil do mestre: todo aparelho que entrou nele passa a mestrar.
+      // Só o aparelho que criou a campanha grava, e o código fica num documento que só o mestre lê
+      async claimCampaign(id, code) {
+        const ref = gmDoc(id);
+        if (!(await ref.get()).exists) await ref.set({ profile: code });
+      },
+      async canRunCampaign(id) { // as regras só deixam o mestre ler esse documento
+        try { await gmDoc(id).get(); return true; }
+        catch (e) { if (e.code === 'permission-denied') return false; throw e; }
       },
 
       // ---------- Combate: inimigos que o mestre coloca na campanha ----------
@@ -1748,10 +1763,11 @@ const FIREBASE_CONFIG = {
     b.classList.toggle('profile-btn--on', Boolean(profile));
   }
 
+  let profileJoined = Promise.resolve(); // termina quando o perfil já conhece este aparelho
   function profileUse(p, code) {
     profile = normProfile(p, code);
     try { localStorage.setItem(profileKey, code); } catch (e) { /* segue só nesta visita */ }
-    db.joinProfile(code).catch((e) => console.warn(e));
+    profileJoined = db.joinProfile(code).catch((e) => console.warn(e));
     renderProfileBtn();
   }
   function profileLogout() {
@@ -2816,7 +2832,7 @@ const FIREBASE_CONFIG = {
   window.VORTEX_MAPAS.init({
     root: $('#mapas-raiz'), db: () => db, profile: () => profile,
     h, go, plural, toast, errorMessage, rollTest, loadChars, copyText, openLogin, openDialog, closeDialog, askConfirm, CODE_ALPHABET,
-    fullScreen: (on) => $('#conteudo').classList.toggle('container--cheio', on)
+    fullScreen: (on) => document.body.classList.toggle('is-cheio', on)
   });
 
   views.perfil = async function showPerfil() {
@@ -17984,13 +18000,13 @@ const FIREBASE_CONFIG = {
     });
   })();
 
-  // Acesso da campanha (só quem criou): pública ou não, e senha opcional
+  // Acesso da campanha (só o mestre): pública ou não, e senha opcional
   function renderAccess() {
     const box = $('#camp-access');
-    const own = Boolean(currentCamp && currentCamp.isOwner);
-    box.hidden = !own;
+    const gm = Boolean(currentCamp && currentCamp.gm);
+    box.hidden = !gm;
     $('#member-add-mine').hidden = !profile;
-    if (!own) return;
+    if (!gm) return;
     $('#access-public').checked = Boolean(currentCamp.public);
     $('#access-state').textContent = (currentCamp.public ? 'Pública: aparece na lista de campanhas públicas.' : 'Privada: só entra quem tem o ID.') + ' ' + (currentCamp.passHash ? 'Com senha.' : 'Sem senha.');
     $('#access-pass-clear').hidden = !currentCamp.passHash;
@@ -18099,12 +18115,17 @@ const FIREBASE_CONFIG = {
     // campanha só com perfil: é ele que guarda quem joga e quem mestra
     if (!profile) { toast('Para abrir uma campanha, entre ou crie um perfil.'); go('campanhas'); openLogin(['campaign', id]); return; }
     if (!(await passGate(camp))) { go('campanhas'); return; }
-    if (profile) {
-      profileSet('camps', camp.id, true);
-      if (camp.isOwner) profileSet('gm', camp.id, true);
-      await db.touchCampaign(camp.id).catch((e) => console.warn(e)); // outro aparelho: passa a ler e rolar
-    }
+    profileSet('camps', camp.id, true);
+    if (camp.isOwner) profileSet('gm', camp.id, true);
+    await db.touchCampaign(camp.id).catch((e) => console.warn(e)); // outro aparelho: passa a ler e rolar
     camp.gm = camp.isOwner || isGmOf(camp.id); // o mestre também pelo perfil
+    let gmReady = true;
+    if (camp.gm) {
+      await profileJoined;
+      if (camp.isOwner) db.claimCampaign(camp.id, profile.code).catch((e) => console.warn(e));
+      else gmReady = await db.canRunCampaign(camp.id).catch((e) => { console.warn(e); return true; });
+    }
+    $('#gm-notice').hidden = gmReady;
     currentCamp = camp;
     firstRolls = true;
     $('#campaign-title').textContent = camp.name;

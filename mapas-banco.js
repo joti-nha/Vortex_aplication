@@ -3,9 +3,13 @@
    Onde a aba Mapas guarda as coisas, no Firebase do Vortex ou neste aparelho
    (modo local), e os packs iniciais, que vêm no código e não gastam leituras.
 
-   profiles/{código}/mapData/account      { owner, tables: [{ code, name, gm }], packs: [id] }
-   profiles/{código}/mapAssets/{id}       mapa, token, objeto ou estrutura do perfil
-   mapTables/{código da mesa}             ajustes da mesa; dentro dela: floors, items e rolls
+   profiles/{código}/mapData/account      { owner, tables: [{ code, name, gm }], packs: [id], sizes: [{ name, cols, rows }] }
+   profiles/{código}/mapAssets/{id}       token, objeto, conjunto ou construção; de um mapa, só o cartão
+   profiles/{código}/mapBodies/{id}       { body } conteúdo do mapa, baixado só quando ele abre
+   mapTables/{código da mesa}             ajustes da mesa; dentro dela:
+     floors/{id}   piso, parede e móveis de um andar, num documento só
+     items/{id}    o que se mexe (token, porta, luz), desenhos e o que os jogadores puseram
+     rolls/{id}    rolagens
    mapPacks/{id} + /assets/{id}           packs; public = aparece para todos
    mapImages/{id}                         { data } imagem reduzida, só criada, nunca trocada
 
@@ -20,11 +24,11 @@
 
   /* ---------- 1. ARMAZENAMENTO ----------
      Os dois têm os mesmos métodos. Os caminhos são os do Firestore ("a/b/c/d").
-     opts da lista: { where: [campo, valor], order: [campo, 'desc'], limit } */
+     opts da lista: { where: [campo, valor ou lista de valores], order: [campo, 'desc'], limit } */
   function cloudStore(fs) {
     const query = (path, opts) => {
       let q = fs.collection(path);
-      if (opts && opts.where) q = q.where(opts.where[0], '==', opts.where[1]);
+      if (opts && opts.where) q = q.where(opts.where[0], Array.isArray(opts.where[1]) ? 'in' : '==', opts.where[1]);
       if (opts && opts.order) q = q.orderBy(opts.order[0], opts.order[1]);
       return opts && opts.limit ? q.limit(opts.limit) : q;
     };
@@ -62,7 +66,7 @@
         const key = localStorage.key(i);
         if (key.indexOf(PRE + path + '/') === 0 && key.indexOf('/', PRE.length + path.length + 1) < 0) out.push(read(key.slice(PRE.length)));
       }
-      if (o.where) out = out.filter((d) => d[o.where[0]] === o.where[1]);
+      if (o.where) out = out.filter((d) => [].concat(o.where[1]).includes(d[o.where[0]]));
       if (o.order) out.sort((a, b) => (a[o.order[0]] - b[o.order[0]]) * (o.order[1] === 'desc' ? -1 : 1));
       return o.limit ? out.slice(0, o.limit) : out;
     };
@@ -89,15 +93,19 @@
 
   /* ---------- 2. CONTA, BIBLIOTECA E IMAGENS ---------- */
   /* Um item da biblioteca: { id, kind, name, folder, thumb, body, updatedAt }
-     kind: 'map' | 'token' | 'obj' | 'set'. body é o conteúdo em JSON: assim o Firestore não
-     cria um índice para cada célula e cada traço do mapa. */
+     kind: 'token' | 'obj' | 'set' (conjunto de peças) | 'build' (construção). body é o conteúdo em JSON:
+     assim o Firestore não cria um índice para cada casa e cada traço.
+     De um mapa (kind 'map') fica aqui só o cartão, com size "largura x altura x andares" e body vazio.
+     Os mapas salvos antes disso ainda têm o conteúdo no cartão, até alguém salvar de novo. */
   const MAX_BODY = 900000;
+  const LIBRARY = ['token', 'obj', 'set', 'build'];
+  const tooBig = () => Object.assign(new Error('Este mapa ficou grande demais para salvar. Divida em dois ou apague alguns desenhos.'), { shown: true });
   const packAsset = (a) => {
     const body = JSON.stringify(a.data);
-    if (body.length > MAX_BODY) throw Object.assign(new Error('Este mapa ficou grande demais para salvar. Divida em dois ou apague alguns desenhos.'), { shown: true });
+    if (body.length > MAX_BODY) throw tooBig();
     return { kind: a.kind, name: a.name, folder: a.folder || '', thumb: a.thumb || '', body, updatedAt: Date.now() };
   };
-  const openAsset = (d) => ({ id: d.id, kind: d.kind, name: d.name, folder: d.folder || '', thumb: d.thumb || '', updatedAt: d.updatedAt || 0, data: JSON.parse(d.body) });
+  const openAsset = (d) => ({ id: d.id, kind: d.kind, name: d.name, folder: d.folder || '', thumb: d.thumb || '', size: d.size || '', updatedAt: d.updatedAt || 0, data: d.body ? JSON.parse(d.body) : null });
 
   function createBank(store, code) {
     const home = 'profiles/' + code + '/';
@@ -119,10 +127,29 @@
       async rememberTable(t) { const a = await bank.account(); return bank.saveAccount({ tables: [t].concat(a.tables.filter((x) => x.code !== t.code)).slice(0, 60) }); },
       async forgetTable(tableCode) { const a = await bank.account(); return bank.saveAccount({ tables: a.tables.filter((x) => x.code !== tableCode) }); },
 
-      assets: async (pack) => (await store.list(pack ? 'mapPacks/' + pack + '/assets' : home + 'mapAssets')).map(openAsset).sort((a, b) => a.name.localeCompare(b.name, 'pt-BR')),
-      async asset(id) { const d = await store.get(home + 'mapAssets/' + id); return d && openAsset(d); },
+      assets: async (pack) => (await store.list(pack ? 'mapPacks/' + pack + '/assets' : home + 'mapAssets', { where: ['kind', LIBRARY] })).map(openAsset).sort((a, b) => a.name.localeCompare(b.name, 'pt-BR')),
       saveAsset: async (a, pack) => { const id = a.id || newId(); await store.set((pack ? 'mapPacks/' + pack + '/assets/' : home + 'mapAssets/') + id, packAsset(a)); return id; },
       removeAsset: (id, pack) => store.remove((pack ? 'mapPacks/' + pack + '/assets/' : home + 'mapAssets/') + id),
+
+      // mapas: a lista lê só os cartões
+      maps: async () => (await store.list(home + 'mapAssets', { where: ['kind', 'map'] })).map((d) => openAsset(Object.assign(d, { body: '' }))).sort((a, b) => b.updatedAt - a.updatedAt),
+      async map(id) { // cartão com o conteúdo em data, ou null
+        const d = await store.get(home + 'mapAssets/' + id);
+        if (!d || d.kind !== 'map') return null;
+        if (!d.body) { const more = await store.get(home + 'mapBodies/' + id); if (!more) return null; d.body = more.body; }
+        return openAsset(d);
+      },
+      // card: { id, name, folder, thumb, size }; body: o texto do mapa
+      async saveMap(card, body) {
+        if (body.length > MAX_BODY) throw tooBig();
+        const id = card.id || newId();
+        await store.batch([
+          { path: home + 'mapBodies/' + id, data: { body } },
+          { path: home + 'mapAssets/' + id, data: { kind: 'map', name: card.name, folder: card.folder || '', thumb: card.thumb || '', size: card.size, body: '', updatedAt: Date.now() } }
+        ]);
+        return id;
+      },
+      removeMap: (id) => store.batch([{ path: home + 'mapAssets/' + id, data: null }, { path: home + 'mapBodies/' + id, data: null }]),
 
       async addImage(data) { const id = newId(); await store.set('mapImages/' + id, { data }); images.set(id, data); return 'img:' + id; },
       async imageData(ref) { // "img:ID" vira o conteúdo; endereço comum passa direto
