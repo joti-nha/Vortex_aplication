@@ -2828,6 +2828,29 @@ const FIREBASE_CONFIG = {
     toast('Nome do perfil salvo.');
   });
 
+  /* ---------- Barra do site ----------
+     Pode ser recolhida: no computador, em qualquer página; no celular, só com um mapa aberto, que é quando ela ocupa um
+     espaço que faz falta. O aparelho lembra a escolha, e o mapa aberto tem a dele. A classe is-bare já vem do <head> */
+  const barOff = {};
+  ['site', 'map'].forEach((where) => { try { barOff[where] = localStorage.getItem('vortex.bar.' + where) === 'off'; } catch (e) { barOff[where] = false; } });
+  const barPlace = () => (document.body.classList.contains('is-cheio') ? 'map' : 'site');
+  function fitBar() {
+    const off = barOff[barPlace()];
+    const text = off ? 'Mostrar a barra do Vortex' : 'Recolher a barra do Vortex';
+    const b = $('#bar-btn');
+    document.documentElement.classList.toggle('is-bare', off);
+    b.setAttribute('aria-expanded', String(!off));
+    b.setAttribute('aria-label', text);
+    b.title = text;
+  }
+  $('#bar-btn').addEventListener('click', () => {
+    const where = barPlace();
+    barOff[where] = !barOff[where];
+    try { localStorage.setItem('vortex.bar.' + where, barOff[where] ? 'off' : 'on'); } catch (e) { /* vale até fechar */ }
+    fitBar();
+  });
+  fitBar();
+
   /* ---------- Mapas (mapas.js) ---------- */
   views.mapas = async function showMapas(param) {
     onLeave = window.VORTEX_MAPAS.leave;
@@ -2836,7 +2859,7 @@ const FIREBASE_CONFIG = {
   window.VORTEX_MAPAS.init({
     root: $('#mapas-raiz'), db: () => db, profile: () => profile,
     h, go, plural, toast, errorMessage, rollTest, loadChars, copyText, openLogin, openDialog, closeDialog, askConfirm, CODE_ALPHABET,
-    fullScreen: (on) => document.body.classList.toggle('is-cheio', on),
+    fullScreen: (on) => { document.body.classList.toggle('is-cheio', on); fitBar(); },
     saveFigure: (id, figure) => patchMemberSheet({ characterId: id }, (s) => { s.figure = figure; }), // como a ficha aparece nos mapas
     // a busca dos Mapas é esta mesma, da Oficina: o que melhorar aqui melhora lá
     search: {
