@@ -1421,7 +1421,7 @@
           h('div', 'mp-ways', act('pen', 'Nome', async () => { const v = await ask('Renomear andar', [{ key: 'name', label: 'Nome', value: f.name, required: true, max: 40 }]); const now = scene.floors.find((q) => q.id === f.id); if (v && now) commit([floorOp(now, v)]); }),
             act('copy', 'Copiar', () => copyFloor(f)), act('up', 'Subir', () => swap(at, at + 1), at === list.length - 1), act('down', 'Descer', () => swap(at, at - 1), !at), act('trash', 'Apagar', () => removeFloors([f]), list.length < 2)),
           group('Imagem de fundo', h('div', 'mp-two', ghost(f.bg ? 'Trocar imagem' : 'Escolher imagem', async () => { const img = await K.pickImage(2600, false); if (img) edit({ bg: img.ref, bgTurn: 0, bgFlip: false }); }), f.bg && ghost('Tirar imagem', () => edit({ bg: '' }))), 'Ela aparece onde não há chão pintado.'),
-          list.length > 1 && group('Encaixe com os outros andares', h('div', 'mp-form', ghost('Alinhar pelas escadas', alignFloors),
+          list.length > 1 && group('Alinhamento com os outros andares', h('div', 'mp-form', ghost('Alinhar pelas escadas', alignFloors),
             row(field('Casas para a direita', numberInput(f.ox || 0, -200, 200, 1, (v) => edit({ ox: Math.round(v) }))), field('Para baixo', numberInput(f.oy || 0, -200, 200, 1, (v) => edit({ oy: Math.round(v) }))))), 'Faz as escadas de um andar caírem em cima das do outro.')
         ];
       },
