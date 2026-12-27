@@ -252,6 +252,12 @@
 
   /* ---------- 3. ITENS ---------- */
   const tokenRadius = (it) => (it.size || 1) * 0.45;
+  // Quantas casas há de um ponto ou token até outro, contando como se anda: a do lado é 1, e um token grande conta da beirada
+  function cellsBetween(a, b, grid) {
+    if (grid.type === 'hex') return Math.round(Math.hypot(b.x - a.x, b.y - a.y));
+    const [p, q] = [a, b].map((it) => (it.k === 'token' ? { x: it.x, y: it.y, r: (it.size || 1) / 2 } : { x: Math.floor(it.x) + 0.5, y: Math.floor(it.y) + 0.5, r: 0.5 }));
+    return Math.max(0, Math.round(Math.max(Math.abs(p.x - q.x), Math.abs(p.y - q.y)) - p.r - q.r + 1));
+  }
   const turns = (it) => it.k !== 'token' || Boolean(it.look || (it.bare && it.img)); // boneco e imagem sem moldura giram; retrato, não
   // Para onde um boneco olha depois de andar (dx, dy): uma de oito direções
   const facing = (dx, dy) => (Math.round(Math.atan2(-dx, dy) / (Math.PI / 4)) * 45 + 360) % 360;
@@ -1023,6 +1029,10 @@
     const floors = data.floors.map((f) => { f.items.forEach((o) => items.push(fullItem(o, { f: f.id }))); const o = Object.assign({}, f, { rows: readRows(f.rows) }); delete o.items; return o; });
     return tidy(Object.assign({}, data, { v: 2, floors, items }), wide).scene;
   }
+  /* scene.sources diz de onde veio o que está no mapa: 'blank' (começou em branco), 'gen/ID' (gerador), 'example/ID' (exemplo
+     do site), 'pack/ID' (pack de alguém), 'file' (arquivo de fora) e 'old' (de antes de o site anotar). Serve para saber se
+     a pessoa pode publicar o mapa como dela */
+  const sourcesOf = (...lists) => Array.from(new Set(lists.flatMap((list) => list || ['old']))).slice(0, 40);
 
   /* ---------- 8. GRADE ---------- */
   const HEX_ROW = Math.sqrt(3) / 2; // distância entre fileiras de hexágonos de largura 1
@@ -1187,7 +1197,9 @@
     while (n < 4 && m.pick(t + n, seed) === m.pick(t, seed)) n++;
     return n;
   }
-  function drawItem(c, it, getImage, o) { // o: { gm, wall: cor da parede em volta da porta, t: instante da animação, fit: como a peça se encaixa nas vizinhas (fitAll, em mapas-encaixe.js) }
+  /* o: { gm, wall: cor da parede em volta da porta, t: instante da animação, fit: como a peça se encaixa nas vizinhas (fitAll, em
+     mapas-encaixe.js), who: de quem é o token, quando ele é de uma ficha: { img, color, cuts, down } (mapas-fichas.js) } */
+  function drawItem(c, it, getImage, o) {
     if (it.k === 'light') return;
     const fit = (o && o.fit) || {};
     const [dx, dy] = fit.move || [0, 0];
@@ -1199,15 +1211,19 @@
       return;
     }
     const figure = figureOf(it);
-    const bare = !figure && it.k === 'token' && it.bare && it.img; // a imagem inteira, sem moldura
+    const who = (it.k === 'token' && o && o.who) || {};
+    const face = who.img || it.img;
+    const color = who.color || it.color || '#2b7896';
+    const cuts = who.cuts === undefined ? CUTS[it.cat] || 0 : who.cuts;
+    const bare = !figure && it.k === 'token' && it.bare && face; // a imagem inteira, sem moldura
     const size = it.size || 1;
     if (figure || bare) {
       const soft = c.imageSmoothingEnabled; // o anel é pixel art, mesmo embaixo de uma foto
       if (bare && c.getTransform().a >= CELL) c.imageSmoothingEnabled = false;
-      put(art().ring(size, it.color || '#2b7896', CUTS[it.cat] || 0), 1);
+      put(art().ring(size, color, cuts), 1);
       c.imageSmoothingEnabled = soft;
     }
-    if (figure) { put(art().sprite(figure, { rot: it.rot, flip: it.flip, dye: it.dye }), size / figure.w); return; }
+    if (figure) { put(art().sprite(figure, { rot: it.rot, flip: it.flip, dye: it.dye }), size / figure.w); if (who.down) drawFallen(c, it); return; }
     c.save();
     c.translate(it.x, it.y);
     const picture = (img, w, hh) => { // cabe inteira na caixa e gira com o item
@@ -1242,19 +1258,35 @@
       if (img) picture(img, it.w, it.h);
       else if (!it.img) { c.rotate(((it.rot || 0) * Math.PI) / 180); if (it.flip) c.scale(-1, 1); glyph(c, it.emoji || '📦', Math.min(it.w, it.h) * 0.8); }
     } else if (bare) {
-      const img = getImage(it.img);
+      const img = getImage(face);
       if (img) picture(img, size, size);
     } else if (it.k === 'token') {
       const r = tokenRadius(it);
       c.fillStyle = 'rgba(0,0,0,0.45)'; c.beginPath(); c.arc(0, r * 0.1, r, 0, 7); c.fill();
-      c.fillStyle = it.color || '#2b7896'; c.beginPath(); c.arc(0, 0, r, 0, 7); c.fill();
-      const img = getImage(it.img);
+      c.fillStyle = color; c.beginPath(); c.arc(0, 0, r, 0, 7); c.fill();
+      const img = getImage(face);
       if (img) {
         const fit = (r * 2) / Math.min(img.width, img.height);
         c.save(); c.clip(); c.imageSmoothingEnabled = true; c.drawImage(img, (-img.width * fit) / 2, (-img.height * fit) / 2, img.width * fit, img.height * fit); c.restore();
-      } else glyph(c, (it.name || '?').trim().slice(0, 2).toUpperCase(), r * 0.8, '#ffffff');
+      } else glyph(c, (who.name || it.name || '?').trim().slice(0, 2).toUpperCase(), r * 0.8, '#ffffff');
       c.strokeStyle = '#ffffff'; c.lineWidth = r * 0.09; c.beginPath(); c.arc(0, 0, r, 0, 7); c.stroke();
+      if (who.color) { // a moldura leva a cor do time, com os mesmos cortes do anel do boneco
+        c.strokeStyle = color; c.lineWidth = r * 0.16;
+        const step = (Math.PI * 2) / (cuts || 1);
+        for (let i = 0; i < (cuts || 1); i++) { c.beginPath(); c.arc(0, 0, r * 1.06, i * step + (cuts ? 0.14 : 0), (i + 1) * step - (cuts ? 0.14 : 0)); c.stroke(); }
+      }
     }
+    c.restore();
+    if (who.down) drawFallen(c, it);
+  }
+  function drawFallen(c, it) { // quem caiu fica escuro, com um X por cima
+    const r = tokenRadius(it);
+    const arm = r * 0.5;
+    c.save();
+    c.translate(it.x, it.y);
+    c.fillStyle = 'rgba(8, 10, 16, 0.55)'; c.beginPath(); c.arc(0, 0, r, 0, 7); c.fill();
+    c.lineCap = 'round';
+    [['#12161d', 0.34], ['#ffffff', 0.17]].forEach(([color, w]) => { c.strokeStyle = color; c.lineWidth = r * w; c.beginPath(); c.moveTo(-arm, -arm); c.lineTo(arm, arm); c.moveTo(arm, -arm); c.lineTo(-arm, arm); c.stroke(); });
     c.restore();
   }
   function tracePath(c, pts) { c.beginPath(); for (let i = 0; i < pts.length; i += 2) { if (i) c.lineTo(pts[i], pts[i + 1]); else c.moveTo(pts[0], pts[1]); } }
@@ -1267,28 +1299,79 @@
     c.fillText(text, 0, 6);
     c.restore();
   }
-  // Nome e barra ficam por cima da escuridão e com letra de tamanho fixo na tela
-  function drawTokenLabel(c, it, px) {
+  /* Nome, barras e condições ficam por cima da escuridão e com letra de tamanho fixo na tela. who: o que vem da ficha
+     ({ name, bars, marks: siglas das condições, state: caído, turn: é a vez dele }); sem ele, vale o que está no token.
+     taken: os lugares dos nomes já escritos. Se dois vizinhos se cobririam, o segundo desce uma linha */
+  function drawTokenLabel(c, it, px, who, t, taken) {
     const r = tokenRadius(it);
-    const bar = (it.bars || [])[0];
-    if (bar && bar.max > 0) {
-      const w = r * 2;
-      c.fillStyle = 'rgba(0,0,0,0.7)'; c.fillRect(it.x - r, it.y + r + 3 * px, w, 5 * px);
-      const part = clamp(bar.now / bar.max, 0, 1);
-      c.fillStyle = part > 0.5 ? '#4ade80' : part > 0.25 ? '#f0b85a' : '#ff6b57';
-      c.fillRect(it.x - r, it.y + r + 3 * px, w * part, 5 * px);
-    }
-    if (!it.name) return;
+    const bars = ((who && who.bars) || (it.bars || []).slice(0, 1)).filter((b) => b.max > 0);
+    let y = it.y + r + 3 * px;
+    bars.forEach((b, i) => { // Escudo e Blindagem são finas e vêm antes; a última é a vida
+      const [w, tall] = [r * 2, (i === bars.length - 1 ? 5 : 3) * px];
+      c.fillStyle = 'rgba(0,0,0,0.7)'; c.fillRect(it.x - r, y, w, tall);
+      const part = clamp(b.now / b.max, 0, 1);
+      c.fillStyle = b.color || (part > 0.5 ? '#4ade80' : part > 0.25 ? '#f0b85a' : '#ff6b57');
+      c.fillRect(it.x - r, y, w * part, tall);
+      y += tall + px;
+    });
+    const room = Math.max(64, (r * 2 + 1) / px); // nome comprido demais é cortado, para não cobrir o do vizinho
+    const name = (who && who.name) || it.name;
     c.save();
-    c.translate(it.x, it.y + r + (bar ? 17 : 12) * px);
     c.scale(px, px);
     c.font = '600 12px Figtree, system-ui, sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle';
-    // nome comprido demais é cortado, para não cobrir o do vizinho
-    const room = Math.max(64, (r * 2 + 1) / px);
-    let text = it.name;
-    if (c.measureText(text).width > room) { while (text && c.measureText(text + '…').width > room) text = text.slice(0, -1).trimEnd(); text += '…'; }
-    c.lineWidth = 3; c.lineJoin = 'round'; c.strokeStyle = 'rgba(0,0,0,0.85)'; c.strokeText(text, 0, 0);
-    c.fillStyle = '#ffffff'; c.fillText(text, 0, 0);
+    if (name) {
+      let text = name;
+      if (c.measureText(text).width > room) { // o número que separa os iguais nunca é cortado
+        const end = '…' + (/ \d+$/.exec(name) || [''])[0];
+        let head = name.slice(0, name.length - end.length + 1);
+        while (head && c.measureText(head + end).width > room) head = head.slice(0, -1).trimEnd();
+        text = head + end;
+      }
+      const at = [it.x / px, y / px + (bars.length ? 8 : 9)];
+      const half = c.measureText(text).width / 2 + 2;
+      for (let n = 0; n < 2 && taken.some(([x, line, w]) => Math.abs(x - at[0]) < w + half && Math.abs(line - at[1]) < 12); n++) at[1] += 13;
+      taken.push([at[0], at[1], half]);
+      c.lineWidth = 3; c.lineJoin = 'round'; c.strokeStyle = 'rgba(0,0,0,0.85)'; c.strokeText(text, at[0], at[1]);
+      c.fillStyle = '#ffffff'; c.fillText(text, at[0], at[1]);
+    }
+    let top = (it.y - r) / px - 11;
+    if (who && (who.state || (who.marks && who.marks.length))) { // em cima: caído, ou as condições pelas duas primeiras letras
+      const list = who.state ? [who.state] : who.marks.slice(0, 3).concat(who.marks.length > 3 ? '+' + (who.marks.length - 3) : []);
+      c.font = '700 10.5px Figtree, system-ui, sans-serif';
+      const sizes = list.map((s) => Math.max(17, Math.ceil(c.measureText(s).width) + 8));
+      let x = it.x / px - (sizes.reduce((a, b) => a + b, 0) + 2 * (list.length - 1)) / 2;
+      list.forEach((s, i) => {
+        c.fillStyle = who.state ? '#7d1f1c' : '#2a1d4d'; c.strokeStyle = 'rgba(255,255,255,0.75)'; c.lineWidth = 1;
+        c.beginPath(); c.rect(Math.round(x) + 0.5, Math.round(top - 7) + 0.5, sizes[i] - 1, 14); c.fill(); c.stroke();
+        c.fillStyle = '#ffffff'; c.fillText(s, x + sizes[i] / 2, top + 1);
+        x += sizes[i] + 2;
+      });
+      top -= 17;
+    }
+    if (who && who.turn) { // de quem é a vez: um anel em volta e uma seta em cima, que sobe e desce
+      const beat = t === undefined ? 0 : t % 8 < 4 ? 0 : 1;
+      const R = (r / px) * 1.16 + 2 + beat;
+      [['rgba(0,0,0,0.75)', 5], ['#ffe08a', 2.5]].forEach(([color, w]) => { c.strokeStyle = color; c.lineWidth = w; c.beginPath(); c.arc(it.x / px, it.y / px, R, 0, 7); c.stroke(); });
+      const [x, tip] = [it.x / px, top + 5 - beat * 2];
+      c.beginPath(); c.moveTo(x - 7, tip - 9); c.lineTo(x + 7, tip - 9); c.lineTo(x, tip); c.closePath();
+      c.lineWidth = 3; c.lineJoin = 'round'; c.strokeStyle = 'rgba(0,0,0,0.85)'; c.stroke(); c.fillStyle = '#ffe08a'; c.fill();
+    }
+    c.restore();
+  }
+  /* A marca de um objeto que se usa, no canto dele e do mesmo tamanho em qualquer zoom: box, guarda itens; lock, trancado;
+     take, dá para pegar */
+  const MARKS = { box: 'M-5-2h10v6h-10zM-5-2l1.5-3h7l1.5 3M-1.5 0.5h3', lock: 'M-4-1h8v6h-8zM-2.5-1v-2a2.5 2.5 0 0 1 5 0v2', take: 'M0-5v7M-3-1l3 3 3-3M-5 5h10', shop: 'M-5-1.5l1-3.5h8l1 3.5zM-4-1.5v6.5h8v-6.5M-1 5v-3.5h2v3.5' };
+  function drawMark(c, it, px, kind) {
+    const b = boundsOf(it);
+    const [x, y] = [b.x + b.w, b.y];
+    c.save();
+    c.translate(x, y);
+    c.scale(px, px);
+    c.beginPath(); c.rect(-8.5, -8.5, 17, 17);
+    c.fillStyle = kind === 'lock' ? '#5a3a12' : '#13303a'; c.fill();
+    c.strokeStyle = kind === 'lock' ? '#f0b85a' : '#63d6e8'; c.lineWidth = 1.5; c.stroke();
+    c.lineCap = 'round'; c.lineJoin = 'round'; c.strokeStyle = '#ffffff';
+    c.stroke(new Path2D(MARKS[kind]));
     c.restore();
   }
   /* As linhas da grade em cada caixa [x0, y0, x1, y1]. at é o canto de que ela conta, e step, de quantas em quantas casas sai uma linha:
@@ -1571,7 +1654,7 @@
      quem muda algo troca por outra, e é assim que o pintor sabe o que refazer.
      draw(ctx, cena, opções): view { x, y, s } em pixels; ratio da tela; floorId (a altura de quem olha é a desse andar);
      only (só esse andar, sem os de baixo); gm (vê o que está oculto); lift (itens fora do lugar enquanto são arrastados);
-     plain (sem marcas); now (espera tudo ficar pronto); t (instante da animação; sem ele tudo fica parado);
+     who (o que a ficha de um token diz: who(token), de mapas-fichas.js); plain (sem marcas); now (espera tudo ficar pronto); t (instante da animação; sem ele tudo fica parado);
      edge (imagem de um bloco só: a caixa dele, [x0, y0, x1, y1], vale como borda do mapa).
      Devolve em quantos instantes o que está à vista muda, ou 0. */
   function createPainter(getImage, again) {
@@ -1668,6 +1751,7 @@
       };
 
       let next = 0;
+      const whoOf = (it) => (it.k === 'token' && o.who ? o.who(it) : null);
       const veil = (from, to) => { const a = 1 - seenFrom(floor.order - from) / seenFrom(floor.order - to); if (a > 0) plate(page, view, 'rgba(5, 8, 14, ' + a + ')'); }; // quanto mais embaixo, mais escuro
       passes.forEach((p, i) => {
         const c = p.alpha < 1 ? sheet.getContext('2d') : page;
@@ -1725,7 +1809,7 @@
           if (!near(it) || buried(p, it)) return;
           c.imageSmoothingEnabled = !(it.a || it.look) || scale < CELL;
           c.globalAlpha = secret(it) ? 0.45 : 1;
-          drawItem(c, it, getImage, { gm: o.gm, wall: it.k === 'door' ? wallColor(p.rows, it) : '', t, fit: fits.get(it) });
+          drawItem(c, it, getImage, { gm: o.gm, wall: it.k === 'door' ? wallColor(p.rows, it) : '', t, fit: fits.get(it), who: whoOf(it) });
           const rest = restOf(it, t);
           if (rest) next = Math.min(next || rest, rest);
         });
@@ -1747,8 +1831,15 @@
         ctx.fillStyle = l.off ? '#3b4352' : l.color; ctx.strokeStyle = '#000000'; ctx.lineWidth = 1.5 * px;
         ctx.beginPath(); ctx.arc(l.x, l.y, 7 * px, 0, 7); ctx.fill(); ctx.stroke();
       }); });
+      if (o.badge) passes.forEach((p) => { if (p.order === floor.order) p.visible.forEach((it) => { const kind = near(it) && o.badge(it); if (kind) drawMark(ctx, it, px, kind); }); });
       if (!o.plain) {
-        passes.forEach((p) => p.visible.filter((it) => it.k === 'token' && near(it) && !(p.hides && p.hides(Math.floor(it.x), Math.floor(it.y)))).forEach((it) => { ctx.globalAlpha = secret(it) ? 0.5 : 1; drawTokenLabel(ctx, it, px); }));
+        const taken = [];
+        passes.forEach((p) => p.visible.filter((it) => it.k === 'token' && near(it) && !(p.hides && p.hides(Math.floor(it.x), Math.floor(it.y)))).forEach((it) => {
+          const who = whoOf(it);
+          ctx.globalAlpha = secret(it) ? 0.5 : 1;
+          drawTokenLabel(ctx, it, px, who, o.t, taken);
+          if (who && who.turn && o.t !== undefined) next = Math.min(next || 4, 4 - (o.t % 4));
+        }));
         ctx.globalAlpha = 1;
       }
       return next;
@@ -1960,9 +2051,9 @@
   window.VORTEX_MAPAS_MOTOR = {
     EMPTY, MIN_SIDE, MAX_SIDE, SPACE, HOME, PATCH, MAX_FLOORS, LIMITS,
     clamp, isFloor, isWall, defOf, emptyRows, sizeOf, cellAt, paintedIn, filled, sameRows, fillRect, strokeRect, paintLine, outsideOf, wallAround, unwall, flood, dress, upgrade, fromEmoji,
-    looksWall, tokenRadius, turns, figureOf, facing, spanOf, boundsOf, slide, hits, lineFrom, bandOf, sortedItems, structureFrom, doorCells, pieceItem, turnItems, turnPart, turnScene, alignStairs, reframe, contentBox,
+    looksWall, tokenRadius, cellsBetween, turns, figureOf, facing, spanOf, boundsOf, slide, hits, lineFrom, bandOf, sortedItems, structureFrom, doorCells, pieceItem, turnItems, turnPart, turnScene, alignStairs, reframe, contentBox,
     autoName, areaOf, areaFrom, shiftArea, contour, buildingAt, overlay, ground, heights, groupOf, inScope, isHidden, covers, bgBox, stackOf, floorAt, landing, shellOf, within, footprint, raise, tidy, gridFrom,
     framesOf, blocksOf, blockAt, inBox, shiftBox, overlaps, cropScene, clearBox, pasteBox, wipe, withoutHidden, extentOf, reachOf, viewOf, trim, floorInFrame, packRows, readRows,
-    fitSide, slimItem, fullItem, packScene, openScene, snap, imageCache, createPainter, snapshot, drawItem, readVtt, rollDice
+    fitSide, slimItem, fullItem, packScene, openScene, sourcesOf, snap, imageCache, createPainter, snapshot, drawItem, readVtt, rollDice
   };
 })();

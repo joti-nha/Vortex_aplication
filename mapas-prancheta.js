@@ -186,7 +186,7 @@
       const t = turned({ g: p.g, items, names: p.names }, o.turn || 0, o.flip);
       floors.push(Object.assign({ name, level: level === undefined ? n : level }, t.done()));
     });
-    return { floors, dark: o.state === 'abandonada' ? 0.62 : o.state === 'alerta' ? Math.min(0.85, (def.dark || 0.4) + 0.12) : def.dark || 0, back: def.back };
+    return { floors, dark: o.state === 'abandonada' ? 0.62 : o.state === 'alerta' ? Math.min(0.85, (def.dark || 0.4) + 0.12) : def.dark || 0, back: def.back, sources: def.sources || [(def.make ? 'gen/' : 'example/') + def.id] };
   }
   const hashSeed = (id) => Number(String(id).replace(/\D/g, '')) || 0;
 

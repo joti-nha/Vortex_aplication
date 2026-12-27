@@ -9,8 +9,9 @@
    profiles/{código}/mapBodies/{id}       { body } conteúdo do mapa, baixado só quando ele abre
    mapTables/{código da mesa}             ajustes da mesa; dentro dela:
      floors/{id}   piso, parede e móveis de um andar, num documento só
-     items/{id}    o que se mexe (token, porta, luz), desenhos e o que os jogadores puseram
+     items/{id}    o que se mexe (token, porta, luz, recipiente, item no chão), desenhos e o que os jogadores puseram
      rolls/{id}    rolagens
+     signals/{id}  o que um mostra aos outros na hora: apontar, régua, vista e traço
    mapPacks/{id} + /assets/{id}           packs; public = aparece para todos
    mapImages/{id}                         { data } imagem reduzida, só criada, nunca trocada
 
@@ -25,7 +26,11 @@
 
   /* ---------- 1. ARMAZENAMENTO ----------
      Os dois têm os mesmos métodos. Os caminhos são os do Firestore ("a/b/c/d").
-     opts da lista: { where: [campo, valor ou lista de valores], order: [campo, 'desc'], limit } */
+     opts da lista: { where: [campo, valor ou lista de valores], order: [campo, 'desc'], limit }
+     Gravação de batch(): { path, data, merge }. data null apaga o documento; merge troca só os campos dados, e o campo que
+     vem undefined some.
+     change(path, fn) parte do que está gravado agora: fn(documento ou null) devolve a gravação { data, merge }, ou nada para
+     deixar como está. part(path) é o mesmo dentro da troca de uma ficha (db.changeSheet, no app.js). */
   function cloudStore(fs) {
     const query = (path, opts) => {
       let q = fs.collection(path);
@@ -34,20 +39,34 @@
       return opts && opts.limit ? q.limit(opts.limit) : q;
     };
     const toDoc = (s) => Object.assign(s.data(), { id: s.id });
+    const put = (to, path, w) => { // to: um lote ou uma transação
+      const ref = fs.doc(path);
+      if (!w.data) { to.delete(ref); return; }
+      const data = clone(w.data);
+      if (!w.merge) { to.set(ref, data); return; }
+      const fields = Object.keys(w.data);
+      fields.forEach((key) => { if (!(key in data)) data[key] = window.firebase.firestore.FieldValue.delete(); });
+      to.set(ref, data, { mergeFields: fields });
+    };
+    const part = (path) => ({
+      read: async (t) => { const s = await t.get(fs.doc(path)); return s.exists ? toDoc(s) : null; },
+      write: (t, w) => { if (w) put(t, path, w); }
+    });
     return {
       get: async (path) => { const s = await fs.doc(path).get(); return s.exists ? toDoc(s) : null; },
       list: async (path, opts) => (await query(path, opts).get()).docs.map(toDoc),
       set: (path, data) => fs.doc(path).set(clone(data)),
       merge: (path, data) => fs.doc(path).set(clone(data), { mergeFields: Object.keys(data) }),
       remove: (path) => fs.doc(path).delete(),
-      // writes: [{ path, data, merge }]; data null apaga, e merge troca só os campos dados
       async batch(writes) {
         for (let i = 0; i < writes.length; i += 400) { // o Firestore aceita até 500 por vez
           const b = fs.batch();
-          writes.slice(i, i + 400).forEach((w) => { if (w.merge) b.set(fs.doc(w.path), clone(w.data), { mergeFields: Object.keys(w.data) }); else if (w.data) b.set(fs.doc(w.path), clone(w.data)); else b.delete(fs.doc(w.path)); });
+          writes.slice(i, i + 400).forEach((w) => put(b, w.path, w));
           await b.commit();
         }
       },
+      part,
+      change: (path, fn) => fs.runTransaction(async (t) => { const p = part(path); p.write(t, fn(await p.read(t))); }),
       watch: (path, cb, fail) => fs.doc(path).onSnapshot((s) => {
         if (!s.exists && s.metadata.fromCache) return; // ainda não chegou do servidor
         cb(s.exists ? toDoc(s) : null);
@@ -82,7 +101,9 @@
     const store = {
       get: async (path) => read(path),
       list: async (path, opts) => list(path, opts),
-      async batch(writes) { writes.forEach((w) => write(w.path, w.merge ? Object.assign({}, read(w.path), w.data) : w.data)); notify(writes.map((w) => w.path)); },
+      async batch(writes) { writes.forEach((w) => write(w.path, w.data && w.merge ? Object.assign({}, read(w.path), w.data) : w.data)); notify(writes.map((w) => w.path)); },
+      part: (path) => ({ read: () => read(path), write: (t, w) => { if (w) store.batch([Object.assign({ path }, w)]); } }),
+      async change(path, fn) { const w = fn(read(path)); if (w) await store.batch([Object.assign({ path }, w)]); },
       set: (path, data) => store.batch([{ path, data }]),
       merge: (path, data) => store.batch([{ path, data, merge: true }]),
       remove: (path) => store.batch([{ path, data: null }]),
@@ -243,7 +264,7 @@
       },
       async removeTable(tableCode) {
         const base = 'mapTables/' + tableCode;
-        const parts = await Promise.all(['floors', 'items', 'rolls'].map(async (sub) => (await store.list(base + '/' + sub)).map((d) => ({ path: base + '/' + sub + '/' + d.id, data: null }))));
+        const parts = await Promise.all(['floors', 'items', 'rolls', 'signals', 'fog'].map(async (sub) => (await store.list(base + '/' + sub)).map((d) => ({ path: base + '/' + sub + '/' + d.id, data: null }))));
         await store.batch([].concat(...parts, { path: base, data: null }));
       }
     };

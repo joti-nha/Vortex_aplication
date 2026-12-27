@@ -14,7 +14,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Alegreya:wght@500;700;800&family=Figtree:wght@400;500;600;700&display=swap" rel="stylesheet">
   <!-- ?v=N: troque o número a cada versão para o navegador baixar os arquivos novos -->
-  <link rel="stylesheet" href="style.css?v=248">
+  <link rel="stylesheet" href="style.css?v=249">
 </head>
 <body>
   <!-- Desenhos reutilizados (espiral da marca e do fundo do início) -->
@@ -484,6 +484,7 @@
           <p class="save-status" id="sheet-status" aria-live="polite"></p>
         </div>
         <div class="sheet-actions">
+          <button class="btn btn--primary btn--sm" type="button" id="map-open" hidden>Ir para o mapa</button>
           <button class="btn btn--ghost btn--sm" type="button" id="rename-open" hidden>Trocar nome</button>
           <button class="btn btn--ghost btn--sm" type="button" id="setup-open">Distribuição inicial</button>
           <button class="btn btn--ghost btn--sm" type="button" id="export-open">Exportar ficha</button>
@@ -689,7 +690,7 @@
 
     <!-- ===================== TELA: CAMPANHA ===================== -->
     <section class="screen" data-screen="campaign" data-title="Campanha" aria-labelledby="campaign-title" hidden>
-      <a class="back-link" href="#/campanhas">Voltar a Campanhas</a>
+      <a class="back-link" href="#/campanhas"><span class="back-link__more">Voltar a&nbsp;</span>Campanhas</a>
 
       <header class="screen__head">
         <h1 id="campaign-title" tabindex="-1"></h1>
@@ -702,11 +703,12 @@
       <p class="notice" id="gm-notice" hidden>Este aparelho ainda não pode mestrar esta campanha. Abra a campanha uma vez no aparelho em que ela foi criada, com o seu perfil, e depois volte aqui.</p>
 
       <!-- Campanha: abas numa coluna à esquerda (tela larga) ou numa faixa que rola (celular).
-           Grupo, Combate, Lojas e Saque para todos; Bestiário e Itens só para o mestre. -->
+           Grupo, Combate, Mapa, Lojas e Saque para todos; Bestiário e Itens só para o mestre. -->
       <div class="camp-layout">
       <nav class="sheet-tabs camp-tabs" role="tablist" aria-label="Partes da campanha">
         <button class="sheet-tab camp-tab" type="button" role="tab" id="ctab-grupo" data-ctab="grupo" aria-controls="cpanel-grupo" aria-selected="false" tabindex="-1"><span class="camp-tab__label">Grupo</span><span class="camp-tab__badge" id="ctab-grupo-n" hidden></span></button>
         <button class="sheet-tab camp-tab" type="button" role="tab" id="ctab-combate" data-ctab="combate" aria-controls="cpanel-combate" aria-selected="true"><span class="camp-tab__label">Combate</span><span class="camp-tab__live" id="ctab-live" hidden>ao vivo</span></button>
+        <button class="sheet-tab camp-tab" type="button" role="tab" id="ctab-mapa" data-ctab="mapa" aria-controls="cpanel-mapa" aria-selected="false" tabindex="-1"><span class="camp-tab__label">Mapa</span></button>
         <button class="sheet-tab camp-tab" type="button" role="tab" id="ctab-lojas" data-ctab="lojas" aria-controls="cpanel-lojas" aria-selected="false" tabindex="-1"><span class="camp-tab__label">Lojas</span></button>
         <button class="sheet-tab camp-tab" type="button" role="tab" id="ctab-saque" data-ctab="saque" aria-controls="cpanel-saque" aria-selected="false" tabindex="-1"><span class="camp-tab__label">Saque e armazém</span><span class="camp-tab__badge" id="ctab-saque-n" hidden></span></button>
         <button class="sheet-tab camp-tab" type="button" role="tab" id="ctab-bestiario" data-ctab="bestiario" aria-controls="cpanel-bestiario" aria-selected="false" tabindex="-1" hidden><span class="camp-tab__label">NPCs</span><span class="camp-tab__badge camp-tab__badge--hot" id="ctab-bestiario-n" hidden></span></button>
@@ -775,6 +777,11 @@
         <p class="empty" id="roll-empty">Nenhuma rolagem ainda. Role o primeiro dado.</p>
       </details>
 
+      </div>
+
+      <!-- O mapa em cena. Com ele aberto, #dock e #battle passam para o painel Combate do mapa -->
+      <div class="camp-panel" id="cpanel-mapa" role="tabpanel" aria-labelledby="ctab-mapa" hidden>
+        <div class="camp-map" id="camp-map"></div>
       </div>
 
       <div class="camp-panel" id="cpanel-lojas" role="tabpanel" aria-labelledby="ctab-lojas" hidden>
@@ -1209,13 +1216,13 @@
 
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-  <script src="pericias.js?v=248"></script>
-  <script src="regras.js?v=248"></script>
-  <script src="items.js?v=248"></script>
-  <script src="pixelart.js?v=248"></script>
-  <script src="mapas-motor.js?v=248"></script>
-  <script src="mapas-banco.js?v=248"></script>
-  <script src="mapas.js?v=248"></script>
-  <script src="app.js?v=248"></script>
+  <script src="pericias.js?v=249"></script>
+  <script src="regras.js?v=249"></script>
+  <script src="items.js?v=249"></script>
+  <script src="pixelart.js?v=249"></script>
+  <script src="mapas-motor.js?v=249"></script>
+  <script src="mapas-banco.js?v=249"></script>
+  <script src="mapas.js?v=249"></script>
+  <script src="app.js?v=249"></script>
 </body>
 </html>

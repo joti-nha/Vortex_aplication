@@ -24,6 +24,7 @@
     const scene = K.newScene(name, first.rows);
     scene.dark = got.dark;
     scene.back = got.back || '';
+    scene.sources = got.sources || ['old'];
     const base = first.level || 0;
     const named = (f, order) => (f.name === M.autoName(f.level || 0) ? M.autoName(order) : f.name);
     scene.floors[0].name = named(first, 0);
@@ -36,9 +37,9 @@
     got.floors.forEach((f, i) => f.items.forEach((it) => scene.items.push(Object.assign({}, it, { id: B.newId(), f: 'f' + (i + 1), l: 'cena', z: z++ }))));
     return scene;
   }
-  // Construção guardada na biblioteca, no mesmo formato dos exemplos
-  const ownBuilding = (a) => ({
-    id: 'minha:' + a.id, name: a.name, about: 'Construção sua.', dark: a.data.dark, back: a.data.back,
+  // Construção guardada na biblioteca ou num pack, no mesmo formato dos exemplos
+  const ownBuilding = (a, pack) => ({
+    id: 'minha:' + a.id, name: a.name, about: 'Construção sua.', dark: a.data.dark, back: a.data.back, sources: pack ? ['pack/' + pack.id] : a.data.sources || ['old'],
     floors: a.data.floors.map((f) => [f.name, () => R.filled(f.rows, f.items.map((o, i) => M.fullItem(o, { id: 'p' + i, z: i }))), f.level])
   });
   const sizeOf = (rows) => rows[0].length + ' × ' + rows.length;
@@ -174,7 +175,7 @@
       memory, hint: 'Nome, sala, cena ou peça', empty: 'Nada aqui ainda.', types: order,
       sources: [{ when: 'now', get: F.myMaps }, { when: 'now', get: builds }, { when: 'now', get: F.examples }],
       sections: (list) => order.map((t) => [F.TYPES[t].name, list.filter((x) => x.type === t), 'mp-readies']).filter(([, some]) => some.length),
-      act: (x) => { K.bank.use(x.id); return x.card ? openMine(x.card) : openPlace(x.asset ? ownBuilding(x.asset) : x.def); },
+      act: (x) => { K.bank.use(x.id); return x.card ? openMine(x.card) : openPlace(x.asset ? ownBuilding(x.asset, x.pack) : x.def); },
       draw(x, act) {
         const b = button('', 'mp-ready', () => act(x));
         const tags = [x.pack ? 'Do pack ' + x.pack.name : x.facts.pasta, x.facts.ambiente, x.def && x.def.use].filter(Boolean);
@@ -372,7 +373,7 @@
     const idOf = (x) => (x.asset ? 'minha:' + x.asset.id : x.def.id);
     const saved = async () => {
       const list = (await F.library()).filter((x) => x.type === 'construcao');
-      list.forEach((x) => own.set(idOf(x), ownBuilding(x.asset)));
+      list.forEach((x) => own.set(idOf(x), ownBuilding(x.asset, x.pack)));
       if (own.has(o.start) && !v.id) pick(o.start);
       return list;
     };

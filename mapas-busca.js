@@ -102,7 +102,7 @@
       const look = { look: f.id, dye: {}, rot: 0, size: f.w };
       pieces.push(record('token', 'token:' + f.id, f.name, {
         entry, figure: f.id, secret: f.secret, tags: [f.grp, f.species, f.words], facts: { grupo: f.grp, especime: f.species, casas: cellsOf(f.w, f.h) },
-        item: () => (entry ? creatureItem(entry, look) : Object.assign({ k: 'token', name: f.name, cat: f.cat, color: B.TEAM[f.cat], bars: [{ name: 'Vida', now: 10, max: 10 }] }, look))
+        item: () => (entry ? creatureItem(entry) : Object.assign({ k: 'token', name: f.name, cat: f.cat, color: B.TEAM[f.cat], bars: [{ name: 'Vida', now: 10, max: 10 }] }, look))
       }));
     });
     Object.values(ART.DOORS).forEach((d) => pieces.push(record('porta', 'porta:' + d.id, d.name, {
@@ -168,35 +168,37 @@
 
   // Boneco para um espécime: o primeiro dos dois visuais dele. Sem desenho para o espécime, uma pessoa qualquer
   const lookOf = (species) => (Object.values(ART.FIGURES).find((f) => f.species && f.species === species) || ART.FIGURES['humano-jaqueta']).id;
-  const characters = async () => (await ctx.loadChars(ctx.profile().chars)).map((c) => {
+  function sheetItem(c) { // o token de uma ficha: o retrato dela ou o boneco que a pessoa escolheu
     const picture = c.image || c.thumb;
     const cat = c.type === 'criatura' ? 'Criatura' : 'Aliado';
-    const { look, dye } = (c.sheet && c.sheet.figure) || { look: picture ? '' : lookOf(c.species) }; // o que a pessoa escolheu para esta ficha
-    return record('personagem', 'personagem:' + c.id, c.name, {
-      src: 'Meus', char: c, tags: [c.species, c.origin], facts: { especime: c.species, origem: c.origin },
-      item: () => ({ k: 'token', name: c.name, cat, size: 1, color: B.TEAM[cat], img: picture ? 'char:' + c.id : '', char: c.id, species: c.species, look, dye: dye || {}, rot: 0 })
-    });
-  });
+    const { look, dye } = (c.sheet && c.sheet.figure) || { look: picture ? '' : lookOf(c.species) };
+    return { k: 'token', name: c.name, cat, size: 1, color: B.TEAM[cat], img: picture ? 'char:' + c.id : '', char: c.id, species: c.species, look, dye: dye || {}, rot: 0 };
+  }
+  const ofSheet = (c) => record('personagem', 'personagem:' + c.id, c.name, { src: 'Meus', char: c, tags: [c.species, c.origin], facts: { especime: c.species, origem: c.origin }, item: () => sheetItem(c) });
+  const characters = async () => (await ctx.loadChars(ctx.profile().chars)).map(ofSheet);
 
   // Criatura do bestiário: entra no mapa com atributos, perícias e barras
   const SKILLS = { luta: 'Luta', mira: 'Mira', operacoes: 'Operações', resistencia: 'Resistência', reflexos: 'Reflexos', fortitude: 'Fortitude', sentidos: 'Sentidos', iniciativa: 'Iniciativa', atletismo: 'Atletismo', tecnologia: 'Tecnologia', manha: 'Manha', pilotagem: 'Pilotagem', intelecto: 'Intelecto', oficio: 'Ofício', vontade: 'Vontade', intimidacao: 'Intimidação', furtividade: 'Furtividade', persuasao: 'Persuasão' };
-  function creatureItem(e, more) {
+  function creatureItem(e) {
     const v = e.values || {};
     const n = (key) => Math.round(Number(String(v[key] || 0).replace(',', '.'))) || 0;
     const picture = e.image || e.thumb;
     const species = speciesOf(e);
-    return Object.assign({
-      k: 'token', name: e.name, cat: 'Inimigo', size: 1, color: B.TEAM.Inimigo, img: picture ? 'item:' + e.id : '', creature: e.id, species, look: picture || !species ? '' : lookOf(species), dye: {}, rot: 0,
+    const own = Object.values(ART.FIGURES).find((f) => f.entry === e.id); // a criatura oficial tem um boneco só dela
+    return {
+      k: 'token', name: e.name, cat: 'Inimigo', size: own ? own.w : 1, color: B.TEAM.Inimigo, img: picture ? (e.fromChar ? 'char:' + e.fromChar : 'item:' + e.id) : '', creature: e.fromChar ? 'c:' + e.fromChar : e.id, species, look: picture ? '' : own ? own.id : species && lookOf(species), dye: {}, rot: 0,
       attrs: { corpo: n('corpo'), precisao: n('precisao'), essencia: n('essencia') },
       skills: Object.keys(SKILLS).filter((key) => n(key) > 0).map((key) => ({ name: SKILLS[key], val: n(key) })),
       bars: [['pv', 'Vida'], ['escudo', 'Escudo'], ['blindagem', 'Blindagem']].filter(([key]) => n(key) > 0).map(([key, name]) => ({ name, now: n(key), max: n(key) })),
       note: [v.descricao, S.meta(e)].filter(Boolean).join('\n').slice(0, 1000)
-    }, more);
+    };
   }
   const speciesOf = (e) => { const f = (e.values || {}).ficha; return (f && f.specimen && f.specimen.name) || ''; };
-  const creatures = async () => (await S.items(['npc'], '')).filter((e) => !e.oficial).map((e) => record('token', 'criatura:' + e.id, e.name, {
+  // O NPC feito de uma ficha (fromChar) só existe na campanha: a id dele é 'c:' com a da ficha
+  const ofCreature = (e) => record('token', 'criatura:' + (e.fromChar ? 'c:' + e.fromChar : e.id), e.name, {
     src: e.mine ? 'Meus' : 'Do banco', entry: e, item: () => creatureItem(e), tags: ['criatura', speciesOf(e), e.values.categoria], text: e.values.descricao || '', facts: { grupo: 'Criaturas', especime: speciesOf(e), casas: CELLS[0] }
-  }));
+  });
+  const creatures = async () => (await S.items(['npc'], '')).filter((e) => !e.oficial).map(ofCreature);
 
   // Item da Oficina caído no chão. A figura é buscada pela id, então o mapa não carrega a imagem
   const ofItem = (e) => record('item', 'item:' + e.id, e.name, {
@@ -225,12 +227,26 @@
   }
   // O que um objeto faz no jogo, pelos dados dele: ["meia cobertura", "guarda itens"]
   const effects = (f) => [f.cobertura && f.cobertura !== COVER[0] && (f.cobertura === 'Meia' ? 'meia cobertura' : 'cobertura ' + f.cobertura.toLowerCase()), f.passo === 'Sim' && 'barra o passo', f.visao === 'Sim' && 'barra a visão', f.luz === 'Sim' && 'emite luz', f.itens === 'Sim' && 'guarda itens'].filter(Boolean);
-  function tells(it) { // a mesma coisa para uma peça que já está no mapa
+  const effectsOf = (it) => effects(objectFacts(it)); // de uma peça que já está no mapa
+  function tells(it) {
     const d = M.defOf(it);
     if (it.k === 'door') return d.block ? 'Fechada, barra ' + blocksOf(d.block).join(', ').toLowerCase().replace(/, ([^,]*)$/, ' e $1') + '.' : '';
-    const text = effects(objectFacts(it)).join(', ');
+    const text = effectsOf(it).join(', ');
     return text ? text[0].toUpperCase() + text.slice(1) + '.' : 'Não dá cobertura nem barra o passo.';
   }
+  function groundOf(ch) { // o que o piso faz: ["terreno difícil", "perigo: fogo"]
+    const f = ART.FLOORS[ch];
+    return f ? [f.hard && 'terreno difícil', f.harm && 'perigo: ' + f.harm.toLowerCase()].filter(Boolean) : [];
+  }
+  // Os nomes do livro que aparecem num texto viram botões: o toque abre a regra no Compêndio
+  const RULE = /((?:meia cobertura|cobertura parcial|cobertura completa|terreno difícil)[,.]?)/i;
+  const ruled = (text) => text.split(RULE).filter(Boolean).map((t) => {
+    if (!RULE.test(t)) return t;
+    const name = t.replace(/[,.]$/, '');
+    const b = button(name, 'mp-rule', () => { ctx.openTerm(name); });
+    return name === t ? b : h('span', 'mp-ruled', b, t.slice(name.length)); // a vírgula não cai sozinha na linha de baixo
+  });
+  const ruleIn = (list) => list.find((t) => RULE.test(t));
   // Uma linha que resume o registro
   function says(x) {
     const f = x.facts;
@@ -507,5 +523,5 @@
     find.focus();
   }
 
-  Object.assign(K, { search: { TYPES, record, acervo, library, generators, examples, myMaps, tables, packs, characters, creatures, officialItems, bankItems, sceneOf, ofAsset, ofPlace, creatureItem, lookOf, thumbOf, says, tells, starOf, panel, pickFigure, quick } });
+  Object.assign(K, { search: { TYPES, record, acervo, library, generators, examples, myMaps, tables, packs, characters, sheetItem, ofSheet, ofCreature, creatures, officialItems, bankItems, sceneOf, ofAsset, ofPlace, creatureItem, effectsOf, groundOf, ruled, ruleIn, lookOf, thumbOf, says, tells, starOf, panel, pickFigure, quick } });
 })();
