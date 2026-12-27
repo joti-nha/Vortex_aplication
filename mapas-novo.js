@@ -3,7 +3,7 @@
    Página Novo mapa (Em branco, Prontos e Salvos) e a lista de lugares que aparece no
    painel do editor. Só é baixado quando alguém abre a aba Mapas. Os lugares de Prontos
    vêm de mapas-geradores.js; os exemplos de Salvos, de mapas-prontos.js e
-   mapas-construcoes.js; as opções de tamanho e de andares, de mapas-medidas.js.
+   mapas-construcoes.js; as opções de tamanho e a linha de cada andar, de mapas-medidas.js.
    Índice: 1 Do modelo ao mapa · 2 Prévia · 3 Página · 4 Salvos · 5 Prontos · 6 Em branco
    ===================================================================== */
 (function () {
@@ -14,15 +14,24 @@
   const R = window.VORTEX_MAPAS_PRONTOS;
   const ART = window.VORTEX_MAPAS_ARTE;
   const K = window.VORTEX_MAPAS.kit;
-  const { ctx, h, root, button, primary, ghost, icon, field, textInput, numberInput, select, check, row, segmented, group, modal, run, report, fail, sizeText } = K;
+  const { ctx, h, root, button, primary, ghost, icon, iconButton, field, textInput, numberInput, select, check, segmented, group, modal, run, report, fail, sizeText } = K;
   const { clamp } = M;
 
   /* ---------- 1. DO MODELO AO MAPA ---------- */
   // got: o que compose() devolve. Vira um mapa de verdade, com ids novos
   function sceneFrom(name, got) {
-    const scene = K.newScene(name, got.floors);
+    const [first, ...rest] = got.floors;
+    const scene = K.newScene(name, first.rows);
     scene.dark = got.dark;
     scene.back = got.back || '';
+    const base = first.level || 0;
+    const named = (f, order) => (f.name === M.autoName(f.level || 0) ? M.autoName(order) : f.name);
+    scene.floors[0].name = named(first, 0);
+    if (rest.length) { // os outros andares são da construção, e não do mapa inteiro
+      scene.groups = [{ id: 'g1', name: got.name || name || 'Estrutura 1', color: K.structColor([]), area: M.footprint(got.floors) }];
+      rest.forEach((f, i) => { const order = (f.level || 0) - base; scene.floors.push({ id: 'f' + (i + 2), name: named(f, order), order, g: 'g1', rows: f.rows, bg: '', ox: 0, oy: 0 }); });
+      scene.floors.sort((a, b) => a.order - b.order);
+    }
     let z = 0;
     got.floors.forEach((f, i) => f.items.forEach((it) => scene.items.push(Object.assign({}, it, { id: B.newId(), f: 'f' + (i + 1), l: 'cena', z: z++ }))));
     return scene;
@@ -180,20 +189,23 @@
   // Um mapa da pessoa: abrir o próprio ou começar outro a partir dele
   async function openMine(card) {
     const scene = await K.fetchScene(card.id);
+    const levels = M.heights(scene);
     const view = viewer('mp-view');
+    const stack = K.levelStack('Andar que você está vendo', (order) => see(order));
+    const see = (order) => { view.show({ floorId: levels.find((q) => q.order === order).floors[0].id }); if (levels.length > 1) stack.show(levels.map((q) => ({ id: q.order, name: q.name })), order); };
     view.canvas.setAttribute('aria-label', 'Mapa ' + card.name);
     const { dlg } = modal(card.name, [
       h('p', 'mp-card__meta', [K.sizeOfCard(card.size), card.folder].filter(Boolean).join(' · ')),
-      h('div', 'mp-viewbox', view.canvas),
-      scene.floors.length > 1 ? segmented('Andar', scene.floors.map((f) => [f.id, f.name]), K.mainFloor(scene).id, (id) => view.show({ floorId: id })) : '',
+      h('div', 'mp-viewbox', view.canvas, stack.node),
       h('p', 'block__hint', 'A cópia vira um mapa novo e este continua como está.')
-    ].filter(Boolean), (done) => [
+    ], (done) => [
       ghost('Fechar', () => done()),
       ghost('Abrir este mapa', () => { done(); ctx.go('mapas', 'mapa/' + card.id); }),
       primary('Criar uma cópia', async () => { await K.saveNewMap(Object.assign(scene, { name: ('Cópia de ' + card.name).slice(0, 80) })); done(); })
     ]);
     dlg.classList.add('mp-dialog--wide');
     view.show({ scene });
+    see(K.mainFloor(scene).order);
   }
   // Um exemplo ou uma construção guardada, com as mesmas opções dos geradores
   function openPlace(def) {
@@ -246,8 +258,10 @@
     const about = h('p', 'block__hint');
     const things = h('ul', 'mp-inside');
     const inside = h('details', 'mp-insidebox', h('summary', '', 'O que vem dentro'), things);
-    const floorTabs = h('div', 'mp-plan__floors');
+    const stack = K.levelStack('Andar que você está vendo', (i) => { v.look = i; update(); });
     const side = h('div', 'mp-form mp-plan__opts');
+    const floorList = h('ul', 'mp-flrs');
+    let whole = null; // o lugar com todos os andares: { id, floors }. É de onde saem as plantas dos que a pessoa tirou
     const go = h('div', 'mp-plan__go');
     const other = button(icon('dice'), 'btn btn--ghost btn--sm mp-plan__luck', () => { v.make.seed = luck(); options(); update(); });
     other.append('Sortear outro');
@@ -270,18 +284,44 @@
       if (view) {
         view.canvas.setAttribute('aria-label', 'Planta de ' + def.name + ', ' + f.name + (f.names.length ? '. Salas: ' + f.names.map((n) => n.name).join(', ') : ''));
         view.show({ scene, floorId: 'f' + (v.look + 1), names: f.names });
-        const tabs = got.floors.map((x) => x.name).concat(v.look).join('|');
-        if (tabs !== floorTabs.dataset.now) { // só troca os botões quando mudam: o clique num deles pode estar no meio
-          floorTabs.dataset.now = tabs;
-          K.refill(floorTabs, got.floors.length > 1 ? [segmented('Vendo o andar', got.floors.map((x, i) => [i, x.name]), v.look, (i) => { v.look = i; update(); })] : []);
-        }
+        stack.show(got.floors.length > 1 ? got.floors.map((x, i) => ({ id: i, name: x.name, level: x.level || 0 })).sort((a, b) => a.level - b.level) : [], v.look);
       }
       const mine = ++round;
       states.forEach((s) => {
         s.b.setAttribute('aria-pressed', String(s.id === v.state));
         queue(() => { if (mine === round) s.small.show({ scene: sceneFrom(def.name, composeAs({ state: s.id })), cover: true }); });
       });
+      K.soon(listFloors); // a troca pode ter vindo de um campo que a pessoa acabou de deixar com um clique na lista
       if (o.shelf) o.changed(got);
+    }
+    /* Os andares do lugar, do mais alto ao mais baixo. Num gerador eles entram um a um; num exemplo já vêm todos, e o olho
+       tira os que não interessam. O clique numa linha mostra o andar na planta */
+    function listFloors() {
+      const def = defNow();
+      if (!def || !(def.make ? def.floors : def.floors.length > 1)) return;
+      const see = (i) => (view && i >= 0 ? () => { v.look = i; update(); } : null);
+      const high = (a, b) => b.level - a.level;
+      const rowOf = (f, i, more) => ({ level: f.level || 0, node: K.floorRow(Object.assign({ name: f.name, plan: K.planOf(f.rows, f.items), on: Boolean(view) && i === v.look, pick: see(i) }, more)) });
+      if (def.make) {
+        const n = got.floors.length;
+        const count = (to) => () => { v.make.floors = to; v.floors = []; v.look = to > n ? to - 1 : Math.min(v.look, to - 1); update(); };
+        const rows = got.floors.map((f, i) => rowOf(f, i, { after: i && i === n - 1 ? [iconButton('trash', 'Tirar ' + f.name, count(n - 1))] : [] })).sort(high).map((x) => x.node);
+        const plus = button(icon('plus'), 'mp-flr__add', count(n + 1));
+        plus.append(def.down ? 'Novo subsolo' : 'Novo andar');
+        if (n < 6) rows.splice(def.down ? rows.length : 0, 0, h('li', '', plus));
+        K.refill(floorList, rows);
+        return;
+      }
+      if (!whole || whole.id !== v.id) whole = { id: v.id, floors: R.compose(def, {}).floors };
+      const on = (i) => !v.floors.length || v.floors[i];
+      const place = (i) => def.floors.slice(0, i).filter((_, j) => on(j)).length; // a posição dele entre os que entram
+      const flip = (i) => () => {
+        const next = def.floors.map((_, j) => (j === i ? !on(j) : on(j)));
+        if (!next.some(Boolean)) throw fail('Deixe pelo menos um andar.');
+        v.floors = next.every(Boolean) ? [] : next;
+        update();
+      };
+      K.refill(floorList, whole.floors.map((f, i) => rowOf(f, on(i) ? place(i) : -1, { off: !on(i), before: [iconButton(on(i) ? 'eye' : 'eyeoff', (on(i) ? 'Tirar ' : 'Pôr ') + f.name, flip(i))] })).sort(high).map((x) => x.node));
     }
     function pick(id) {
       const def = defOf(id);
@@ -308,18 +348,10 @@
         const whole = (key) => (n) => make(key)(Math.round(n));
         if (def.kinds) parts.push(chips('Tipo', def.kinds.map((k) => [k.id, k.name]), (id) => id === v.make.kind, make('kind')));
         parts.push(K.sizePicker(v.make, { min: def.min, max: def.max, sizes: sizesOf(def), changed: () => { v.floors = []; update(); } }).node);
-        if (def.floors) parts.push(K.floorCards('Andares', v.make.floors, { from: 1, to: 6, down: def.down }, make('floors')));
+        if (def.floors) parts.push(group('Andares', h('div', '', floorList)));
         if (def.rooms) parts.push(field('Salas', numberInput(v.make.rooms, 2, 30, 1, whole('rooms'))));
         if (def.water !== undefined) parts.push(check('Com água', v.make.water, make('water')));
-      } else if (def.floors.length > 1) {
-        const on = (i) => !v.floors.length || v.floors[i];
-        parts.push(chips('Andares que entram', def.floors.map(([name], i) => [i, name]), on, (i) => {
-          const next = def.floors.map((_, j) => (j === i ? !on(j) : on(j)));
-          if (!next.some(Boolean)) throw fail('Deixe pelo menos um andar marcado.');
-          v.floors = next.every(Boolean) ? [] : next;
-          update();
-        }));
-      }
+      } else if (def.floors.length > 1) parts.push(group('Andares que entram', h('div', '', floorList)));
       parts.push(segmented('Mobília', [['completa', 'Completa'], ['cobertura', 'Só cobertura'], ['vazia', 'Vazia']], v.furniture, set('furniture')));
       parts.push(segmented('Portas', [['projeto', 'Do projeto'], ['abertas', 'Abertas'], ['trancadas', 'Trancadas']], v.doors, set('doors')));
       parts.push(group('Posição', h('div', 'mp-two', ghost('Girar 90°', () => turn(false)), ghost('Espelhar', () => turn(true)))));
@@ -368,10 +400,10 @@
     });
     if (!o.shelf) pick(base.some((d) => d.id === o.start) ? o.start : base[0].id);
     if (o.maps) o.maps.then((all) => { maps = all; if (all.length) options(); }).catch(report);
-    if (o.only) return { node: h('div', 'mp-plan mp-plan--one', h('div', 'mp-plan__main', h('div', 'mp-plan__head', size), h('div', 'mp-viewbox', view.canvas, floorTabs), stateBox, about, inside), side), choose }; // o nome já é o título da janela
+    if (o.only) return { node: h('div', 'mp-plan mp-plan--one', h('div', 'mp-plan__main', h('div', 'mp-plan__head', size), h('div', 'mp-viewbox', view.canvas, stack.node), stateBox, about, inside), side), choose }; // o nome já é o título da janela
     if (!o.shelf) {
       return { node: h('div', 'mp-plan', h('div', 'mp-plan__side', places.node),
-        h('div', 'mp-plan__main', h('div', 'mp-plan__head', title, size, other), h('div', 'mp-viewbox', view.canvas, floorTabs), stateBox, go, about, inside), side), choose };
+        h('div', 'mp-plan__main', h('div', 'mp-plan__head', title, size, other), h('div', 'mp-viewbox', view.canvas, stack.node), stateBox, go, about, inside), side), choose };
     }
     // No editor: a lista e, com um lugar escolhido, as opções dele no lugar dela
     const list = places.node;
@@ -395,18 +427,14 @@
 
   /* ---------- 6. EM BRANCO ---------- */
   function blankMap(body) {
-    const v = { name: '', cols: 30, rows: 20, up: 1, down: 0, ground: '' };
+    const v = { name: '', cols: 30, rows: 20, ground: '' };
     const view = viewer('mp-view');
     const says = h('p', 'mp-panel__size');
     const rowsNow = () => M.emptyRows(v.cols, v.rows).map((r) => (v.ground ? v.ground.repeat(r.length) : r));
-    const floorsNow = () => Array.from({ length: v.up + v.down }, (_, i) => { // o Térreo vem primeiro: é por onde se entra
-      const level = i < v.up ? i : v.up - i - 1;
-      return { name: level < 0 ? 'Subsolo' + (level < -1 ? ' ' + -level : '') : level ? level + 'º andar' : 'Térreo', rows: rowsNow(), level };
-    });
     const show = () => {
-      says.textContent = sizeText(v.cols, v.rows) + ' · ' + floorsText(v.up + v.down);
+      says.textContent = sizeText(v.cols, v.rows);
       view.canvas.setAttribute('aria-label', 'Mapa vazio de ' + sizeText(v.cols, v.rows));
-      view.show({ scene: K.newScene('', [{ name: '', rows: rowsNow() }]), grid: true });
+      view.show({ scene: K.newScene('', rowsNow()), grid: true });
     };
     const size = K.sizePicker(v, { changed: show });
     const grow = (side, dir) => { // os botões em volta da planta mudam a medida de 5 em 5 casas
@@ -420,16 +448,12 @@
       h('div', 'mp-form',
         field('Nome', textInput('', (t) => { v.name = t; }, { placeholder: 'Ex.: Galpão do Porto' })),
         size.node,
-        row(
-          K.floorCards('Andares', v.up, { from: 1, to: 7 }, (n) => { v.up = n; show(); }),
-          K.floorCards('Subsolos', v.down, { from: 0, to: 3, down: true, one: 'subsolo', many: 'subsolos' }, (n) => { v.down = n; show(); })
-        ),
         group('Chão', K.tiles([{ id: '', name: 'Vazio', thumb: () => h('span', 'mp-thumb mp-thumb--none') }].concat(Object.entries(ART.FLOORS).map(([id, f]) => ({ id, name: f.name, thumb: () => K.materialThumb(id) }))), v.ground, (ch) => { v.ground = ch; show(); }))),
       h('div', 'mp-blank__side', K.sidePicker(h('div', 'mp-viewbox', view.canvas), grow, ['r', 'b']), h('div', 'mp-plan__go', says, create)));
     form.addEventListener('submit', (ev) => {
       ev.preventDefault();
       if (document.activeElement && form.contains(document.activeElement)) document.activeElement.blur();
-      run(() => K.saveNewMap(K.newScene(v.name || 'Mapa sem nome', floorsNow())))();
+      run(() => K.saveNewMap(K.newScene(v.name || 'Mapa sem nome', rowsNow())))();
     });
     body.replaceChildren(form);
     show();

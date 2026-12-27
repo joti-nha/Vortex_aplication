@@ -1512,19 +1512,19 @@
   place('loja', 'Loja', 'Cidade', 'Conversa, roubo', 'Prateleiras, caixa e depósito no fundo.', 22, 18, salon((o) => ({ main: o.kind, wall: 'E', hall: 'i', door: 'porta', sign: ROOMS[o.kind].sign, rows: [[6, 'deposito:2 escritorio banheiro']], upper: [[7, 'kitnet:2 deposito escritorio']] })),
     { floors: 1, kinds: SHOPKINDS.map(([id, name]) => ({ id, name })), min: 18, max: 60, dark: 0.35, words: 'comércio mercado farmácia roupa arma eletrônico compra roubo' });
   place('casa', 'Casa', 'Cidade', 'Conversa, emboscada', 'Sala, cozinha, quartos e jardim na frente.', 22, 19, salon({ main: 'estar', wall: 'E', hall: 'i', door: 'porta', gate: 'porta', garden: true, rows: [[6, 'cozinha banheiro quarto:2']], upper: [[6, 'quarto:3 banheiro escritorio sala']] }),
-    { floors: 2, min: 18, max: 40, dark: 0.4, words: 'moradia família sobrado quarto cozinha jardim' });
+    { floors: 1, min: 18, max: 40, dark: 0.4, words: 'moradia família sobrado quarto cozinha jardim' });
   place('moradia', 'Moradia', 'Cidade', 'Conversa, perseguição', 'Prédio de apartamentos com portaria.', 36, 21, building({
     wall: 'C', hall: 'i', door: 'porta', lobby: 'recepcao', lounge: 'sala', rows: [[7, 'kitnet:3 lavanderia deposito sala+quarto:2']], upper: [[7, 'kitnet:3 sala+quarto:3']], light: 'quente'
-  }), { floors: 3, dark: 0.5, words: 'apartamento prédio condomínio cortiço conjunto habitacional' });
+  }), { floors: 1, dark: 0.5, words: 'apartamento prédio condomínio cortiço conjunto habitacional' });
   place('escritorio', 'Escritório', 'Cidade', 'Infiltração, combate', 'Recepção, corredor e salas dos dois lados.', 36, 20, building({
     wall: 'A', hall: 'h', door: 'automatica', lobby: 'recepcao', lounge: 'espera', rows: [[7, 'escritorio:4 reuniao copa servidores banheiro deposito diretoria']], end: 'reuniao diretoria escritorio'
-  }), { floors: 2, dark: 0.4, words: 'empresa corporação prédio trabalho computador' });
-  place('hotel', 'Hotel', 'Cidade', 'Conversa, emboscada', 'Recepção, serviços no térreo e quartos com banheiro.', 36, 22, building({
-    wall: 'C', hall: 'i', door: 'porta', lobby: 'recepcao', lounge: 'espera', rows: [[7, 'refeitorio cozinha lavanderia deposito escritorio banheiro']], upper: [[7, 'quarto-hotel:8 deposito']], end: 'suite', light: 'quente'
-  }), { floors: 3, words: 'dormir quarto pensão hospedagem pousada' });
+  }), { floors: 1, dark: 0.4, words: 'empresa corporação prédio trabalho computador' });
+  place('hotel', 'Hotel', 'Cidade', 'Conversa, emboscada', 'Recepção, serviços e quartos com banheiro.', 36, 22, building({
+    wall: 'C', hall: 'i', door: 'porta', lobby: 'recepcao', lounge: 'espera', rows: [[7, 'refeitorio cozinha quarto-hotel:4 lavanderia escritorio deposito']], upper: [[7, 'quarto-hotel:8 deposito']], end: 'suite', light: 'quente'
+  }), { floors: 1, words: 'dormir quarto pensão hospedagem pousada' });
   place('hospital', 'Hospital', 'Cidade', 'Terror, resgate', 'Espera, consultórios, enfermarias e cirurgia.', 40, 22, building({
     wall: 'A', hall: 'd', door: 'automatica', lobby: 'espera', lounge: 'espera', rows: [[7, 'consultorio:3 enfermaria:2 exames farmacia banheiro necroterio copa']], upper: [[7, 'enfermaria:4 consultorio cirurgia banheiro escritorio deposito']], end: 'cirurgia enfermaria exames', deco: WARD
-  }), { floors: 2, dark: 0.35, words: 'médico clínica saúde doente ambulância cirurgia' });
+  }), { floors: 1, dark: 0.35, words: 'médico clínica saúde doente ambulância cirurgia' });
   place('delegacia', 'Delegacia', 'Cidade', 'Fuga, conversa', 'Recepção, salas de interrogatório, celas e arsenal.', 34, 20, building({
     wall: 'A', hall: 'd', door: 'automatica', lobby: 'recepcao', lounge: 'espera', rows: [[7, 'escritorio:3 interrogatorio:2 copa vestiario banheiro'], [5, 'cela:4 arsenal cela:2 deposito']], upper: [[7, 'escritorio:3 reuniao servidores banheiro diretoria']], end: 'monitoramento escritorio'
   }), { floors: 1, dark: 0.35, words: 'polícia guarda cela preso segurança posto' });
@@ -1533,11 +1533,11 @@
   }), { floors: 1, dark: 0.5, words: 'cadeia presídio cela preso penitenciária' });
   place('templo', 'Templo', 'Cidade', 'Chefe, terror', 'Nave com altar e bancos, e salas no fundo.', 26, 26, salon({ main: 'nave', wall: 'D', hall: 'j', door: 'porta', gate: 'porta', garden: true, rows: [[6, 'biblioteca ossario quarto deposito']], upper: [[7, 'quarto:3 biblioteca ritual capela']] }),
     { floors: 1, min: 20, max: 60, dark: 0.65, words: 'igreja culto altar religião seita catedral ritual' });
-  place('estacionamento', 'Estacionamento', 'Cidade', 'Emboscada, perseguição', 'Vagas, pilares e carros em vários andares.', 34, 22, (o) => floorsOf(o, (p, W, H, f, rnd) => parking(p, W, H, f, o, rnd)),
-    { floors: 2, min: 18, dark: 0.6, words: 'garagem carro vaga prédio' });
+  place('estacionamento', 'Estacionamento', 'Cidade', 'Emboscada, perseguição', 'Vagas, pilares e carros.', 34, 22, (o) => floorsOf(o, (p, W, H, f, rnd) => parking(p, W, H, f, o, rnd)),
+    { floors: 1, min: 18, dark: 0.6, words: 'garagem carro vaga prédio' });
   place('laboratorio', 'Laboratório', 'Indústria', 'Infiltração, terror', 'Bancadas, tanques, contenção e servidores.', 40, 22, building({
     wall: 'B', hall: 'f', door: 'automatica', gate: 'blindada', lobby: 'recepcao', lounge: 'espera', rows: [[8, 'laboratorio:4 cultivo contencao servidores escritorio vestiario implantes exames deposito']], end: 'contencao cultivo nucleo comando', light: 'ciano'
-  }), { floors: 2, dark: 0.5, words: 'pesquisa cientista experimento tanque empresa' });
+  }), { floors: 1, dark: 0.5, words: 'pesquisa cientista experimento tanque empresa' });
   place('fabrica', 'Fábrica', 'Indústria', 'Combate, infiltração', 'Linha de montagem, prensas e salas no fundo.', 36, 26, salon({ main: 'montagem', garage: true, wall: 'A', hall: 'f', door: 'automatica', rows: [[7, 'escritorio vestiario maquinas deposito banheiro']], upper: [[7, 'escritorio:3 reuniao servidores copa diretoria']] }),
     { floors: 1, min: 22, dark: 0.5, words: 'indústria montagem robô produção esteira prensa' });
   place('deposito', 'Depósito', 'Indústria', 'Combate, infiltração', 'Contêineres, prateleiras altas e portão de carga.', 34, 24, salon({ main: 'galpao', garage: true, wall: 'B', hall: 'f', door: 'porta', rows: [[6, 'escritorio guarda banheiro deposito vestiario']], upper: [[7, 'escritorio:2 servidores copa deposito']] }),
@@ -1545,9 +1545,9 @@
   place('usina', 'Usina', 'Indústria', 'Chefe, infiltração', 'Máquinas, tubulações e o núcleo na ponta.', 42, 22, building({
     wall: 'B', hall: 'f', door: 'automatica', gate: 'blindada', lobby: 'recepcao', lounge: 'monitoramento', rows: [[8, 'maquinas:3 agua:2 servidores oficina vestiario monitoramento deposito escritorio']], end: 'nucleo', light: 'ciano', deco: 'tubulacao w3?|valvula?|-*5|emergencia?|-*4|tubulacao w4?|-*6|painel-eletrico?|-*5|barril t2?|-*4'
   }), { floors: 1, dark: 0.55, words: 'energia reator núcleo éter nuclear radiação' });
-  place('bunker', 'Bunker', 'Subterrâneo', 'Cerco, exploração', 'Abrigo sem janelas, com andares para baixo.', 36, 21, building({
+  place('bunker', 'Bunker', 'Subterrâneo', 'Cerco, exploração', 'Abrigo sem janelas, com porta blindada.', 36, 21, building({
     wall: 'A', hall: 'a', door: 'porta', down: true, closed: true, entrance: 'blindada', gate: 'blindada', lobby: 'recepcao', lounge: 'sala', rows: [[7, 'alojamento:2 refeitorio cozinha deposito:2 agua maquinas arsenal enfermaria horta chuveiros']], end: 'comando nucleo monitoramento', deco: 'caixa?|-*4|barril t1?|-*5|emergencia?|-*4|caixa-metal?|-*6|hidrante?|-*5'
-  }), { floors: 2, down: true, dark: 0.65, words: 'abrigo sobrevivência subsolo refúgio' });
+  }), { floors: 1, down: true, dark: 0.65, words: 'abrigo sobrevivência subsolo refúgio' });
   const STREETS = {
     comercio: { shops: 'lanchonete:2 mercadinho:2 eletronicos roupas armas barbearia farmacia lavanderia oficina restaurante bar', back: 'deposito:2 banheiro escritorio cozinha quarto', walls: 'ACEAC' },
     moradia: { shops: 'sala:3 kitnet:3 mercadinho lavanderia oficina lanchonete', back: 'quarto:3 cozinha banheiro copa', walls: 'CECEA' },

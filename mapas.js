@@ -24,7 +24,7 @@
   const M = window.VORTEX_MAPAS_MOTOR;
   const B = window.VORTEX_MAPAS_BANCO;
   const { clamp } = M;
-  const PARTS = ['mapas-arte.js', 'mapas-pecas.js', 'mapas-tokens.js', 'mapas-prancheta.js', 'mapas-geradores.js', 'mapas-prontos.js', 'mapas-construcoes.js', 'mapas-busca.js', 'mapas-medidas.js', 'mapas-novo.js', 'mapas-editor.js'];
+  const PARTS = ['mapas-arte.js', 'mapas-pecas.js', 'mapas-tokens.js', 'mapas-prancheta.js', 'mapas-geradores.js', 'mapas-prontos.js', 'mapas-construcoes.js', 'mapas-busca.js', 'mapas-medidas.js', 'mapas-andares.js', 'mapas-novo.js', 'mapas-editor.js'];
   const VERSION = document.currentScript.src.split('?')[1] || ''; // o mesmo ?v= da página
   let ctx = null; // utilitários do site
   let h = null;
@@ -66,8 +66,9 @@
     image: 'M4 5h16v14H4zM4 16.5l5-5 4 4 2.5-2.5 4.5 4.5M15.5 9.3v.01', map: 'M9 4L3 6.5V20l6-2.5 6 2.5 6-2.5V4l-6 2.5zM9 4v13.5M15 6.5V20',
     eye: 'M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12zM12 9a3 3 0 1 0 .01 0z', eyeoff: 'M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12zM4 4l16 16',
     search: 'M10.5 4a6.5 6.5 0 1 0 .01 0zM15.3 15.3L21 21', star: 'M12 3.5l2.6 5.4 6 .8-4.4 4.1 1.1 5.9-5.3-2.9-5.3 2.9 1.1-5.9-4.4-4.1 6-.8z', clock: 'M12 3.5a8.5 8.5 0 1 0 .01 0zM12 7.5V12l3.2 2', filter: 'M3.5 5h17l-6.6 7.6v6l-3.8 1.9v-7.9z', bolt: 'M13 2.5L5 13.5h6l-.5 8L19 10.5h-6.5z',
-    lock: 'M6 11h12v9H6zM8 11V8a4 4 0 0 1 8 0v3', unlock: 'M6 11h12v9H6zM8 11V8a4 4 0 0 1 7.5-2', up: 'M6 15l6-6 6 6', down: 'M6 9l6 6 6-6', trash: 'M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13',
-    floors: 'M3 20.5h4.7v-4.7h4.6v-4.6h4.7V6.5H21', layers: 'M12 3.5l9 4.7-9 4.7-9-4.7zM3.5 12.3l8.5 4.4 8.5-4.4M3.5 16.3l8.5 4.4 8.5-4.4', size: 'M9.5 4H4v5.5M4 4l6.5 6.5M14.5 20H20v-5.5M20 20l-6.5-6.5', dice: 'M5 5h14v14H5zM9 9h.01M15 9h.01M12 12h.01M9 15h.01M15 15h.01', line: 'M5 19L19 5'
+    lock: 'M6 11h12v9H6zM8 11V8a4 4 0 0 1 8 0v3', unlock: 'M6 11h12v9H6zM8 11V8a4 4 0 0 1 7.5-2', up: 'M6 15l6-6 6 6', down: 'M6 9l6 6 6-6', left: 'M15 6l-6 6 6 6', right: 'M9 6l6 6-6 6', trash: 'M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13',
+    floors: 'M3 20.5h4.7v-4.7h4.6v-4.6h4.7V6.5H21', layers: 'M12 3.5l9 4.7-9 4.7-9-4.7zM3.5 12.3l8.5 4.4 8.5-4.4M3.5 16.3l8.5 4.4 8.5-4.4', size: 'M9.5 4H4v5.5M4 4l6.5 6.5M14.5 20H20v-5.5M20 20l-6.5-6.5', dice: 'M5 5h14v14H5zM9 9h.01M15 9h.01M12 12h.01M9 15h.01M15 15h.01', line: 'M5 19L19 5',
+    grip: 'M4 8h16M4 12h16M4 16h16', outline: 'M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5M8.5 8.5h7v7h-7z', merge: 'M12 3v9M8.5 8.5L12 12l3.5-3.5M4 16h16M4 20h16', clear: 'M8 20h12M5.5 14.5l9-9 5 5L11 19H8.5l-3-3a1 1 0 0 1 0-1.5zM10 10l5 5'
   };
   function icon(name) {
     const NS = 'http://www.w3.org/2000/svg';
@@ -477,17 +478,17 @@
     return h('li', 'mp-card', b, extra && extra.length ? h('div', 'mp-card__actions', ...extra) : null);
   }
 
-  // Mapa novo. floors: [{ name, rows, level }], com o andar de entrada primeiro. Sem level, cada um fica em cima do anterior
-  function newScene(name, floors) {
+  // Mapa novo, só com o Térreo. Os outros andares existem quando a pessoa põe
+  function newScene(name, rows) {
     return {
       v: 2, name, dark: 0, back: '', shown: 'f1',
       grid: { show: true, type: 'square', color: '#ffffff', alpha: 0.14, snap: true, unit: 1.5 },
       layers: [{ id: 'cena', name: 'Cenário' }, { id: 'tokens', name: 'Personagens' }, { id: 'segredos', name: 'Segredos', hidden: true }],
-      floors: floors.map((f, i) => ({ id: 'f' + (i + 1), name: f.name, order: f.level === undefined ? i : f.level, rows: f.rows, bg: '', ox: 0, oy: 0 })).sort((a, b) => a.order - b.order),
-      items: []
+      floors: [{ id: 'f1', name: M.autoName(0), order: 0, rows, bg: '', ox: 0, oy: 0 }],
+      groups: [], items: []
     };
   }
-  const mainFloor = (scene) => scene.floors.find((f) => f.id === scene.shown) || scene.floors[0];
+  const mainFloor = (scene) => scene.floors.find((f) => f.id === scene.shown) || M.ground(scene);
   // Miniatura para o cartão, em WebP; navegador que não grava WebP manda JPEG
   function sceneThumb(scene) {
     const f = mainFloor(scene);
@@ -502,7 +503,7 @@
     } catch (e) { /* imagem de outro site: o navegador não deixa copiar */ }
     return '';
   }
-  const sceneSize = (scene) => { const { cols, rows } = M.sizeOf(mainFloor(scene)); return cols + 'x' + rows + 'x' + scene.floors.length; };
+  const sceneSize = (scene) => { const { cols, rows } = M.sizeOf(mainFloor(scene)); return cols + 'x' + rows + 'x' + new Set(scene.floors.map((f) => f.order)).size; };
   // "40x30x2" vira "40 × 30 casas · 2 andares"
   function sizeOfCard(size) {
     const [cols, rows, floors] = String(size || '').split('x').map(Number);
@@ -607,7 +608,7 @@
         try { vtt = M.readVtt(await file.text()); } catch (e) { throw fail(e.message); }
         ctx.toast('Importando o mapa...');
         const blob = await (await fetch(vtt.image)).blob();
-        const scene = newScene(file.name.replace(/\.[^.]+$/, '').slice(0, 60), [{ name: 'Térreo', rows: M.emptyRows(vtt.cols, vtt.rows) }]);
+        const scene = newScene(file.name.replace(/\.[^.]+$/, '').slice(0, 60), M.emptyRows(vtt.cols, vtt.rows));
         scene.floors[0].bg = await bank.addImage(await B.shrinkImage(blob, 2600, false));
         scene.items = vtt.lights.concat(vtt.walls).map((l, i) => Object.assign(l, { id: B.newId(), f: 'f1', l: 'cena', z: i }));
         await saveNewMap(scene);
@@ -633,7 +634,7 @@
       ], 'Criar mesa');
       if (!v) return;
       const def = ready.find((m) => 'pronto:' + m.id === v.map);
-      const scene = def ? kit.sceneFrom(def.name, window.VORTEX_MAPAS_PRONTOS.compose(def, {})) : v.map ? await fetchScene(v.map) : newScene('', [{ name: 'Térreo', rows: M.emptyRows(30, 20).map((r) => 'a'.repeat(r.length)) }]);
+      const scene = def ? kit.sceneFrom(def.name, window.VORTEX_MAPAS_PRONTOS.compose(def, {})) : v.map ? await fetchScene(v.map) : newScene('', M.emptyRows(30, 20).map((r) => 'a'.repeat(r.length)));
       await createTable(Object.assign(scene, { name: v.name }));
     });
     home('mesas', {
@@ -831,12 +832,13 @@
   /* Mesa: ajustes, andares, itens e rolagens são documentos separados, ouvidos ao vivo, e cada mudança
      grava só o que mudou. Móveis e paredes traçadas do mestre vão junto com o andar, em props;
      o que se mexe durante o jogo e o que os jogadores puseram tem um documento para cada. */
-  const SETTINGS = ['name', 'dark', 'back', 'grid', 'layers', 'shown'];
+  const SETTINGS = ['name', 'dark', 'back', 'grid', 'layers', 'groups', 'shown'];
   const settingsOf = (scene) => Object.fromEntries(SETTINGS.map((k) => [k, scene[k]]));
   const fixed = (it, owner) => (it.k === 'obj' || it.k === 'wall') && (!it.by || it.by === owner);
   function floorDoc(scene, f, owner) {
     const props = scene.items.filter((it) => it.f === f.id && fixed(it, owner)).map((it) => M.slimItem(it, ['f', 'by']));
-    return Object.assign({ bg: '', ox: 0, oy: 0 }, f, { id: undefined, rows: f.rows.join('\n'), props: JSON.stringify(props) });
+    const o = M.slimFloor(f);
+    return Object.assign({ bg: '', ox: 0, oy: 0 }, o, { id: undefined, rows: o.rows.join('\n'), props: JSON.stringify(props) });
   }
   // Operações do editor viram gravações. scene é a cena já mudada
   function tableWrites(base, scene, owner, ops) {
@@ -877,8 +879,8 @@
     const stops = [];
     const live = { table: null, floors: null, items: null, rolls: null };
     let ed = null;
-    let legacy = false; // mesa do formato antigo, convertida só na tela
-    let shift = 0; // casas que a conversão de uma mesa antiga abriu em volta do mapa
+    let stale = false; // o que está gravado é de um formato antigo, e aqui aparece já convertido
+    let moved = {}; // quanto andaram os itens de cada andar na conversão: { id do andar: [dx, dy] }
     const stop = () => { stops.forEach((f) => f()); stops.length = 0; };
     const quit = (text) => { stop(); if (mine !== turn) return; if (ed) { ed.destroy(); editor = null; ctx.fullScreen(false); } message(text); };
     const onFail = (err) => quit(friendly(err));
@@ -894,16 +896,17 @@
       return f;
     };
     const join = () => {
-      legacy = false;
       const props = live.floors.flatMap((f) => read.get(f.id).items);
       const known = new Set(props.map((it) => it.id));
-      const scene = Object.assign(settingsOf(live.table), { floors: live.floors, items: props.concat(live.items.filter((it) => !known.has(it.id))) });
+      let scene = Object.assign(settingsOf(live.table), { floors: live.floors, items: props.concat(live.items.filter((it) => !known.has(it.id))) });
       // o piso de hoje usa letra minúscula, e o antigo nunca usou: vale o chão, se o ajuste da mesa chegar um instante depois
-      if (live.table.v === 2 || live.floors.some((f) => /[a-z]/.test(f.rows.join('')))) { shift = 0; return Object.assign(scene, { v: 2, back: scene.back || '' }); }
-      legacy = true;
-      const now = M.upgrade(Object.assign(scene, { theme: live.table.theme }));
-      shift = (now.floors[0].rows.length - live.floors[0].rows.length) / 2;
-      return now;
+      const legacy = live.table.v !== 2 && !live.floors.some((f) => /[a-z]/.test(f.rows.join('')));
+      let border = 0; // casas que a conversão abriu em volta do mapa
+      if (legacy) { scene = M.upgrade(Object.assign(scene, { theme: live.table.theme })); border = (scene.floors[0].rows.length - live.floors[0].rows.length) / 2; }
+      const done = M.tidy(Object.assign(scene, { v: 2, back: scene.back || '' }));
+      stale = legacy || done.changed;
+      moved = Object.fromEntries(live.floors.map((f) => [f.id, (done.moved[f.id] || [0, 0]).map((n) => n + border)]));
+      return done.scene;
     };
     // Mesa do formato antigo: quem mestra grava tudo convertido, de uma vez, ao abrir
     const convert = (scene) => store.batch(
@@ -917,15 +920,15 @@
       const owner = live.table.owner;
       const gm = owner === me;
       bank.rememberTable({ code, name: scene.name, gm }).catch(report);
-      if (gm && legacy) convert(scene).catch(report);
+      if (gm && stale) convert(scene).catch(report);
       ed = editor = kit.createEditor({
         kind: 'table', id: code, gm, scene, me,
         async persist(ops, now) {
           const patch = Object.assign({}, ...ops.filter((op) => op.t === 'set').map((op) => op.after));
-          const back = (it) => (shift && it ? Object.assign({}, it, { x: it.x - shift, y: it.y - shift }) : it);
+          const back = (it) => { const [dx, dy] = (it && moved[it.f]) || [0, 0]; return dx || dy ? Object.assign({}, it, { x: it.x - dx, y: it.y - dy }) : it; }; // quem joga grava na medida que está guardada
           const writes = gm ? tableWrites(base, now, owner, ops) : ops.filter((op) => op.t === 'item').map((op) => ({ path: base + '/items/' + op.id, data: back(op.after) }));
+          if (Object.keys(patch).length) writes.unshift({ path: base, data: patch, merge: true }); // tudo num lote: o andar e a estrutura dele chegam juntos
           if (writes.length) await store.batch(writes);
-          if (Object.keys(patch).length) await store.merge(base, patch);
         },
         roll: (r, who) => store.set(base + '/rolls/' + B.newId(), { by: ctx.profile().name || 'Alguém', who: who || '', label: r.label, detail: r.detail, total: r.total, flag: r.flag || '', at: Date.now() }),
         close: stop

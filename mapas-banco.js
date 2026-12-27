@@ -40,11 +40,11 @@
       set: (path, data) => fs.doc(path).set(clone(data)),
       merge: (path, data) => fs.doc(path).set(clone(data), { mergeFields: Object.keys(data) }),
       remove: (path) => fs.doc(path).delete(),
-      // writes: [{ path, data }]; data null apaga
+      // writes: [{ path, data, merge }]; data null apaga, e merge troca só os campos dados
       async batch(writes) {
         for (let i = 0; i < writes.length; i += 400) { // o Firestore aceita até 500 por vez
           const b = fs.batch();
-          writes.slice(i, i + 400).forEach((w) => { if (w.data) b.set(fs.doc(w.path), clone(w.data)); else b.delete(fs.doc(w.path)); });
+          writes.slice(i, i + 400).forEach((w) => { if (w.merge) b.set(fs.doc(w.path), clone(w.data), { mergeFields: Object.keys(w.data) }); else if (w.data) b.set(fs.doc(w.path), clone(w.data)); else b.delete(fs.doc(w.path)); });
           await b.commit();
         }
       },
@@ -82,9 +82,9 @@
     const store = {
       get: async (path) => read(path),
       list: async (path, opts) => list(path, opts),
-      async batch(writes) { writes.forEach((w) => write(w.path, w.data)); notify(writes.map((w) => w.path)); },
+      async batch(writes) { writes.forEach((w) => write(w.path, w.merge ? Object.assign({}, read(w.path), w.data) : w.data)); notify(writes.map((w) => w.path)); },
       set: (path, data) => store.batch([{ path, data }]),
-      merge: (path, data) => store.batch([{ path, data: Object.assign({}, read(path), data) }]),
+      merge: (path, data) => store.batch([{ path, data, merge: true }]),
       remove: (path) => store.batch([{ path, data: null }]),
       watch: (path, cb) => watch(path, () => cb(read(path))),
       watchList: (path, opts, cb) => watch(path, () => cb(list(path, opts)))

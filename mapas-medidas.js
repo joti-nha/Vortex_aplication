@@ -1,8 +1,8 @@
 /* =====================================================================
    VORTEX | mapas-medidas.js
-   As opções de tamanho e de andares em forma de desenho, as mesmas na página Novo mapa
-   e no editor: cartões com a forma de cada medida, botões de mais e menos espaço em volta
-   da planta, e prédios com um risco para cada andar.
+   As opções de tamanho em forma de desenho e as duas formas de mostrar andares, as mesmas na
+   página Novo mapa e no editor: cartões com a forma de cada medida, botões de mais e menos
+   espaço em volta da planta, a linha de cada andar com a planta dele e a pilha no canto do desenho.
    Só é baixado quando alguém abre a aba Mapas (quem pede é o mapas.js).
    Índice: 1 Planta · 2 Medidas · 3 Mais espaço · 4 Andares
    ===================================================================== */
@@ -12,18 +12,22 @@
   const M = window.VORTEX_MAPAS_MOTOR;
   const ART = window.VORTEX_MAPAS_ARTE;
   const K = window.VORTEX_MAPAS.kit;
-  const { ctx, h, run, icon, button, iconButton, field, numberInput, group, ask, metres } = K;
+  const { h, run, same, icon, button, iconButton, field, numberInput, group, ask, metres } = K;
 
   /* ---------- 1. PLANTA ----------
-     Um andar bem pequeno, com a cor de cada piso e parede e a sombra dos móveis. Custa muito menos que desenhar o mapa. */
-  function planOf(rows, items) {
+     Um andar bem pequeno, com a cor de cada piso e parede e a sombra dos móveis. Custa muito menos que desenhar o mapa.
+     box: só este pedaço, { x, y, w, h } em casas */
+  function planOf(rows, items, box) {
     const px = 2; // pixels por casa
+    const q = box || { x: 0, y: 0, w: rows[0].length, h: rows.length };
     const cv = h('canvas', 'mp-planlet');
-    cv.width = rows[0].length * px;
-    cv.height = rows.length * px;
+    cv.width = q.w * px;
+    cv.height = q.h * px;
     cv.setAttribute('aria-hidden', 'true');
     const c = cv.getContext('2d');
+    c.translate(-q.x * px, -q.y * px);
     rows.forEach((line, y) => {
+      if (y < q.y || y >= q.y + q.h) return;
       for (let from = 0, x = 1; x <= line.length; x++) { // casas iguais seguidas saem numa faixa só
         if (line[x] === line[from]) continue;
         const mat = ART.FLOORS[line[from]] || ART.WALLS[line[from]];
@@ -128,19 +132,36 @@
   }
 
   /* ---------- 4. ANDARES ----------
-     Um predinho para cada quantidade, de o.from a o.to, com um risco por andar. o.down: os andares descem do chão. */
-  function floorCards(label, value, o, fn) {
-    const box = h('div', 'mp-floorcards' + (o.down ? ' mp-floorcards--down' : ''), ...Array.from({ length: o.to - o.from + 1 }, (_, i) => {
-      const n = o.from + i;
-      const b = button(h('span', 'mp-floorcard__box', ...Array.from({ length: n }, () => h('i', ''))), 'mp-floorcard', () => { Array.from(box.children).forEach((x) => x.setAttribute('aria-pressed', String(x === b))); return fn(n); });
-      b.append(h('strong', '', String(n)));
-      b.setAttribute('aria-label', n ? ctx.plural(n, o.one || 'andar', o.many || 'andares') : 'Nenhum');
-      b.setAttribute('aria-pressed', String(n === value));
-      return b;
-    }));
-    box.style.setProperty('--n', o.to - o.from + 1);
-    return group(label, box, o.hint);
+     Um andar na lista, como a linha de uma camada. o: { name, note, plan: planta pequena, on: é o escolhido, off: está escondido,
+     pick: o que o clique faz (sem ele, a linha só mostra), before e after: botões de cada lado } */
+  function floorRow(o) {
+    const main = o.pick ? button('', 'mp-flr__main', o.pick) : h('div', 'mp-flr__main');
+    main.append(h('span', 'mp-flr__plan', o.plan), h('span', 'mp-flr__text', h('strong', '', o.name), o.note ? h('small', '', o.note) : null));
+    if (o.pick) main.setAttribute('aria-pressed', String(Boolean(o.on)));
+    return h('li', 'mp-flr' + (o.on ? ' is-on' : '') + (o.off ? ' is-off' : ''), ...(o.before || []), main, ...(o.after || []));
   }
 
-  Object.assign(K, { planOf, sizePicker, anchorPicker, shiftFor, sidePicker, floorCards });
+  /* Os andares empilhados num canto do desenho, para trocar o que se vê. show(lista, escolhido) só refaz os botões quando a lista
+     muda. lista: [{ id, name, mark }], do mais baixo ao mais alto; mark é o que o olho ao lado do nome quer dizer */
+  function levelStack(label, pick) {
+    const node = h('div', 'mp-levels');
+    let now = [];
+    node.setAttribute('role', 'group');
+    node.setAttribute('aria-label', label);
+    function show(list, value) {
+      if (!same(list, now)) {
+        now = list;
+        node.replaceChildren(...list.map((q) => {
+          const b = button(h('span', '', q.name), 'mp-levels__one', () => pick(q.id));
+          b.dataset.order = q.id;
+          if (q.mark) { b.append(icon('eye')); b.title = q.mark; }
+          return b;
+        }).reverse());
+      }
+      Array.from(node.children).forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.order === String(value))));
+    }
+    return { node, show };
+  }
+
+  Object.assign(K, { planOf, sizePicker, anchorPicker, shiftFor, sidePicker, floorRow, levelStack });
 })();
