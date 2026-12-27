@@ -7,14 +7,17 @@
    Junto com a página vêm mapas-motor.js (contas e desenho) e mapas-banco.js (dados).
    O resto, que é pesado, este arquivo só baixa quando alguém abre a aba (PARTS):
      mapas-arte.js, mapas-pecas.js, mapas-tokens.js   pixel art
+     mapas-terreno.js                chão e paredes que mudam de forma conforme os vizinhos
+     mapas-encaixe.js                peças que se ligam às vizinhas, à parede e ao terreno
      mapas-prancheta.js              como se monta um lugar
      mapas-geradores.js              os lugares de Prontos, sorteados na medida pedida
      mapas-prontos.js, mapas-construcoes.js   os exemplos de Salvos
      mapas-busca.js                  a Busca, com o motor da Oficina
      mapas-medidas.js                opções de tamanho e de andares em forma de desenho
+     mapas-andares.js                a lista de andares e as estruturas
      mapas-novo.js                   página Novo mapa e a lista de lugares do editor
      mapas-editor.js                 editor
-   Os quatro últimos usam as peças de tela daqui por VORTEX_MAPAS.kit.
+   Os cinco últimos usam as peças de tela daqui por VORTEX_MAPAS.kit.
    Índice: 1 Peças de tela · 2 Formulários · 3 Início · 4 Biblioteca e packs
            5 Abrir mapa ou mesa · 6 Navegação
    ===================================================================== */
@@ -24,7 +27,7 @@
   const M = window.VORTEX_MAPAS_MOTOR;
   const B = window.VORTEX_MAPAS_BANCO;
   const { clamp } = M;
-  const PARTS = ['mapas-arte.js', 'mapas-pecas.js', 'mapas-tokens.js', 'mapas-prancheta.js', 'mapas-geradores.js', 'mapas-prontos.js', 'mapas-construcoes.js', 'mapas-busca.js', 'mapas-medidas.js', 'mapas-andares.js', 'mapas-novo.js', 'mapas-editor.js'];
+  const PARTS = ['mapas-arte.js', 'mapas-terreno.js', 'mapas-pecas.js', 'mapas-encaixe.js', 'mapas-tokens.js', 'mapas-prancheta.js', 'mapas-geradores.js', 'mapas-prontos.js', 'mapas-construcoes.js', 'mapas-busca.js', 'mapas-medidas.js', 'mapas-andares.js', 'mapas-novo.js', 'mapas-editor.js'];
   const VERSION = document.currentScript.src.split('?')[1] || ''; // o mesmo ?v= da página
   let ctx = null; // utilitários do site
   let h = null;
@@ -417,7 +420,8 @@
         h('p', 'field__hint', kit.search.tells(it)),
         quarter(),
         field('Rotação', live('rot', it.rot || 0, 0, 345, 15)),
-        def.light && check('Aceso', !it.off, (v) => o.change({ off: !v }))
+        def.light && check('Aceso', !it.off, (v) => o.change({ off: !v })),
+        window.VORTEX_MAPAS_ARTE.fitting.adapts(it) && check('Encaixe automático', !it.solo, (v) => o.change({ solo: v ? undefined : true }))
       ].filter(Boolean);
     }
     if (it.k === 'obj') {

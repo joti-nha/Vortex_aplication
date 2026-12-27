@@ -849,13 +849,15 @@
     while (n < 4 && m.pick(t + n, seed) === m.pick(t, seed)) n++;
     return n;
   }
-  function drawItem(c, it, getImage, o) { // o: { gm, wall: cor da parede em volta da porta, t: instante da animação }
+  function drawItem(c, it, getImage, o) { // o: { gm, wall: cor da parede em volta da porta, t: instante da animação, fit: como a peça se encaixa nas vizinhas (fitAll, em mapas-encaixe.js) }
     if (it.k === 'light') return;
-    const put = (s, zoom) => c.drawImage(s.cv, Math.round(it.x * CELL - (s.w * zoom) / 2) / CELL, Math.round(it.y * CELL - (s.h * zoom) / 2) / CELL, (s.w * zoom) / CELL, (s.h * zoom) / CELL);
+    const fit = (o && o.fit) || {};
+    const [dx, dy] = fit.move || [0, 0];
+    const put = (s, zoom) => c.drawImage(s.cv, (Math.round(it.x * CELL - (s.w * zoom) / 2) + dx) / CELL, (Math.round(it.y * CELL - (s.h * zoom) / 2) + dy) / CELL, (s.w * zoom) / CELL, (s.h * zoom) / CELL);
     const def = defOf(it);
     if (def) {
       if (looksWall(it, o && o.gm) && !(o && o.gm)) return;
-      put(art().sprite(def, { w: it.w, h: it.h, rot: it.rot, flip: it.flip, tint: it.k === 'door' ? (o && o.wall) || '#8d99a9' : it.tint, seed: seedOf(it), state: it.state, gm: o && o.gm, frame: frameOf(it, o && o.t) }), 1);
+      put(art().sprite(def, { w: it.w, h: it.h, rot: it.rot, flip: it.flip, tint: it.k === 'door' ? (o && o.wall) || '#8d99a9' : it.tint, seed: seedOf(it), state: it.state, gm: o && o.gm, frame: frameOf(it, o && o.t), join: fit.join, skirt: fit.skirt }), 1);
       return;
     }
     const figure = figureOf(it);
@@ -1185,6 +1187,7 @@
     let frames = 0;
     let lines = {};
     const gapsOf = new Map(); // casas com porta em cada desenho
+    const fitsOf = new Map(); // como as peças de cada desenho se encaixam umas nas outras, na parede e no piso
     let sorted = {};
     const barriers = new Map(); // altura: o que barra a luz nela
     const glowing = new WeakMap(); // linhas de um andar: as casas que brilham sozinhas
@@ -1280,6 +1283,9 @@
         p.items.forEach((it) => { if (it.k === 'door' && !looksWall(it, o.gm)) doorCells(it).forEach(([x, y]) => gaps.push(x + ',' + y)); });
         const key = gaps.join(' ');
         if (!gapsOf.has(p.id) || gapsOf.get(p.id).key !== key) gapsOf.set(p.id, { key, set: new Set(gaps) });
+        const base = [p.items, p.rows, gapsOf.get(p.id).set, o.gm];
+        if (!fitsOf.has(p.id) || fitsOf.get(p.id).base.some((q, n) => q !== base[n])) fitsOf.set(p.id, { base, map: art().fitAll(p.visible, { rows: p.rows, gaps: base[2], apart: secret }) });
+        const fits = fitsOf.get(p.id).map;
 
         if (p.bg) {
           const [left, top] = place(p.box[0], p.box[1]);
@@ -1312,7 +1318,7 @@
           if (!near(it) || buried(p, it)) return;
           c.imageSmoothingEnabled = !(it.a || it.look) || scale < CELL;
           c.globalAlpha = secret(it) ? 0.45 : 1;
-          drawItem(c, it, getImage, { gm: o.gm, wall: it.k === 'door' ? wallColor(p.rows, it) : '', t });
+          drawItem(c, it, getImage, { gm: o.gm, wall: it.k === 'door' ? wallColor(p.rows, it) : '', t, fit: fits.get(it) });
           const rest = restOf(it, t);
           if (rest) next = Math.min(next || rest, rest);
         });

@@ -2,10 +2,11 @@
    VORTEX | mapas-arte.js
    Desenho dos mapas em pixel art, tudo visto reto de cima: um só desenho por
    peça serve para qualquer direção. Uma casa do mapa tem 16 × 16 pixels.
-   Os objetos ficam em mapas-pecas.js. Os dois só são baixados quando alguém
-   abre a aba Mapas (quem pede é o mapas.js).
-   Índice: 1 Tinta · 2 Pisos · 3 Paredes · 4 Chão pronto
-           5 Portas, janelas e escadas · 6 Animação · 7 Peça pronta para usar
+   O chão montado, com pisos e paredes que se encaixam, fica em mapas-terreno.js;
+   os objetos, em mapas-pecas.js. Tudo só é baixado quando alguém abre a aba Mapas
+   (quem pede é o mapas.js).
+   Índice: 1 Tinta · 2 Pisos · 3 Paredes · 4 Portas, janelas e escadas
+           5 Animação · 6 Peça pronta para usar
    ===================================================================== */
 (function () {
   'use strict';
@@ -22,7 +23,6 @@
     D: '#1d4a2b', T: '#6a5038', a: '#24608f', A: '#1a3f63', O: '#ffe9a8'
   };
   const K = PAL.k;
-  const VOID = '#0b0e14';
   const SHADE = 'rgba(5, 8, 14, 0.4)';
   const cor = (v) => PAL[v] || v;
   const tones = new Map();
@@ -35,6 +35,8 @@
     }
     return tones.get(key);
   }
+  // Cor em número, do jeito que a imagem guarda (0xAABBGGRR)
+  const pack = (hex, a) => { const n = parseInt(hex.slice(1), 16); return (((a === undefined ? 255 : a) << 24) | ((n & 255) << 16) | (n & 0xff00) | (n >> 16)) >>> 0; };
   // Número de 0 a 1 fixo para cada casa: o mesmo mapa sai sempre igual
   function hash(x, y, s) {
     let n = (Math.imul(x + 11, 374761393) + Math.imul(y + 7, 668265263) + Math.imul((s || 0) + 3, 2147483647)) | 0;
@@ -83,6 +85,7 @@
     r(x + 1, y + 1, w - 2, h - 2, col);
     if (w > 3 && h > 3) bevel(x + 1, y + 1, w - 2, h - 2, tom(col, 0.3), tom(col, -0.3));
   }
+  const slide = (x, fn) => { c.save(); c.translate(x, 0); fn(); c.restore(); }; // desenha deslocado
   function inset(x, y, w, h, col) { r(x, y, w, h, col); bevel(x, y, w, h, tom(col, -0.4), tom(col, 0.16)); } // rebaixo
   const sun = () => [lit[3] ? -1 : 1, lit[0] ? -1 : 1]; // para que lado do desenho fica a luz
   let now = 0;
@@ -112,19 +115,18 @@
   /* ---------- 2. PISOS ----------
      Cada piso é uma letra minúscula no mapa. paint(x, y) desenha uma casa em 0,0; x e y só escolhem
      os detalhes. per: de quantas em quantas casas o padrão se repete. n: quantos desenhos sorteados.
-     rank decide quem passa por cima na borda entre dois pisos; liquid tem margem. */
+     rank decide quem passa por cima na borda entre dois pisos; spill é o piso natural, que avança sobre o vizinho
+     (cor da beirada na luz e na sombra); liquid tem margem; curb é a cor do meio-fio. wear: em quantas casas, de 0 a 1,
+     aparece uma rachadura, e a cor dela. */
   const speck = (x, y, s, n, a, b, w) => { for (let i = 0; i < n; i++) r(Math.floor(hash(x * 9 + i, y, s) * (17 - (w || 1))), Math.floor(hash(x, y * 9 + i, s + 1) * 16), w || 1, 1, hash(i, x * 7 + y, s + 2) > 0.5 ? a : b); };
   const waves = (x, y, s, a, b, w) => { for (let i = 0; i < 4; i++) r(Math.floor(hash(x, y * 4 + i, s) * (16 - w)), 1 + i * 4, w, 1, i % 2 ? a : b); };
-  // Rachaduras do concreto: cada uma é uma lista de [x, y, largura, altura]
-  const CRACKS = [[[4, 3, 1, 4], [5, 7, 3, 1], [8, 8, 1, 3]], [[11, 2, 1, 3], [9, 5, 2, 1], [8, 6, 1, 4], [6, 10, 2, 1]], [[3, 11, 4, 1], [7, 10, 3, 1], [10, 8, 1, 2]], [[6, 5, 1, 2], [7, 7, 4, 1], [11, 8, 1, 1]]];
   const FLOORS = {
-    a: { id: 'concreto', name: 'Concreto', color: '#565e6b', per: [3, 3], n: 16, rank: 1, paint(x, y) {
+    a: { id: 'concreto', name: 'Concreto', color: '#565e6b', per: [3, 3], n: 16, rank: 1, wear: [0.07, '#424955'], paint(x, y) {
       r(0, 0, 16, 16, '#565e6b'); speck(x, y, 5, 9, '#626b79', '#4b525e');
-      if (hash(x, y, 8) > 0.92) CRACKS[Math.floor(hash(x, y, 9) * CRACKS.length)].forEach((q) => r(...q, '#424955'));
       if (x % 3 === 0) r(0, 0, 1, 16, '#4b525e');
       if (y % 3 === 0) r(0, 0, 16, 1, '#4b525e');
     } },
-    b: { id: 'asfalto', name: 'Asfalto', color: '#2a2e36', n: 6, rank: 0, paint(x, y) { r(0, 0, 16, 16, '#2a2e36'); speck(x, y, 9, 13, '#363b45', '#22262d'); if (hash(x, y, 12) > 0.85) { r(3, 9, 5, 1, '#1f2329'); r(8, 10, 4, 1, '#1f2329'); } } },
+    b: { id: 'asfalto', name: 'Asfalto', color: '#2a2e36', n: 6, rank: 0, wear: [0.06, '#1f2329'], paint(x, y) { r(0, 0, 16, 16, '#2a2e36'); speck(x, y, 9, 13, '#363b45', '#22262d'); } },
     c: { id: 'calcada', name: 'Calçada', color: '#4a5260', per: [2, 2], n: 4, rank: 2, curb: '#7b8697', paint(x, y) {
       const a = (x + y) % 2 ? 4 : 11;
       r(0, 0, 16, 16, '#4a5260'); r(0, 0, 16, 1, '#5c6675'); r(0, 8, 16, 1, '#3a414d'); r(a, 0, 1, 8, '#3a414d'); r(15 - a, 8, 1, 8, '#3a414d'); speck(x, y, 53, 5, '#566072', '#424a57');
@@ -160,7 +162,7 @@
       if (odd) { r(0, 7, 16, 1, '#4c4947'); r(0, 8, 15, 1, '#86827d'); if (hash(x, y, 24) > 0.4) { r(7, 0, 1, 7, '#4c4947'); r(8, 1, 1, 6, '#7d7975'); } }
       if (hash(x, y, 25) > 0.8) { r(3, 3, 1, 3, '#57534f'); r(4, 6, 2, 1, '#57534f'); }
     } },
-    k: { id: 'rocha', name: 'Rocha', color: '#3e3b49', n: 8, rank: 4, spill: ['#4b4858', '#33303d'], paint(x, y) { r(0, 0, 16, 16, '#3e3b49'); speck(x, y, 62, 9, '#4b4858', '#33303d', 2); if (hash(x, y, 64) > 0.7) { r(3, 5, 6, 1, '#2b2833'); r(9, 6, 1, 4, '#2b2833'); } } },
+    k: { id: 'rocha', name: 'Rocha', color: '#3e3b49', n: 8, rank: 4, spill: ['#4b4858', '#33303d'], wear: [0.16, '#2b2833'], paint(x, y) { r(0, 0, 16, 16, '#3e3b49'); speck(x, y, 62, 9, '#4b4858', '#33303d', 2); } },
     l: { id: 'terra', name: 'Terra', color: '#6a5038', n: 8, rank: 5, spill: ['#6a5038', '#553f2b'], paint(x, y) { r(0, 0, 16, 16, '#6a5038'); speck(x, y, 59, 12, '#7c6046', '#553f2b', 2); if (hash(x, y, 61) > 0.85) { r(5, 6, 3, 2, '#8a7660'); r(5, 8, 3, 1, '#4a3725'); } } },
     m: { id: 'areia', name: 'Areia', color: '#c2a878', n: 6, rank: 6, spill: ['#c9b083', '#a98f61'], paint(x, y) { r(0, 0, 16, 16, '#c2a878'); speck(x, y, 31, 8, '#d3bb8e', '#ad9365'); if (hash(x, y, 33) > 0.55) { r(2, 5, 5, 1, '#d6bf93'); r(7, 6, 4, 1, '#d6bf93'); r(2, 6, 5, 1, '#b0966a'); } } },
     n: { id: 'grama', name: 'Grama', color: '#35713f', n: 8, rank: 7, spill: ['#3f8248', '#295c34'], paint(x, y) {
@@ -219,237 +221,8 @@
   Object.entries({ Alvenaria: 'ACDEH', Metal: 'BI', Vidro: 'G', Energia: 'JK', Natural: 'FL' }).forEach(([kind, list]) => Array.from(list).forEach((ch) => { WALLS[ch].kind = kind; }));
   const isFloor = (ch) => ch >= 'a' && ch <= 'z';
   const isWall = (ch) => ch >= 'A' && ch <= 'Z';
-  const floorOf = (ch) => FLOORS[ch] || FLOORS.a;
-  const wallOf = (ch) => WALLS[ch] || WALLS.A;
 
-  /* ---------- 4. CHÃO PRONTO ---------- */
-  const tiles = new Map();
-  function tile(ch, x, y) { // desenho pronto da casa, guardado: um mapa inteiro sai de umas 200 imagens pequenas
-    const f = floorOf(ch);
-    const px = f.per ? f.per[0] : 1;
-    const py = f.per ? f.per[1] : 1;
-    const k = Math.floor(hash(x, y, 99) * f.n);
-    const mx = x % px;
-    const my = y % py;
-    const key = ch + mx + my + k;
-    if (!tiles.has(key)) {
-      const cv = canvas(SIDE, SIDE);
-      paintOn(cv.getContext('2d'), 0, false, () => f.paint(mx + px * (k * 5 + 1), my + py * (k * 3 + 2)));
-      tiles.set(key, cv);
-    }
-    return tiles.get(key);
-  }
-  // Cores em número, do jeito que a imagem guarda (0xAABBGGRR)
-  const pack = (hex, a) => { const n = parseInt(hex.slice(1), 16); return (((a === undefined ? 255 : a) << 24) | ((n & 255) << 16) | (n & 0xff00) | (n >> 16)) >>> 0; };
-  const PATTERN = 4; // o topo da parede repete de 4 em 4 casas
-  const patterns = new Map();
-  function pattern(ch) {
-    if (!patterns.has(ch)) {
-      const cv = canvas(SIDE * PATTERN, SIDE * PATTERN);
-      const ctx = cv.getContext('2d', { willReadFrequently: true });
-      const w = wallOf(ch);
-      for (let y = 0; y < PATTERN; y++) for (let x = 0; x < PATTERN; x++) { ctx.save(); ctx.beginPath(); ctx.rect(x * SIDE, y * SIDE, SIDE, SIDE); ctx.clip(); ctx.translate(x * SIDE, y * SIDE); paintOn(ctx, 0, false, () => (w.deco ? w.deco(x, y) : r(0, 0, 16, 16, w.color))); ctx.restore(); }
-      patterns.set(ch, { px: new Uint32Array(ctx.getImageData(0, 0, cv.width, cv.height).data.buffer), hi: pack(tom(w.color, 0.35)), lo: pack(tom(w.color, -0.35)) });
-    }
-    return patterns.get(ch);
-  }
-
-  /* Piso que aparece embaixo da parede e da porta: em cada lado da casa, o do vizinho daquele lado */
-  const AROUND = [[0, 1], [0, -1], [-1, 0], [1, 0], [-1, 1], [1, 1], [-1, -1], [1, -1]];
-  function floorUnder(rows, x, y) {
-    for (const [a, b] of AROUND) { const ch = rows[y + b] && rows[y + b][x + a]; if (ch && isFloor(ch)) return ch; }
-    return '';
-  }
-
-  /* Desenha as casas x0,y0 a x0+nx,y0+ny do andar no contexto out, com a casa x0,y0 em 0,0.
-     o: { rows, gaps: casas com porta ("x,y"), bare: vazio transparente, stars: vazio com estrelas } */
-  function paintGround(out, o, x0, y0, nx, ny) {
-    const rows = o.rows;
-    const H = rows.length;
-    const W = rows[0].length;
-    const raw = (x, y) => (y >= 0 && y < H && x >= 0 && x < W ? rows[y][x] : '');
-    const x1 = Math.min(W, x0 + nx);
-    const y1 = Math.min(H, y0 + ny);
-    out.save();
-    out.translate(-x0 * SIDE, -y0 * SIDE);
-    paintOn(out, 0, false, () => {
-      const each = (fn) => { for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) fn(x, y, rows[y][x]); };
-      const nothing = (X, Y, w, h, x, y) => {
-        if (o.bare) return;
-        r(X, Y, w, h, VOID);
-        if (o.stars) for (let i = 0; i < 3; i++) if (hash(x * 3 + i, y, 81) > 0.62) { const a = Math.floor(hash(x, y * 3 + i, 82) * w); const b = Math.floor(hash(x + i, y, 83) * h); r(X + a, Y + b, 1, 1, hash(i, x + y * 5, 84) > 0.75 ? '#dfe6ee' : '#4a5668'); }
-      };
-      each((x, y, ch) => {
-        const X = x * SIDE;
-        const Y = y * SIDE;
-        if (isFloor(ch)) { out.drawImage(tile(ch, x, y), X, Y); return; }
-        if (!isWall(ch)) { nothing(X, Y, 16, 16, x, y); return; }
-        // embaixo da parede e da porta: cada quarto da casa mostra o piso do lado dele
-        for (let b = 0; b < 2; b++) for (let a = 0; a < 2; a++) {
-          const sx = a ? 1 : -1;
-          const sy = b ? 1 : -1;
-          const near = [[sx, 0], [0, sy], [sx, sy]].map(([i, j]) => raw(x + i, y + j));
-          const f = near.slice(0, 2).find(isFloor) || (near.every(isWall) ? floorUnder(rows, x, y) || (wallOf(ch).leaves ? 'n' : '') : near.slice(0, 2).every(isWall) && isFloor(near[2]) ? near[2] : '');
-          if (f) out.drawImage(tile(f, x, y), a * 8, b * 8, 8, 8, X + a * 8, Y + b * 8, 8, 8); else nothing(X + a * 8, Y + b * 8, 8, 8, x * 2 + a, y * 2 + b);
-        }
-      });
-      const ground = (x, y) => (isFloor(raw(x, y)) ? raw(x, y) : '');
-      each((x, y, ch) => { if (ground(x, y)) edges(x, y, ground); else if (!o.bare && !isWall(ch)) brink(x, y, ground); });
-    });
-    out.restore();
-    paintWalls(out, o, x0, y0, nx, ny);
-  }
-  // Beira do vazio: um palmo quebrado do piso, já no escuro
-  function brink(x, y, ground) {
-    [[0, -1], [0, 1], [-1, 0], [1, 0]].forEach(([dx, dy], side) => {
-      const ch = ground(x + dx, y + dy);
-      if (!ch) return;
-      const { color, spill, liquid } = floorOf(ch);
-      for (let i = 0; i < 16; i += 2) {
-        const deep = spill || liquid ? 1 + Math.floor(hash(x * 16 + i, y * 4 + side, 97) * 4) : 1;
-        const put = (from, size, tone) => (side < 2 ? r(x * SIDE + i, y * SIDE + (side ? 16 - from - size : from), 2, size, tone) : r(x * SIDE + (side === 3 ? 16 - from - size : from), y * SIDE + i, size, 2, tone));
-        put(0, deep, tom(color, -0.45)); put(deep, 1, K); put(deep + 1, 2, tom(color, -0.78));
-      }
-    });
-  }
-  // Borda entre dois pisos diferentes: margem na água, mato e terra que avançam, meio-fio na calçada
-  function edges(x, y, ground) {
-    const me = ground(x, y);
-    const a = floorOf(me);
-    const X = x * SIDE;
-    const Y = y * SIDE;
-    const strip = (side, from, size, len, start) => { // uma tira encostada num lado da casa
-      if (side === 0) return [X + (start || 0), Y + from, len, size];
-      if (side === 1) return [X + (start || 0), Y + 16 - from - size, len, size];
-      if (side === 2) return [X + from, Y + (start || 0), size, len];
-      return [X + 16 - from - size, Y + (start || 0), size, len];
-    };
-    [[0, -1], [0, 1], [-1, 0], [1, 0]].forEach(([dx, dy], side) => {
-      const ch = ground(x + dx, y + dy);
-      if (!ch || ch === me) return;
-      const b = floorOf(ch);
-      if (a.liquid && !b.liquid) {
-        for (let i = 0; i < 16; i += 2) { // margem de terra ou mato é torta; de piso feito é reta
-          const deep = b.spill ? 1 + Math.floor(hash(x * 16 + i, y * 4 + side, 94) * 3.6) : 1;
-          r(...strip(side, 0, deep, 2, i), b.spill ? b.spill[0] : tom(b.color, 0.1)); r(...strip(side, deep, 1, 2, i), tom(b.color, -0.5)); r(...strip(side, deep + 1, 1, 2, i), tom(a.color, side === 0 || side === 2 ? -0.35 : 0.4));
-        }
-        return;
-      }
-      if (b.rank <= a.rank || b.liquid) return;
-      if (b.spill) {
-        for (let i = 0; i < 16; i += 2) {
-          const deep = 1 + Math.floor(hash(x * 16 + i, y * 4 + side, 95) * 3.4);
-          r(...strip(side, 0, deep, 2, i), b.spill[0]);
-          r(...strip(side, deep, 1, 2, i), b.spill[1]);
-        }
-      } else if (b.curb) { r(...strip(side, 0, 2, 16), b.curb); r(...strip(side, 2, 1, 16), 'rgba(5, 8, 14, 0.45)'); } else r(...strip(side, 0, 1, 16), SHADE);
-    });
-    if (a.liquid) { // canto de dentro da margem
-      [[-1, -1, 0, 0], [1, -1, 14, 0], [-1, 1, 0, 14], [1, 1, 14, 14]].forEach(([dx, dy, a1, b1]) => {
-        const ch = ground(x + dx, y + dy);
-        if (!ch || floorOf(ch).liquid || !floorOf(ground(x + dx, y) || 'a').liquid || !floorOf(ground(x, y + dy) || 'a').liquid) return;
-        r(X + a1, Y + b1, 2, 2, tom(floorOf(ch).color, -0.3));
-      });
-    }
-  }
-
-  /* Paredes de um bloco: uma máscara de pixels diz onde há parede; dela saem contorno, luz e sombra */
-  const LIST = Object.keys(WALLS);
-  function paintWalls(out, o, x0, y0, nx, ny) {
-    const { rows, gaps } = o;
-    const H = rows.length;
-    const W = rows[0].length;
-    const raw = (x, y) => (y >= 0 && y < H && x >= 0 && x < W ? rows[y][x] : '');
-    const wide = (nx + 2) * SIDE;
-    const tall = (ny + 2) * SIDE;
-    let any = false;
-    const mask = new Uint8Array(wide * tall);
-    const fill = (a, b, w, h, v) => { for (let j = b; j < b + h; j++) mask.fill(v, j * wide + a, j * wide + a + w); };
-    const extra = [];
-    for (let y = y0 - 1; y <= y0 + ny; y++) for (let x = x0 - 1; x <= x0 + nx; x++) {
-      const ch = raw(x, y);
-      if (!isWall(ch) || (gaps && gaps.has(x + ',' + y))) continue;
-      any = true;
-      const w = wallOf(ch);
-      if (w.leaves || w.line) { extra.push([w, ch, x, y]); if (w.leaves) continue; }
-      const p = w.pad;
-      const v = w.line ? 0 : LIST.indexOf(ch) + 1;
-      const X = (x - x0 + 1) * SIDE;
-      const Y = (y - y0 + 1) * SIDE;
-      if (!v) continue;
-      fill(X + p, Y + p, 16 - p * 2, 16 - p * 2, v);
-      if (!p) continue;
-      const pad = (a, b) => { const q = raw(x + a, y + b); return isWall(q) ? (!(gaps && gaps.has((x + a) + ',' + (y + b))) && wallOf(q).pad > 3 ? Math.max(p, wallOf(q).pad) : p) : -1; };
-      const [u, e, d, l] = [pad(0, -1), pad(1, 0), pad(0, 1), pad(-1, 0)];
-      if (u >= 0) fill(X + u, Y, 16 - u * 2, p, v);
-      if (d >= 0) fill(X + d, Y + 16 - p, 16 - d * 2, p, v);
-      if (l >= 0) fill(X, Y + l, p, 16 - l * 2, v);
-      if (e >= 0) fill(X + 16 - p, Y + e, p, 16 - e * 2, v);
-      [[-1, -1, l, u, 0, 0], [1, -1, e, u, 16 - p, 0], [-1, 1, l, d, 0, 16 - p], [1, 1, e, d, 16 - p, 16 - p]].forEach(([a, b, h, k, i, j]) => { if (h === p && k === p && pad(a, b) === p) fill(X + i, Y + j, p, p, v); });
-    }
-    if (!any) return;
-    const rough = LIST.map((ch) => WALLS[ch].rough);
-    if (rough.some((q, i) => q && mask.includes(i + 1))) { // rocha: come a beirada em degraus de 2 pixels
-      const cut = [];
-      for (let y = 3; y < tall - 3; y++) for (let x = 3; x < wide - 3; x++) {
-        const i = y * wide + x;
-        if (!mask[i] || !rough[mask[i] - 1]) continue;
-        const far = Math.floor(hash((x0 * 16 + x) >> 1, (y0 * 16 + y) >> 1, 96) * 4);
-        for (let k = 1; k <= far; k++) if (!mask[i - k] || !mask[i + k] || !mask[i - k * wide] || !mask[i + k * wide]) { cut.push(i); break; }
-      }
-      cut.forEach((i) => { mask[i] = 0; });
-    }
-    const cv = canvas(nx * SIDE, ny * SIDE);
-    const ctx = cv.getContext('2d');
-    const img = ctx.createImageData(cv.width, cv.height);
-    const px = new Uint32Array(img.data.buffer);
-    const looks = LIST.map((ch) => pattern(ch));
-    const ups = LIST.map((ch) => WALLS[ch].up);
-    const ink = pack(K);
-    const size = SIDE * PATTERN;
-    const shade = [0, pack('#05080e', 120), pack('#05080e', 112), pack('#05080e', 92), pack('#05080e', 60)];
-    for (let y = 0; y < cv.height; y++) for (let x = 0; x < cv.width; x++) {
-      const i = (y + SIDE) * wide + x + SIDE;
-      const v = mask[i];
-      const at = y * cv.width + x;
-      if (!v) { // sombra no chão, para baixo e para a direita
-        for (let k = 1; k < 5; k++) { const b = mask[i - k * wide - k] || mask[i - k * wide - k + 1]; if (b && k <= ups[b - 1]) { px[at] = shade[k]; break; } }
-        continue;
-      }
-      if (!mask[i - 1] || !mask[i + 1] || !mask[i - wide] || !mask[i + wide]) { px[at] = ink; continue; }
-      const q = looks[v - 1];
-      if (!mask[i - 2] || !mask[i - 2 * wide]) px[at] = q.hi;
-      else if (!mask[i + 2] || !mask[i + 2 * wide]) px[at] = q.lo;
-      else px[at] = q.px[((y0 * 16 + y) % size) * size + ((x0 * 16 + x) % size)];
-    }
-    ctx.putImageData(img, 0, 0);
-    ctx.translate(-x0 * SIDE, -y0 * SIDE);
-    paintOn(ctx, 0, false, () => {
-      const on = (x, y) => isWall(raw(x, y));
-      extra.filter(([w]) => w.line).forEach(([w, ch, x, y]) => lineWall(ch, x * SIDE, y * SIDE, [on(x, y - 1), on(x + 1, y), on(x, y + 1), on(x - 1, y)]));
-      const trees = extra.filter(([w]) => w.leaves).map(([, , x, y]) => [x * 16 + 8 + Math.round((hash(x, y, 86) - 0.5) * 4), y * 16 + 8 + Math.round((hash(x, y, 87) - 0.5) * 4), 21 + Math.floor(hash(x, y, 88) * 4), x, y]);
-      trees.forEach(([a, b, d]) => oval(a - (d >> 1) + 3, b - (d >> 1) + 3, d, d, SHADE));
-      trees.forEach(([a, b, d]) => oval(a - (d >> 1) - 1, b - (d >> 1) - 1, d + 2, d + 2, '#0e2415'));
-      trees.forEach(([a, b, d, x, y]) => { oval(a - (d >> 1), b - (d >> 1), d, d, '#1d4a2b'); oval(a - (d >> 1), b - (d >> 1), d - 3, d - 3, hash(x, y, 89) > 0.5 ? '#26603a' : '#2b6b3b'); for (let i = 0; i < 7; i++) { const q = hash(x * 7 + i, y, 90) * 6.28; const k = hash(x, y * 7 + i, 91) * d * 0.36; r(Math.round(a - 2 + Math.cos(q) * k), Math.round(b - 2 + Math.sin(q) * k), 3, 2, i % 3 ? '#358045' : '#1d4a2b'); if (i % 3 === 1) r(Math.round(a - 3 + Math.cos(q) * k), Math.round(b - 3 + Math.sin(q) * k), 2, 1, '#5aa85a'); } });
-    });
-    out.drawImage(cv, 0, 0);
-  }
-  // Cerca, cortina holográfica e campo de força: linhas finas. arms: tem parede em cima, à direita, embaixo, à esquerda
-  function lineWall(ch, X, Y, arms) {
-    const lone = !arms.some(Boolean);
-    const run = (fn) => { [[7, 0, 0, 8, 0], [8, 7, 8, 0, 1], [7, 8, 0, 8, 2], [0, 7, 8, 0, 3]].forEach(([a, b, w, h, i]) => { if (arms[i] || (lone && i % 2)) fn(X + a, Y + b, w, h); }); };
-    if (ch === 'I') {
-      run((x, y, w) => { for (let i = 0; i < 8; i++) { const a = w ? x + i : x; const b = w ? y : y + i; r(a, b, w ? 1 : 2, w ? 2 : 1, K); if (i % 2 === 0) r(a, b, 1, 1, '#b4bdca'); r(a + (w ? 0 : 2), b + (w ? 2 : 0), 1, 1, 'rgba(5, 8, 14, 0.3)'); } });
-      r(X + 6, Y + 6, 4, 4, K); r(X + 7, Y + 7, 2, 2, '#8a94a3'); r(X + 7, Y + 7, 1, 1, '#dfe6ee');
-    } else if (ch === 'J') {
-      run((x, y, w) => { for (let i = 0; i < 8; i++) { const a = w ? x + i : x - 1; const b = w ? y - 1 : y + i; r(a, b, w ? 1 : 4, w ? 4 : 1, i % 2 ? 'rgba(143, 123, 234, 0.75)' : 'rgba(201, 184, 255, 0.85)'); if (i % 4 === 0) r(a + (w ? 0 : 1), b + (w ? 1 : 0), 1, 1, '#ffffff'); } });
-    } else {
-      run((x, y, w) => { r(w ? x : x - 2, w ? y - 2 : y, w ? 8 : 6, w ? 6 : 8, 'rgba(95, 227, 255, 0.22)'); r(w ? x : x - 1, w ? y - 1 : y, w ? 8 : 4, w ? 4 : 8, 'rgba(95, 227, 255, 0.4)'); r(x, y, w ? 8 : 2, w ? 2 : 8, '#5fe3ff'); r(x, y, w ? 8 : 1, w ? 1 : 8, '#e2fbff'); });
-      if (lone || arms.filter(Boolean).length !== 2 || (arms[0] !== arms[2])) { r(X + 5, Y + 5, 6, 6, K); r(X + 6, Y + 6, 4, 4, '#6c7787'); r(X + 7, Y + 7, 2, 2, '#5fe3ff'); }
-    }
-  }
-
-  /* ---------- 5. PORTAS, JANELAS E ESCADAS ----------
+  /* ---------- 4. PORTAS, JANELAS E ESCADAS ----------
      wall: fica no lugar de uma casa de parede. Desenhadas com a parede deitada e a passagem na vertical;
      giradas servem para as outras. d(W, H, o): o.state é o estado e o.tint a cor da parede em volta. */
   const STATES = { closed: 'Fechada', open: 'Aberta', locked: 'Trancada', broken: 'Quebrada' };
@@ -528,7 +301,7 @@
     .forEach(([kind, list]) => list.forEach((id) => { DOORS[id].kind = kind; }));
   Object.values(DOORS).filter((d) => d.wall).forEach((d) => { d.block = d.id === 'cela' || d.see ? { move: 1, sight: 0, light: 0, shot: 0 } : FULL; });
 
-  /* ---------- 6. ANIMAÇÃO ----------
+  /* ---------- 5. ANIMAÇÃO ----------
      O relógio do mapa (t) anda 4 vezes por segundo. MOTION são os jeitos de uma peça se mexer (def.anim): pick(t, seed)
      diz qual dos desenhos dela mostrar, de 2 a 4, e o 0 é o da peça parada. power: a força da luz em cada desenho. */
   const MOTION = {
@@ -561,7 +334,7 @@
     return ripples.get(ch + step);
   }
 
-  /* ---------- 7. PEÇA PRONTA PARA USAR ----------
+  /* ---------- 6. PEÇA PRONTA PARA USAR ----------
      Objetos: mapas-pecas.js acrescenta em PIECES e GROUPS. Cada um tem { id, name, grp, w, h (casas), d(W, H, o) } e pode ter
      up (0 no chão, 1 baixo, 2 móvel, 4 alto: tamanho da sombra), grow (redesenha em qualquer tamanho), tints (cores),
      n (desenhos sorteados), light { r, c, p } (já vem aceso) e tall (barra a luz e a visão). A frente fica virada para baixo.
@@ -589,14 +362,17 @@
     t.putImageData(img, 0, 0);
   }
   /* o: { w, h (casas), rot (graus), flip, tint (número da cor) ou cor da parede, seed, state, gm, dye }. Devolve { cv, w, h }, com a sobra em volta.
-     dye é só dos bonecos: { roupa: 2, cabelo: 0 }, o número da cor de cada parte que troca */
+     dye é só dos bonecos: { roupa: 2, cabelo: 0 }, o número da cor de cada parte que troca
+     join e skirt vêm de mapas-encaixe.js: a peça ligada às vizinhas e o que o piso faz no pé dela */
   function sprite(def, o) {
-    const W = Math.max(4, Math.round((def.grow ? o.w : def.w) * SIDE));
-    const H = Math.max(4, Math.round((def.grow ? o.h : def.h) * SIDE));
-    const rot = ((Math.round((o.rot || 0) / 5) * 5) % 360 + 360) % 360;
+    const { join, skirt } = o;
+    const set = join && !join.loose; // desenho ligado que já vem no sentido do mapa: não gira
+    const W = set ? join.w * SIDE : Math.max(4, Math.round((def.grow ? o.w : def.w) * SIDE));
+    const H = set ? join.h * SIDE : Math.max(4, Math.round((def.grow ? o.h : def.h) * SIDE));
+    const rot = set ? 0 : ((Math.round((o.rot || 0) / 5) * 5) % 360 + 360) % 360;
     const seed = def.n ? Math.abs(o.seed || 0) % def.n : 0;
     const dye = def.dyes ? Object.fromEntries(Object.entries(def.dyes).map(([part, list]) => [part, list[((o.dye && o.dye[part]) || 0) % list.length]])) : null; // cores de um boneco
-    const key = [def.id, W, H, rot, o.flip ? 1 : 0, o.tint || 0, seed, o.state || '', o.gm ? 1 : 0, dye ? Object.values(dye).join() : '', o.frame || 0].join('|');
+    const key = [def.id, W, H, rot, o.flip ? 1 : 0, o.tint || 0, seed, o.state || '', o.gm ? 1 : 0, dye ? Object.values(dye).join() : '', o.frame || 0, join ? join.key : '', skirt ? skirt.key : ''].join('|');
     if (sprites.has(key)) return sprites.get(key);
     if (sprites.size > 1500) sprites.clear();
     const turn = Math.round(rot / 90) % 4;
@@ -606,7 +382,9 @@
     ctx.translate(EDGE, EDGE);
     const tint = def.tints ? def.tints[(o.tint || 0) % def.tints.length] : o.tint || '#8d99a9';
     now = o.frame || 0;
-    paintOn(ctx, turn, o.flip, () => def.d(W, H, { tint, seed, dye, state: o.state || 'closed', gm: o.gm }));
+    const flip = o.flip && !join;
+    const look = { W, H, tint, seed, dye, state: o.state || 'closed', gm: o.gm };
+    paintOn(ctx, turn, flip, () => (join ? join.draw(look) : def.d(W, H, look)));
     now = 0;
     // vira em quartos de volta, sem borrar
     const odd = turn % 2;
@@ -616,7 +394,7 @@
     let t = cv.getContext('2d', { willReadFrequently: true });
     t.imageSmoothingEnabled = false;
     if (turn === 1) t.setTransform(0, 1, -1, 0, cw, 0); else if (turn === 2) t.setTransform(-1, 0, 0, -1, cw, ch); else if (turn === 3) t.setTransform(0, -1, 1, 0, 0, ch);
-    if (o.flip) t.transform(-1, 0, 0, 1, flat.width, 0);
+    if (flip) t.transform(-1, 0, 0, 1, flat.width, 0);
     t.drawImage(flat, 0, 0);
     t.setTransform(1, 0, 0, 1, 0, 0);
     if (rest) { // ângulo quebrado: escolhe pixel por pixel, para a grade de pixels não entortar
@@ -640,16 +418,33 @@
     }
     if (def.edge) contour(t, cw, ch);
     const up = def.up;
-    if (up) { // sombra para baixo e para a direita, seja qual for o giro
+    if (up || join || skirt) {
       const img = t.getImageData(0, 0, cw, ch);
       const px = new Uint32Array(img.data.buffer);
       const dark = pack('#05080e', 105);
       const solid = px.map((q) => ((q >>> 24) > 200 ? 1 : 0));
-      for (let y = ch - 1; y > 0; y--) for (let x = cw - 1; x > 0; x--) {
+      const taken = join && new Uint8Array(cw * ch); // casa de uma vizinha ligada: ali quem desenha é ela, mas a peça conta como se continuasse
+      if (join) for (let y = 0; y < ch; y++) for (let x = 0; x < cw; x++) {
+        if (!join.linked(x - EDGE, y - EDGE)) continue;
         const i = y * cw + x;
-        if (px[i] >>> 24) continue;
-        for (let k = 1; k <= up && k <= x && k <= y; k++) if (solid[i - k * cw - k] || solid[i - k * cw - k + 1]) { px[i] = dark; break; }
+        taken[i] = 1;
+        px[i] = 0;
+        solid[i] = solid[Math.max(EDGE, Math.min(ch - EDGE - 1, y)) * cw + Math.max(EDGE, Math.min(cw - EDGE - 1, x))];
       }
+      for (let y = ch - 1; y > 0; y--) for (let x = cw - 1; x > 0; x--) { // sombra para baixo e para a direita, seja qual for o giro
+        const i = y * cw + x;
+        if (px[i] >>> 24 || (taken && taken[i])) continue;
+        const own = x >= EDGE && y >= EDGE && x < cw - EDGE && y < ch - EDGE;
+        for (let k = 1; k <= up && k <= x && k <= y; k++) {
+          const q = i - k * cw - k;
+          const from = solid[q] ? q : solid[q + 1] ? q + 1 : -1;
+          if (from < 0) continue;
+          if (own || !taken || !taken[from]) px[i] = dark; // fora da peça, a sombra que vem da vizinha é ela quem desenha
+          break;
+        }
+      }
+      if (skirt) skirt.paint(px, solid, cw, ch);
+      if (taken) taken.forEach((q, i) => { if (q) px[i] = 0; });
       t.putImageData(img, 0, 0);
     }
     const out = { cv, w: cw, h: ch };
@@ -681,22 +476,8 @@
     rings.set(key, out);
     return out;
   }
-  // Miniatura de piso ou parede para os botões
-  const samples = new Map();
-  function material(ch) {
-    if (!samples.has(ch)) {
-      const cv = canvas(SIDE * 2, SIDE * 2);
-      const rows = isWall(ch) ? ['aaaa', 'aaaa', 'a' + ch + ch + ch, 'a' + ch + 'aa', 'a' + ch + 'aa'] : [ch.repeat(4), ch.repeat(4), ch.repeat(4), ch.repeat(4)];
-      const ctx = cv.getContext('2d');
-      if (isWall(ch)) ctx.translate(-8, -8);
-      paintGround(ctx, { rows }, 1, 1, 3, 3);
-      samples.set(ch, cv);
-    }
-    return samples.get(ch);
-  }
-
   window.VORTEX_MAPAS_ARTE = {
-    SIDE, PAL, FLOORS, WALLS, DOORS, STATES, PIECES, GROUPS, isFloor, isWall, hash, tom, canvas, paintGround, sprite, ring, material, addPieces, MOTION, ripple,
-    brush: { K, SHADE, r, dots, inside, oval, line, bevel, slab, inset, disc, glow, stripes, text, sun, frame, tom, hash }
+    SIDE, PAL, FLOORS, WALLS, DOORS, STATES, PIECES, GROUPS, isFloor, isWall, hash, tom, pack, canvas, paintOn, sprite, ring, addPieces, MOTION, ripple,
+    brush: { K, SHADE, r, dots, inside, oval, line, bevel, slab, inset, disc, glow, stripes, slide, text, sun, frame, tom, hash }
   };
 })();
