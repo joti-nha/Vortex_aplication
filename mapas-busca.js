@@ -142,7 +142,7 @@
     const size = made ? { tamanho: sizeOf(first[0].length, first.length), andares: ctx.plural(made.got.floors.length, 'andar', 'andares') } : {};
     const uses = (def.use || '').split(/,\s*/).filter(Boolean).map((t) => t[0].toUpperCase() + t.slice(1));
     return record(type, (type === 'mapa' ? 'mapa:' : 'construcao:') + def.id, def.name, Object.assign({
-      def, tags: [def.env, def.tag, def.use, def.make && 'gerador', def.words], facts: Object.assign({ ambiente: def.tag || def.env, cena: uses, estado: def.state || (def.make ? '' : STATE[0]) }, size),
+      def, tags: [def.env, def.tag, def.use, def.make && 'gerador', def.words], facts: Object.assign({ ambiente: def.tag || def.env, cena: uses, estado: def.state === undefined && !def.make ? STATE[0] : def.state }, size),
       text: [def.about, (def.foes || []).join(' '), made ? K.contents(made.scene).map((x) => x[0]).join(' ') : '', made ? made.got.floors.flatMap((f) => f.names.map((n) => n.name)).join(' ') : ''].join(' ')
     }, o));
   }

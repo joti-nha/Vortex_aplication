@@ -2,7 +2,8 @@
    VORTEX | mapas-novo.js
    Página Novo mapa (Mapas prontos, Construções e Em branco), a tela de construções
    que o editor também abre, e as Dimensões. Só é baixado quando alguém abre a aba
-   Mapas. Os modelos vêm de mapas-prontos.js; as peças de tela, de VORTEX_MAPAS.kit.
+   Mapas. Os modelos vêm de mapas-prontos.js e mapas-construcoes.js; as peças de
+   tela, de VORTEX_MAPAS.kit.
    Índice: 1 Do modelo ao mapa · 2 Prévia · 3 Página · 4 Mapas prontos
            5 Construções · 6 Em branco · 7 Dimensões
    ===================================================================== */

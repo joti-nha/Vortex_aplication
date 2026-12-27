@@ -2,8 +2,9 @@
    VORTEX | mapas-prontos.js
    Os mapas prontos da página Novo mapa. Só é baixado quando alguém abre a aba
    Mapas. Como se escreve um andar está explicado em mapas-prancheta.js.
-   Cada mapa: { id, name, env, tag, use, dark: escuridão, back: fundo, foes: quem
-   combina com o lugar, about, floors: [[nome, desenho, nível]] }
+   Cada mapa: { id, name, env: ambiente, tag: ambiente mais preciso, use: tipos de cena,
+   state: estado ('' se não se aplica), dark: escuridão, back: fundo, foes: quem combina
+   com o lugar, about, floors: [[nome, desenho, nível]] }
    ===================================================================== */
 (function () {
   'use strict';
@@ -12,7 +13,7 @@
 
   MAPS.push(
     {
-      id: 'beco', name: 'Beco dos Neons', env: 'Cidade', use: 'Emboscada', dark: 0.82, foes: ['Saqueador de Ferro-Velho', 'Drone de Segurança'],
+      id: 'beco', name: 'Beco dos Neons', env: 'Cidade', use: 'Emboscada, perseguição', dark: 0.82, foes: ['Saqueador de Ferro-Velho', 'Drone de Segurança'],
       about: 'Um beco apertado entre dois bares, com escada de incêndio, caçambas e placas acesas.',
       floors: [['Rua', () => {
         const p = plan(24, 18, 'b');
@@ -28,7 +29,7 @@
       }]]
     },
     {
-      id: 'bar', name: 'Bar Último Turno', env: 'Cidade', use: 'Conversa, briga', dark: 0.6, foes: ['Saqueador de Ferro-Velho'],
+      id: 'bar', name: 'Bar Último Turno', env: 'Cidade', use: 'Conversa, combate', dark: 0.6, foes: ['Saqueador de Ferro-Velho'],
       about: 'Balcão comprido, salão com mesa de sinuca, cozinha e quartos para alugar em cima.',
       floors: [['Salão', () => {
         const p = plan(20, 15, 'c');
@@ -50,7 +51,7 @@
       }]]
     },
     {
-      id: 'saguao', name: 'Saguão Corporativo', env: 'Cidade', use: 'Infiltração', dark: 0.35, foes: ['Drone de Segurança', 'Mecha de Contenção'],
+      id: 'saguao', name: 'Saguão Corporativo', env: 'Cidade', use: 'Infiltração, combate', dark: 0.35, foes: ['Drone de Segurança', 'Mecha de Contenção'],
       about: 'Recepção de uma megacorporação: catracas, elevadores, sala de vigilância e mezanino de vidro.',
       floors: [['Térreo', () => {
         const p = plan(30, 24, 'c');
@@ -63,7 +64,7 @@
         p.put('mesa-reuniao 23 15 w5 h2 | cadeira 24 14 t3 | cadeira 26 14 t3 | cadeira 24 17 r2 t3 | cadeira 26 17 r2 t3 | cadeira 22 15.5 r3 t3 | tela 23 12 w4 | planta 28 20 | planta 22 20 | arquivo 28 12 | bebedouro 22 12');
         p.light('9 4 6 fria .8 | 15 4.5 6 fria .8 | 22 4 6 fria .8 | 11 12 5 fria .7 | 18.5 12.5 5 fria .7 | 14.8 18.5 6 fria .75 | 4 14 5 ciano .5 | 4 18.5 4 fria .6 | 25.5 16 6 fria .75 | 3 4 5 fria .7');
         p.put('poste 6 22 r2 t1 | poste 23 22 r2 t1 | lixeira 12 22 | lixeira 17 22 | banco 2 22 | banco 26 22');
-        return p.entry('14 23 Entrada principal | 0 4 Porta de serviço');
+        return p.entry('14 23 Entrada principal | 1 4 Porta de serviço');
       }], ['Mezanino', () => {
         const p = plan(30, 24);
         p.room('hA', 0, 0, 30, 22).fill('G', 8, 8, 14, 14).fill('.', 9, 9, 12, 12).fill('A', 9, 21, 12, 1).room('iG', 0, 8, 6, 7).room('iG', 0, 14, 6, 8).room('iG', 24, 8, 6, 7).room('iG', 24, 14, 6, 8);
@@ -97,7 +98,7 @@
       }]]
     },
     {
-      id: 'estacao', name: 'Estação de Metrô Abandonada', env: 'Cidade', use: 'Infiltração, chefe', dark: 0.86, foes: ['Mutante Radioativo', 'Saqueador de Ferro-Velho'],
+      id: 'estacao', name: 'Estação de Metrô Abandonada', env: 'Cidade', use: 'Infiltração, chefe', state: 'Abandonado', dark: 0.86, foes: ['Mutante Radioativo', 'Saqueador de Ferro-Velho'],
       about: 'Duas plataformas, trilhos rebaixados e um trem parado de portas abertas. A bilheteria fica no andar de cima.',
       floors: [['Plataformas', () => {
         const p = plan(60, 24, 'F');
@@ -129,7 +130,7 @@
       }]]
     },
     {
-      id: 'viaduto', name: 'Viaduto Quebrado', env: 'Cidade', use: 'Emboscada, combate', dark: 0.62, foes: ['Saqueador de Ferro-Velho', 'Mutante Radioativo'],
+      id: 'viaduto', name: 'Viaduto Quebrado', env: 'Cidade', use: 'Emboscada, combate', state: 'Em ruínas', dark: 0.62, foes: ['Saqueador de Ferro-Velho', 'Mutante Radioativo'],
       about: 'A pista passa 6 m acima da avenida e acaba no ar. Lá embaixo, entre os destroços, vive um acampamento.',
       floors: [['Pista e avenida', () => {
         const p = plan(50, 20, 'l');
@@ -192,7 +193,7 @@
       }]]
     },
     {
-      id: 'deposito', name: 'Depósito de Carga', env: 'Indústria', use: 'Combate com cobertura', dark: 0.55, foes: ['Drone de Segurança', 'Mecha de Contenção', 'Saqueador de Ferro-Velho'],
+      id: 'deposito', name: 'Depósito de Carga', env: 'Indústria', use: 'Combate, infiltração', dark: 0.55, foes: ['Drone de Segurança', 'Mecha de Contenção', 'Saqueador de Ferro-Velho'],
       about: 'Corredores entre pilhas de contêineres, docas abertas e uma passarela de grade cortando o galpão.',
       floors: [['Galpão', () => {
         const p = plan(40, 30, 'b');
@@ -204,7 +205,7 @@
         p.put('conteiner 2 16 r1 t2 | conteiner 2 19 r1 t0 | conteiner 9 16 t4 | conteiner 12 17 t1 | conteiner 24 16 r1 t3 | conteiner 24 19 r1 t1 | conteiner 30 16 t2 | conteiner 33 17 t4 | esteira 15 21 w8 | caixa 16 20.9 | caixa 19 20.9 t1 | caixa-metal 21 20.9 t2 | empilhadeira 17 16 r3 | empilhadeira 28 22 r1 | pilha-caixas 20 16 | pilha-caixas 1 22 | pilha-caixas 14 23 | caixa 16 24 | sacos-areia 28 24 | barricada 9 23 | barricada 24 23');
         p.put('van 5 26 r2 | van 33 26 r2 t1 | poste 1 27 t1 | poste 38 27 t1 | cone 9 27 | cone 10 28 | cone 30 27 | cacamba 14 27 | cacamba 16 27 t1 | lampada 12 12 t2 x | camera 20 1 | camera 1 24 r2');
         p.light('7 14 8 fria .75 | 20 13 8 fria .75 | 33 14 8 fria .75 | 11 22 7 fria .65 | 26 22 7 fria .65 | 5 3.5 5 quente .75 | 35 3 5 fogo .55 | 20 4 6 fria .5');
-        return p.entry('6 29 Doca oeste | 34 29 Doca leste | 39 18 Porta de serviço');
+        return p.entry('6 29 Doca oeste | 34 29 Doca leste | 38 18 Porta de serviço');
       }]]
     },
     {
@@ -242,7 +243,7 @@
       }]]
     },
     {
-      id: 'ferro-velho', name: 'Ferro-velho', env: 'Zona externa', use: 'Saqueadores, busca', dark: 0.7, foes: ['Saqueador de Ferro-Velho', 'Mutante Radioativo'],
+      id: 'ferro-velho', name: 'Ferro-velho', env: 'Zona externa', use: 'Emboscada, exploração', state: 'Abandonado', dark: 0.7, foes: ['Saqueador de Ferro-Velho', 'Mutante Radioativo'],
       about: 'Montanhas de sucata, prensa, guindaste e o trailer do dono. A cerca tem um furo.',
       floors: [['Pátio', () => {
         const p = plan(40, 30, 'l');
@@ -294,7 +295,7 @@
       }]]
     },
     {
-      id: 'cratera', name: 'Cratera Radioativa', env: 'Zona externa', use: 'Exploração, terror', dark: 0.55, foes: ['Mutante Radioativo', 'Mecha de Contenção'],
+      id: 'cratera', name: 'Cratera Radioativa', env: 'Zona externa', use: 'Exploração, terror', state: 'Em ruínas', dark: 0.55, foes: ['Mutante Radioativo', 'Mecha de Contenção'],
       about: 'O chão desce em degraus até 6 m abaixo da borda. No fundo, a nave que abriu o buraco ainda vaza.',
       floors: [['Cratera', () => {
         const p = plan(40, 40, 'm');
@@ -312,7 +313,7 @@
       }]]
     },
     {
-      id: 'comboio', name: 'Comboio Parado', env: 'Zona externa', use: 'Emboscada, combate', dark: 0.35, foes: ['Saqueador de Ferro-Velho', 'Mecha de Contenção', 'Drone de Segurança'],
+      id: 'comboio', name: 'Comboio Parado', env: 'Zona externa', use: 'Emboscada, combate', state: 'Abandonado', dark: 0.35, foes: ['Saqueador de Ferro-Velho', 'Mecha de Contenção', 'Drone de Segurança'],
       about: 'Três caminhões bloqueados na estrada, uma trincheira de um lado e pedras do outro.',
       floors: [['Estrada', () => {
         const p = plan(60, 16, 'm');
@@ -330,7 +331,7 @@
       }]]
     },
     {
-      id: 'caverna', name: 'Caverna de Éter', env: 'Subterrâneo e abismo', tag: 'Subterrâneo', use: 'Exploração', dark: 0.86, foes: ['Mutante Radioativo'],
+      id: 'caverna', name: 'Caverna de Éter', env: 'Subterrâneo e abismo', tag: 'Subterrâneo', use: 'Exploração, chefe', state: '', dark: 0.86, foes: ['Mutante Radioativo'],
       about: 'Galerias iluminadas só pelos cristais, com um lago escuro e uma fenda que corta o salão.',
       floors: [['Galerias', () => {
         const p = plan(40, 30, 'F');
@@ -366,7 +367,7 @@
       }]]
     },
     {
-      id: 'mina', name: 'Mina Desativada', env: 'Subterrâneo e abismo', tag: 'Subterrâneo', use: 'Exploração, terror', dark: 0.9, foes: ['Mutante Radioativo', 'Mecha de Contenção'],
+      id: 'mina', name: 'Mina Desativada', env: 'Subterrâneo e abismo', tag: 'Subterrâneo', use: 'Exploração, terror', state: 'Abandonado', dark: 0.9, foes: ['Mutante Radioativo', 'Mecha de Contenção'],
       about: 'Túneis escorados, trilhos e um elevador que ainda desce até a galeria dos cristais.',
       floors: [['Galeria de cima', () => {
         const p = plan(50, 40, 'F');
@@ -397,7 +398,7 @@
       }, -1]]
     },
     {
-      id: 'ninho', name: 'Ninho do Abismo', env: 'Subterrâneo e abismo', tag: 'Abismo', use: 'Chefe, terror', dark: 0.86, foes: ['Mutante Radioativo'],
+      id: 'ninho', name: 'Ninho do Abismo', env: 'Subterrâneo e abismo', tag: 'Abismo', use: 'Chefe, terror', state: '', dark: 0.86, foes: ['Mutante Radioativo'],
       about: 'Casulos, teias e gosma em volta de um poço sem fundo. O Éter corre pelo chão como se fossem veias.',
       floors: [['Ninho', () => {
         const p = plan(30, 30, 'F');
@@ -414,7 +415,7 @@
       }]]
     },
     {
-      id: 'nave', name: 'Corredor de Nave', env: 'Espaço e fora do cenário', tag: 'Espaço', use: 'Invasão', dark: 0.5, back: 'stars', foes: ['Drone de Segurança', 'Mecha de Contenção'],
+      id: 'nave', name: 'Corredor de Nave', env: 'Espaço e fora do cenário', tag: 'Espaço', use: 'Cerco, combate', dark: 0.5, back: 'stars', foes: ['Drone de Segurança', 'Mecha de Contenção'],
       about: 'Eclusa de um lado, sala de máquinas do outro e quatro comportas no meio do caminho.',
       floors: [['Convés', () => {
         const p = plan(50, 16);
@@ -451,7 +452,7 @@
       }]]
     },
     {
-      id: 'floresta', name: 'Floresta com Riacho', env: 'Espaço e fora do cenário', tag: 'Fora do cenário', use: 'Qualquer mesa', dark: 0.25, foes: ['Mutante Radioativo'],
+      id: 'floresta', name: 'Floresta com Riacho', env: 'Espaço e fora do cenário', tag: 'Fora do cenário', use: 'Exploração, emboscada', state: '', dark: 0.25, foes: ['Mutante Radioativo'],
       about: 'Trilha na mata fechada, um riacho raso, uma ponte de madeira e um acampamento na clareira.',
       floors: [['Mata', () => {
         const p = plan(40, 30, 'L');
@@ -464,7 +465,7 @@
       }]]
     },
     {
-      id: 'cripta', name: 'Cripta Antiga', env: 'Espaço e fora do cenário', tag: 'Fora do cenário', use: 'Exploração, terror', dark: 0.88, foes: ['Mutante Radioativo'],
+      id: 'cripta', name: 'Cripta Antiga', env: 'Espaço e fora do cenário', tag: 'Fora do cenário', use: 'Exploração, terror', state: 'Abandonado', dark: 0.88, foes: ['Mutante Radioativo'],
       about: 'Um salão de pilares, tumbas lacradas e uma passagem secreta. Serve a qualquer mesa de fantasia.',
       floors: [['Salão', () => {
         const p = plan(30, 20, 'F');

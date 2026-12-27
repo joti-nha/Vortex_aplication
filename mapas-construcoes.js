@@ -4,8 +4,9 @@
    escreve um andar está explicado em mapas-prancheta.js.
    Fora das paredes fica vazio: ao encaixar num mapa aberto, só o que está
    desenhado cobre o chão.
-   Cada construção: { id, name, dark: escuridão, back: fundo, about, floors:
-   [[nome, desenho, nível]] }. Nível -1 fica embaixo da entrada.
+   Cada construção: { id, name, env: ambiente, use: tipos de cena, state: estado, dark:
+   escuridão, back: fundo, words: outras palavras para a Busca, about, floors: [[nome,
+   desenho, nível]] }. Nível -1 fica embaixo da entrada.
    ===================================================================== */
 (function () {
   'use strict';
@@ -14,7 +15,7 @@
 
   BUILDINGS.push(
     {
-      id: 'laboratorio', name: 'Laboratório Tnnaks', dark: 0.55,
+      id: 'laboratorio', name: 'Laboratório Tnnaks', env: 'Cidade', use: 'Infiltração, terror', dark: 0.55, words: 'pesquisa cientista experimento tanque empresa',
       about: 'Recepção, bancadas, enfermaria, servidores e doca. Embaixo ficam os tanques, a contenção e o núcleo.',
       floors: [['Térreo', () => {
         const p = plan(40, 30);
@@ -43,7 +44,7 @@
       }, -1]]
     },
     {
-      id: 'clinica', name: 'Clínica Clandestina', dark: 0.6,
+      id: 'clinica', name: 'Clínica Clandestina', env: 'Cidade', use: 'Conversa, resgate', dark: 0.6, words: 'médico cirurgia implante cyberware prótese',
       about: 'Uma sala de espera honesta na frente e uma cirurgia de implantes atrás.',
       floors: [['Térreo', () => {
         const p = plan(20, 15);
@@ -58,7 +59,7 @@
       }]]
     },
     {
-      id: 'posto', name: 'Posto de Segurança', dark: 0.5,
+      id: 'posto', name: 'Posto de Segurança', env: 'Zona externa', use: 'Cerco, infiltração', dark: 0.5, words: 'guarda polícia fronteira vigia',
       about: 'Guarita, sala de monitores, arsenal e celas. Alojamento e terraço com antena no andar de cima.',
       floors: [['Térreo', () => {
         const p = plan(30, 24);
@@ -84,7 +85,7 @@
       }]]
     },
     {
-      id: 'nave-carga', name: 'Nave de Carga', dark: 0.5, back: 'stars',
+      id: 'nave-carga', name: 'Nave de Carga', env: 'Espaço', use: 'Combate, fuga', dark: 0.5, back: 'stars', words: 'cargueiro espaçonave transporte tripulação',
       about: 'Porão com rampa, máquinas e eclusa embaixo. Ponte de comando, cabines e refeitório em cima.',
       floors: [['Porão', () => {
         const p = hull(plan(50, 24), 'gB');
@@ -112,7 +113,7 @@
       }]]
     },
     {
-      id: 'bunker', name: 'Bunker', dark: 0.6,
+      id: 'bunker', name: 'Bunker', env: 'Subterrâneo', use: 'Cerco, exploração', dark: 0.6, words: 'abrigo sobrevivência subterrâneo',
       about: 'Porta blindada, posto de guarda e rádio na entrada. Dormitório, gerador e refeitório embaixo.',
       floors: [['Entrada', () => {
         const p = plan(30, 24);
@@ -138,7 +139,7 @@
       }, -1]]
     },
     {
-      id: 'esconderijo', name: 'Esconderijo de Gangue', dark: 0.7,
+      id: 'esconderijo', name: 'Esconderijo de Gangue', env: 'Cidade', use: 'Emboscada, conversa', dark: 0.7, words: 'gangue saqueador casa oficina',
       about: 'Garagem na frente, sala de jogo atrás e, no porão, o cofre e um túnel que ninguém devia conhecer.',
       floors: [['Térreo', () => {
         const p = plan(24, 18);
@@ -159,7 +160,7 @@
       }, -1]]
     },
     {
-      id: 'hospital', name: 'Hospital', dark: 0.45, words: 'médico doente ambulância saúde',
+      id: 'hospital', name: 'Hospital', env: 'Cidade', use: 'Terror, resgate', dark: 0.45, words: 'médico doente ambulância saúde',
       about: 'Emergência, exames e farmácia na entrada. Enfermarias e cirurgia em cima, necrotério e máquinas embaixo.',
       floors: [['Térreo', () => {
         const p = plan(50, 40);
@@ -208,7 +209,7 @@
       }, -1]]
     },
     {
-      id: 'base', name: 'Base Militar', dark: 0.5, words: 'quartel exército soldado',
+      id: 'base', name: 'Base Militar', env: 'Zona externa', use: 'Infiltração, combate', dark: 0.5, words: 'quartel exército soldado',
       about: 'Portão, pátio com pista de pouso, garagem e alojamento. O comando fica no andar de cima do prédio.',
       floors: [['Térreo', () => {
         const p = plan(60, 40);
@@ -242,7 +243,7 @@
       }]]
     },
     {
-      id: 'prisao', name: 'Prisão', dark: 0.5, words: 'cadeia cela preso penitenciária',
+      id: 'prisao', name: 'Prisão', env: 'Cidade', use: 'Fuga, resgate', dark: 0.5, words: 'cadeia cela preso penitenciária',
       about: 'Dois blocos de celas com controle no meio, pátio, refeitório e triagem. A solitária fica em cima.',
       floors: [['Térreo', () => {
         const p = plan(50, 40);
@@ -285,7 +286,7 @@
       }]]
     },
     {
-      id: 'fabrica', name: 'Fábrica', dark: 0.55, words: 'indústria montagem robô produção',
+      id: 'fabrica', name: 'Fábrica', env: 'Indústria', use: 'Combate, infiltração', dark: 0.55, words: 'indústria montagem robô produção',
       about: 'A linha de montagem ocupa quase tudo. Em cima, a sala de controle e as passarelas sobre as máquinas.',
       floors: [['Térreo', () => {
         const p = plan(50, 30);
@@ -313,7 +314,7 @@
       }]]
     },
     {
-      id: 'dados', name: 'Centro de Dados', dark: 0.5, words: 'servidor computador hacker nuvem',
+      id: 'dados', name: 'Centro de Dados', env: 'Cidade', use: 'Infiltração, fuga', dark: 0.5, words: 'servidor computador hacker nuvem',
       about: 'Corredores de servidores, refrigeração e uma sala segura para o que não pode ir para a rede.',
       floors: [['Térreo', () => {
         const p = plan(30, 24);
@@ -333,7 +334,7 @@
       }]]
     },
     {
-      id: 'usina', name: 'Usina de Reator', dark: 0.55, words: 'nuclear energia éter núcleo radiação',
+      id: 'usina', name: 'Usina de Reator', env: 'Indústria', use: 'Chefe, exploração', dark: 0.55, words: 'nuclear energia éter núcleo radiação',
       about: 'O núcleo no meio e tudo o que ele exige em volta: turbinas, resfriamento, descontaminação e controle.',
       floors: [['Térreo', () => {
         const p = plan(40, 40);
@@ -378,7 +379,7 @@
       }, -1]]
     },
     {
-      id: 'torre', name: 'Torre Corporativa', dark: 0.4, words: 'megacorporação prédio arranha-céu escritório',
+      id: 'torre', name: 'Torre Corporativa', env: 'Cidade', use: 'Infiltração, chefe', dark: 0.4, words: 'megacorporação prédio arranha-céu escritório',
       about: 'Cinco andares em volta do mesmo miolo de escadas e elevadores: saguão, escritórios, laboratório, diretoria e terraço.',
       floors: (() => {
         // o miolo é igual em todos; a escada que sobe de um andar é a que desce no de cima
@@ -442,7 +443,7 @@
       })()
     },
     {
-      id: 'hotel', name: 'Hotel Cápsula', dark: 0.6, words: 'dormir quarto pensão hospedagem',
+      id: 'hotel', name: 'Hotel Cápsula', env: 'Cidade', use: 'Conversa, emboscada', dark: 0.6, words: 'dormir quarto pensão hospedagem',
       about: 'Recepção, lavanderia e cozinha embaixo. Nos dois andares de cima, cápsulas empilhadas e banheiros divididos.',
       floors: [['Recepção', () => {
         const p = plan(24, 18);
@@ -473,6 +474,133 @@
         p.light('5 3.5 5 ciano .5 | 13 3.5 5 rosa .5 | 9 8 4 roxa .45 | 4 14 4.5 quente .65 | 10 14 4.5 quente .65 | 19 12 5 fria .45');
         return p;
       }]]
+    },
+    {
+      id: 'shopping', name: 'Shopping em Ruínas', env: 'Cidade', use: 'Cerco, exploração', state: 'Em ruínas', dark: 0.7, words: 'centro comercial lojas cinema supermercado apocalipse',
+      about: 'Lojas saqueadas em volta de uma praça tomada pelo mato. Em cima, o cinema e a praça de alimentação; a ala leste virou abrigo.',
+      floors: [['Térreo', () => {
+        const p = plan(60, 40);
+        p.room('dE', 0, 0, 60, 40).room('hE', 17, 0, 10, 11, 'Roupas').room('eE', 26, 0, 10, 11, 'Eletrônicos').room('eE', 35, 0, 10, 11, 'Farmácia').room('dE', 17, 29, 10, 11, 'Lanchonete').room('eE', 35, 29, 10, 11, 'Implantes').name('Praça', 18, 11, 26, 5).name('Entrada', 27, 30, 8, 8);
+        p.room('aE', 0, 0, 18, 9, 'Estoque').room('dE', 0, 8, 18, 24, 'Supermercado').room('eE', 0, 31, 18, 9, 'Câmara fria').room('eE', 44, 0, 16, 9, 'Enfermaria').room('hE', 44, 8, 16, 24, 'Abrigo').room('aE', 44, 31, 16, 9, 'Geradores');
+        p.fill('G', 18, 10, 8, 1).fill('G', 27, 10, 8, 1).fill('G', 36, 10, 8, 1).fill('G', 18, 29, 8, 1).fill('G', 36, 29, 8, 1).fill('G', 17, 11, 1, 18).fill('G', 28, 39, 6, 1);
+        p.patch('n', 31, 20, 8, 5.4, 2, 'd').patch('l', 37, 22, 3, 2, 1, 'n').patch('t', 21, 26, 3.4, 2, 3, 'dG').patch('t', 41, 13, 2.4, 2, 1, 'dG').patch('t', 28, 37, 2, 3, 4, 'dG').patch('t', 6, 26, 3, 2, 2, 'd').patch('t', 33, 7, 1.6, 2.4, 2, 'e').patch('t', 12, 5, 2.6, 1.8, 1, 'a');
+        p.door('automatica 21 10 w2 broken | automatica 30 10 w2 open | automatica 39 10 w2 broken | automatica 21 29 w2 open | automatica 39 29 w2 broken | automatica 17 13 w2 broken | automatica 17 24 w2 open | automatica 31 39 w2 broken | porta 8 8 broken | porta 8 31 locked | garagem 3 0 w4 | porta 51 8 | porta 51 31 | garagem 53 39 w4 locked | porta 44 19 w2 | janela 59 12 w4 | janela 59 22 w4 | escada 20 13 up | escada 41 24 up');
+        p.put('fonte 28.5 17.5 w5 h5 | arvore 25 13 w3 h3 t1 | arvore 36 21 w4 h4 | arvore-seca 24 21 | arbusto 34 15 | arbusto 27 22 t1 | arbusto 35 26 | cipo 38 11.4 w3 h2 | canteiro 22 17 r1 w4 | canteiro 26 26 w4 | pilar 24 12 | pilar 38 12 | pilar 24 27 t3 | pilar 38 27 | pilar-caido 19 24 a20 w4 | pedregulho 18 27 | pedra 23 25 | pedregulho 42 11 w2 h2 | pedra 40 14 | banco 31 14 | banco 31 25 r2 | lixeira 29 13 | corpo 33 13 a60 t1 | sangue 34 13 | ossada 20 20 a30 | tela 29 11 w4 x | cogumelos 35 19 | terminal 26 11 x');
+        p.put('carro 29 33 a14 t3 | sucata 28 31 | tapete 31 35 w3 h2 t0 | pedra 30 38 | planta 27 30 | barricada 27 29 w3 | barricada 32 29 w3 a350');
+        p.put('guarda-roupa 18 1 | guarda-roupa 20 1 t1 | guarda-roupa 24 2 r1 | guarda-roupa 24 5 r1 t1 | tapete 20 3.6 w3 h4 t2 | poltrona 18 5 r3 t4 | balcao 19 8 w3 t1 | mala 22 3 | mala 23 4.4 t1 | mochila 22 7 | guarda-roupa 18 3 r3 a75 | biombo 23 7 r1 w2 t1');
+        p.put('tela 27 1 w3 | tela 31 1 w3 x | gondola 28 3.4 w4 | gondola 28 5.6 w4 a8 | televisao 27 8 r3 x | drone-desligado 33 3 | cabos 32 8.4 | caixa-metal 34 1 t1 | pedra 33 6 | pilar-caido 31 7.4 a40');
+        p.put('remedios 36 1 | remedios 37 1 | estante 38 1 w4 t1 | geladeira 43 1 | gondola 37 3.6 w5 | gondola 37 5.6 w3 a350 | balcao 41 7 r1 w3 | reagentes 42 5 a30 | soro 36 8 | sangue 38 7 | corpo 37 7.4 a290 t2 | lixeira 36 5');
+        p.put('pilha-caixas 1 1 | pilha-caixas 1 3 | caixa 1 5 t1 | caixa 2 5 | caixa 3 6 | estante 9 1 w5 t1 | estante 9 3 w5 t1 a4 | empilhadeira 7 4 a30 | barril 16 1 | barril 16 2 t2 | caixa-metal 15 1 | pedregulho 11 5 | pedra 14 6 | corpo 5 4 a120 | sangue 5 5 | caixa 14 4 t1');
+        p.rep(8, 1, 0, 'geladeira 2 9').rep(3, 0, 3, 'gondola 2 12 w8').put('gondola 3 21 w7 a354 | gondola 2 24 w5 | gondola 8 25 w5 a30 | pedregulho 4 26 | pedra 7 27 | gondola 2 28.6 w6 r2 | banca 11 9 t2').rep(3, 0, 5, 'balcao 13 12 r1 w3 t2 | cadeira 12 13 r3 t3').put('caixa 11 17 t1 | caixa 10 20 | sangue 9 23 | corpo 9 22 a200 t1 | mochila 11 22 | lixeira 16 12 | venda 16 9 | venda 15 9 t1 | hidrante 16 30 | sucata 13 28 | arbusto 15 26 t1');
+        p.put('gavetas-frias 1 32 w5 | gavetas-frias 10 32 w5 | mesa 3 35 w3 t3 | casulo 1 36 a20 | casulo 13 35 | casulo 15 36 a340 | gosma 11 35 w3 h2.4 | gosma 5 37 t1 w1.6 h1.4 | teia 15 32 | teia 1 34 w1.6 h1.6 | ossada 7 36 a50 | sangue 9 34 | corpo 8 37 a80 | emergencia 7 32');
+        p.put('balcao 18 36 w5 t1 | fogao 18 38 r2 | fogao 19 38 r2 | pia 20 38 r2 | geladeira 22 38 r2 | geladeira 25 38 r2 | mesa-redonda 19 31 t1 | cadeira 18 31.5 r3 t1 | cadeira 21 31.4 a70 t1 | mesa-redonda 23 32.4 | cadeira 24 34.4 a200 t1 | neon 23 30 t5 x | banqueta 19 35 | banqueta 21 35 | jukebox 25 30 x | sangue 22 34');
+        p.put('cadeira-implante 37 35 | cadeira-implante 41 35 | braco-robotico 39 35.4 | balcao 37 32 w4 t2 | cadeira 38 31 t3 | gavetas-frias 38 38 r2 w4 | monitor 36 34 x | estacao-medica 36 30 r3 | arma 40 33 a20 | corpo 41 33 a100 t1 | lixeira 43 30 | mochila 42 38');
+        p.put('sacos-areia 41.4 17 r1 w3 | sacos-areia 41.4 21 r1 w3 | barril-chamas 43 16 | barricada 42 15 | tenda 46 10 t1 | tenda 50 10 | tenda 54 10 t2 | beliche 57 17 | beliche 57 19.4 r2 t1 | beliche 55 17 t2 | fogueira 50 19 | tronco 49 17 | banco 49 21.4 r2 | cadeira 53 19 r1 t4 | mesa 46 25 w4 t0 | cadeira 47 24 | cadeira 48 26 r2 | fogao 45 28 r3 | caixa-dagua 45 29 t1 | caixa 50 29 | caixa 51 29 t1 | pilha-caixas 52 28 | bau 55 30 r2 | suporte-armas 56 30 r2 | tapete 48 17 w6 h5 t2 | planta 58 9 | lanterna 48 25 | mochila 55 14.6 | televisao 57 25 r1 | sofa 54.6 24 r3 w3 t2 | caixa-metal 45 16 | caixa-metal 45 22 t1');
+        p.put('maca 45 1 | cama-hospitalar 47 1 | cama-hospitalar 49 1 t1 | soro 46 1 | monitor 48 1 | remedios 57 1 | remedios 58 1 | pia 58 3 r1 | mesa-cirurgica 54 3 | lavatorio 55 1 | biombo 52 1 r1 w4 t1 | mesa-computador 46 5 r2 | cadeira 46.6 4 | planta 58 7 | caixa 45 7 t1 | sangue 54 5.4');
+        p.put('gerador 46 33 | gerador 46 36 t2 x | combustivel 49 36 | barril 48 32 t2 | barril 49 32 t2 | painel-eletrico 45 32 | cabos 48 34 w3 | moto 56 34 t1 | moto 58 34 a10 | pneus 58 32 | sucata 51 33 | caixa-metal 45 38 t1 | estante 55 32 w2 t1');
+        p.light('31 20 7 fria .5 | 23 12.6 4 fria .35 | 40 26 4 fria .35 | 21.5 5 4 quente .35 | 30 5 4 ciano .35 | 40 5 4 verde .4 | 8 13 5 fria .35 | 9 27 5 fria .3 | 9 35 5 verde .5 | 22 33 4 rosa .4 | 40 34 4 ciano .45 | 51 13 5 quente .5 | 47 27 4 quente .55 | 56 19 4 quente .45 | 50 4 5 fria .65 | 50 35 5 quente .5 | 31 36 4 fria .5');
+        return p.entry('32 38 Entrada | 4 1 Doca');
+      }], ['Primeiro andar', () => {
+        const p = plan(60, 40);
+        p.room('dE', 0, 0, 60, 40).room('hE', 0, 0, 18, 25, 'Cinema').room('hE', 0, 24, 18, 16, 'Bilheteria do cinema').room('eE', 17, 0, 10, 6).room('eE', 26, 0, 10, 6).room('eE', 35, 0, 12, 6).room('hE', 46, 0, 14, 12, 'Administração').room('fE', 46, 11, 14, 9, 'Segurança').room('aE', 46, 19, 14, 21, 'Ala desabada').room('hE', 17, 29, 11, 11, 'Livraria').room('fE', 27, 29, 11, 11, 'Academia').room('hE', 37, 29, 10, 11, 'Brinquedos').name('Praça de alimentação', 18, 6, 28, 7);
+        p.room('.H', 23, 15, 17, 12).fill('d', 18, 5, 8, 1).fill('d', 27, 5, 8, 1).fill('d', 36, 5, 10, 1).fill('G', 18, 29, 9, 1).fill('G', 28, 29, 9, 1).fill('G', 38, 29, 8, 1);
+        p.patch('t', 53, 30, 6.6, 9, 2, 'aE').patch('.', 53, 30.4, 4.6, 6.6, 2, 'aEt').patch('t', 44, 24, 2.6, 4, 1, 'dE').patch('n', 21, 9, 2.4, 1.6, 1, 'd').patch('t', 40, 14, 3, 2, 4, 'dH').patch('.', 40, 15.6, 1.2, 1, 4, 'tH');
+        p.door('automatica 17 26 w2 open | porta 4 24 w2 | porta 12 24 w2 broken | porta 46 8 | porta 46 15 broken | automatica 21 29 w2 open | automatica 31 29 w2 broken | automatica 41 29 w2 open | porta 55 11 | escada 20 13 down | escada 41 24 down | janela 0 28 w4 | janela 0 34 w4 | janela 20 39 w4 | janela 30 39 w4 broken | janela 50 0 w5 | janela 59 3 w4');
+        p.put('tela 2 1 w14').rep(4, 0, 3.4, 'arquibancada 2 7 w6 r2 | arquibancada 10 7 w6 r2').put('corpo 5 4 a100 t1 | sangue 6 4 | casulo 15 3 a20 | teia 1 1 | teia 14.6 21.6 | gosma 1 20.6 w2 h2 | mochila 9 13 | lixeira 8 22 | ossada 8 18 r1 | cabos 6 4.8');
+        p.put('balcao 1 30 r3 w5 t1 | bebidas 1 26 r3 w3 | venda 3 38 r2 | venda 4 38 r2 t1 | jukebox 5 38 r2 | sofa 9 36 w3 r2 t1 | sofa 13 36 w3 r2 t1 | tapete 6 28 w8 h6 t0 | poltrona 7 29 r3 t1 | poltrona 12 32 r1 t1 | planta 16 25 | planta 1 25 | planta 16 38 | neon 9 25 t4 | catraca 4 26 | catraca 6 26 | catraca 11 26 | catraca 14 26 | lixeira 15 38 | terminal 1 37 r3 | mesa 9 30 w3 t1 | mala 11 34 a30');
+        p.put('fogao 18 1 | fogao 19 1 | pia 20 1 | geladeira 25 1 | balcao 18 4 w7 t1 | neon 21 1 t5 | fogao 27 1 | pia 28 1 | geladeira 33 1 | geladeira 34 1 | balcao 27 4 w7 t2 | sangue 30 2 | fogao 36 1 | fogao 37 1 | pia 38 1 | geladeira 45 1 | balcao 36 4 w8 | barril 44 1 t1 | tela 40 1 w3 x');
+        p.rep(5, 5.4, 0, 'mesa-redonda 20 8 t1 | cadeira 19 8.5 r3 t1 | cadeira 22 8.5 r1 t1').put('mesa-redonda 24 11.4 t2 | cadeira 26 12 a100 t2 | mesa-redonda 31 11.4 t2 | cadeira 30 12 r3 t2 | cadeira 33 11 a60 t2 | mesa-virada 36 12 | cadeira 38 11 a130 | arbusto 20 10 | cogumelos 22 10 | corpo 28 10 a20 t2 | sangue 29 11 | planta 45 6 | lixeira 18 7 | lixeira 34 12 | mochila 27 12.6');
+        p.put('banco 19 18 r3 | banco 19 22 r3 | planta 18 17 | planta 18 25 | pilar 22 14 | pilar 40 27 | pilar 22 27 | canteiro 26 27 w4 | canteiro 33 27 w4 | pedregulho 43 21 | pedra 42 19 | pedra 44 25 | pilar-caido 41 12 a60 | cipo 24 27.2 w2 h1.6 | barricada 43 17 a20 | ossada 20 26.6');
+        p.rep(3, 0, 2.4, 'estante 18 31.4 w4').rep(3, 0, 2.4, 'estante 23 31.4 w3').put('estante 18 38 r2 w5 | balcao 24 37 w3 t0 | poltrona 26 30 t2 | planta 18 30');
+        p.put('esteira 28 31 r1 w3 | esteira 30 31.6 r1 w3 | esteira 33 31 r1 w3 | banco 35 35 | pneus 28 37 | tela 28 38 r2 w4 x | bebedouro 36 30 | mochila 34 37 | tapete 30 35.4 w4 h2 t1 | sangue 34 33 | corpo 33 35 a30 t2');
+        p.put('estante 38 38 r2 w4 | estante 45 31 r1 w4 | gondola 39 31.4 w4 | gondola 39 34 w4 a6 | tapete 42 35.6 w3 h2 t3 | balcao 43 38 r2 w2 | bau 38 36 | mala 41 36 t1 | drone-desligado 44 36');
+        p.put('mesa 50 3 w4 h2 t1 | cadeira 51.5 1.8 t0 | poltrona 50 6 r2 t0 | poltrona 53 6 r2 t0 | cofre 58 1 | estante 47 1 w3 | arquivo 57 1 | planta 58 10 | planta 47 10 | sofa 56 5 r1 w3 t0 | tapete 49 2.4 w6 h5 t0 | mesa-computador 49 9 r2 t1 | cadeira 49.6 8 | arquivo 52 10 r2 | arquivo 53 10 r2 | cronos 57 2 | caixa 56 10');
+        p.put('console 48 12 w5 | tela 54 12 w3 | cadeira 49 13 r2 t3 | cadeira 51 13.2 a200 t3 | suporte-armas 47 18 w3 r2 | rack 58 12 | rack 58 13 | mesa 52 16 w3 t3 | arma 53 15 a30 | cofre 58 18 r2 | sangue 55 15 | corpo 56 15 a120');
+        p.put('pedregulho 47 20 | pedregulho 57 20 w2 h2 | pedra 50 21 | pedra 56 23 | pilar-caido 48 38 | pedregulho 57 37 w2 h2 | tubulacao 47 23 r1 w4 | cabos 52 21 | caixa 48 36 | arbusto 47 37 t1 | cipo 55 38 | teia 57 24');
+        p.light('9 4 6 fria .5 | 9 15 6 roxa .35 | 9 30 6 rosa .5 | 21 4 4 rosa .45 | 30 4 4 fria .5 | 41 4 4 quente .4 | 24 9 5 fria .4 | 36 9 5 fria .4 | 20 19 4 fria .35 | 42 21 4 fria .3 | 31 28 5 fria .4 | 22 34 4 quente .4 | 32 34 4 ciano .4 | 42 34 4 rosa .4 | 52 5 5 quente .5 | 51 14 5 ciano .5 | 53 30 7 fria .4');
+        return p;
+      }]]
+    },
+    {
+      id: 'metro', name: 'Estação de Metrô', env: 'Cidade', use: 'Perseguição, combate', dark: 0.3, words: 'trem subterrâneo plataforma transporte trilhos',
+      about: 'Saguão com catracas e bilheteria em cima. Embaixo, a plataforma no meio com um trem de cada lado e os túneis abertos.',
+      floors: [['Saguão', () => {
+        const p = plan(60, 24);
+        p.room('dA', 0, 0, 60, 24).room('hA', 6, 0, 12, 7, 'Bilheteria').room('fA', 22, 0, 16, 7, 'Funcionários').room('fA', 42, 0, 12, 7, 'Segurança').room('eA', 0, 17, 9, 7, 'Banheiro').room('eA', 8, 17, 9, 7, 'Banheiro').room('aA', 43, 17, 17, 7, 'Depósito').name('Área paga', 21, 8, 18, 2);
+        p.fill('G', 8, 6, 8, 1).fill('H', 19, 7, 1, 3).fill('H', 19, 14, 1, 3).fill('H', 40, 7, 1, 3).fill('H', 40, 14, 1, 3).fill('H', 19, 17, 22, 1).fill('H', 19, 7, 3, 1).fill('H', 38, 7, 3, 1);
+        p.door('automatica 0 10 w3 | automatica 59 10 w3 | porta 17 3 | porta 25 6 locked | porta 48 6 | porta 4 17 | porta 12 17 | porta 47 17 locked | garagem 52 23 w4 | automatica 28 23 w4 | escada 23 10 down | escada 35 10 down | elevador 29 11 | janela 2 0 w3 | janela 55 0 w3 | janela 20 23 w5 | janela 35 23 w5');
+        p.rep(4, 0, 1, 'catraca 19 10 r1 | catraca 40 10 r1').rep(3, 2.4, 0, 'balcao 8.4 4 w2 t2 | cadeira 9 3 t3').put('arquivo 7 1 | cofre 8 1 | rack 16 1 | planta 7 5 | tela 9 7.2 w6 t1');
+        p.put('mesa 25 3 w4 t3 | cadeira 26 2 t3 | cadeira 27 4 r2 t3 | geladeira 23 1 | fogao 24 1 | sofa 31 1 w3 t3 | televisao 31 5 r2 | guarda-roupa 35 1 t1 | guarda-roupa 36 3 r1 t1 | venda 23 5 r2 | banco 28 1 w2');
+        p.put('console 43 1 w5 | tela 49 1 w3 | cadeira 44 2 r2 t3 | cadeira 46 2 r2 t3 | suporte-armas 43 5 w3 r2 | cofre 52 5 r2 | mesa-computador 49.6 3 t2 | cadeira 50.2 4 r2 t3 | arquivo 52 1');
+        p.rep(3, 2, 0, 'vaso-sanitario 1 22 r2').rep(2, 2, 0, 'biombo 2 21 r1 w2 t0').put('pia 1 18 | pia 2 18 | lavatorio 7 18').rep(3, 2, 0, 'vaso-sanitario 9 22 r2').rep(2, 2, 0, 'biombo 10 21 r1 w2 t1').put('pia 14 18 | pia 15 18 | lavatorio 9 18');
+        p.put('caixa 44 18 | pilha-caixas 44 20 | caixa-metal 58 18 | caixa-metal 58 19 t1 | estante 49 18 w5 t1 | empilhadeira 48 20 a20 | barril 58 22 t1 | barril 57 22 | lixeira 46 22 | pneus 55 18');
+        p.put('banca 3 8 t1 | barraca-comida 2 14 t1 | banqueta 4 14 | banqueta 4 15 | venda 18 18 | venda 17 18 t1 | terminal 18 8 r3 | terminal 18 15 r3 | terminal 41 8 r1 | terminal 41 15 r1 | banco 10 13 | banco 13 13 | banco 45 13 | banco 48 13 | planta 9 13 | planta 15 13 | planta 44 13 | planta 50 13 | lixeira 12 13 | lixeira 47 13 | jukebox 57 8 | banca 52 14 t3 | bebidas 53 8 w3 | neon 55 7.2 t1 | camera 20 8 | camera 39 8 | holoprojetor 29 8 t0 | tapete 27 19 w6 h3 t1 | planta 20 18 | planta 40 18 | sofa 22 18 w3 t3 | sofa 35 18 w3 t3 | faixa-perigo 23 13.2 w2 | faixa-perigo 35 13.2 w2 | cone 33 14 | bueiro 30 15');
+        p.light('5 11 6 fria .7 | 13 11 5 fria .6 | 24 11 5 fria .6 | 36 11 5 fria .6 | 30 9 5 ciano .5 | 47 11 5 fria .6 | 55 11 6 fria .7 | 30 20 6 quente .6 | 12 3 4 quente .6 | 30 3 5 quente .55 | 48 3 5 ciano .55 | 4 20 4 fria .6 | 12 20 4 fria .6 | 51 20 5 quente .5');
+        return p.entry('1 11 Rua oeste | 58 11 Rua leste | 30 22 Praça');
+      }, 0], ['Plataforma', () => {
+        const p = plan(60, 24);
+        p.room('bA', 0, 0, 60, 24).fill('c', 10, 7, 40, 10).room('fA', 0, 7, 11, 10, 'Sala técnica').room('gA', 49, 7, 11, 10, 'Ventilação').name('Plataforma', 14, 10, 7, 3).fill('b', 0, 2, 1, 4).fill('b', 59, 2, 1, 4).fill('b', 0, 18, 1, 4).fill('b', 59, 18, 1, 4);
+        p.door('porta 10 11 w2 | porta 49 11 w2 locked | escada 23 10 up | escada 35 10 up | elevador 29 11');
+        p.put('trilhos 0 2.5 w60 h3 | trilhos 0 18.5 w60 h3 | faixa-perigo 11 7 w38 | faixa-perigo 11 16 w38 | vagao 12 2.5 t0 | vagao 21.2 2.5 t0 | vagao 30.4 2.5 t0 | vagao 32 18.5 t1 | vagao 41.2 18.5 t1');
+        p.rep(5, 7, 0, 'pilar 15 8 | pilar 15 15').rep(4, 7, 0, 'tela 17 8 w3 t1 | banco 17 14.6 | banco 19 14.6').rep(3, 14, 0, 'lixeira 14 14.6').put('venda 12 8 | venda 13 8 t1 | hidrante 47 8 | camera 21 8 | camera 35 8 | cone 46 14 | caixa-metal 47 14 | mala 26 13 | mochila 33 9 | planta 28 9 | planta 32 9 | planta 28 13 | planta 32 13 | bebedouro 48 9 r1');
+        p.put('rack 1 8 w5 | painel-eletrico 7 8 | painel-eletrico 8 8 | console 1 15 w4 r2 | cadeira 2 14 t3 | gerador 7 13 | cabos 3 10 w3 | caixa-metal 6 15 t1 | terminal 1 11 r3');
+        p.put('exaustor 51 8 w3 h3 | exaustor 55 8 w3 h3 | tubulacao 51 12 w6 | valvula 57 12 | gerador 56 14 t2 | caixa 51 15 | caixa 52 15 t1 | barril 53 15 t2');
+        p.put('pedra 11 1 | sucata 54 20.6 a20 | caixa-metal 4 21.4 | cabos 7 21.6 w3 | tubulacao 1 1 w8 | tubulacao 44 22 w8 | emergencia 1 6 | emergencia 58 6 | emergencia 1 17 | emergencia 58 17');
+        p.light('16 12 6 fria .65 | 24 8.6 4 fria .5 | 30 12 6 fria .65 | 36 8.6 4 fria .5 | 44 12 6 fria .65 | 16.5 4 5 quente .6 | 25.7 4 5 quente .6 | 35 4 5 quente .6 | 36.5 20 5 quente .6 | 45.7 20 5 quente .6 | 5 11 4 ciano .55 | 54 12 4 fria .4 | 20 20 5 fria .35');
+        return p.entry('1 4 Túnel oeste | 58 20 Túnel leste');
+      }, -1]]
+    },
+    {
+      id: 'estacao-espacial', name: 'Estação Espacial', env: 'Espaço', use: 'Exploração, terror', dark: 0.4, back: 'stars', words: 'espaço órbita anel nave orbital sideral',
+      about: 'Um anel em volta do centro de comando, ligado por quatro braços. Laboratórios, hangar, jardim, alojamento e eclusas.',
+      floors: [['Anel', () => {
+        const p = plan(60, 60);
+        const paint = (ch, x, y, w, h) => p.each(x, y, w, h, (a, b) => { if (p.at(a, b) === 'f') p.fill(ch, a, b, 1, 1); }); // troca só o piso do anel
+        p.octagon('fB', 30, 30, 29.5, 41.5).octagon('B', 30, 30, 21.5, 30).octagon('.', 30, 30, 20.5, 28.6);
+        [18, 41].forEach((n) => p.fill('B', n, 1, 1, 10).fill('B', n, 49, 1, 10).fill('B', 1, n, 10, 1).fill('B', 49, n, 10, 1));
+        paint('e', 19, 1, 22, 10); paint('n', 19, 49, 22, 10); paint('h', 1, 19, 10, 22); paint('a', 49, 19, 10, 22); paint('e', 1, 1, 17, 17); paint('g', 1, 42, 17, 17);
+        p.room('fB', 27, 8, 6, 14).room('fB', 27, 38, 6, 14).room('fB', 8, 27, 14, 6).room('fB', 38, 27, 14, 6).octagon('eB', 30, 30, 10, 14.4, 'Comando').fill('K', 59, 24, 1, 12).patch('l', 24, 55, 3, 1.8, 2, 'n').patch('o', 35, 55, 3, 1.6, 1, 'n');
+        p.name('Laboratórios', 19, 2, 22, 4).name('Hangar', 51, 20, 7, 5).name('Jardim', 19, 52, 22, 3).name('Alojamento', 1, 20, 7, 20).name('Enfermaria', 6, 8, 9, 8).name('Armazém', 45, 8, 9, 8).name('Eclusas', 45, 45, 9, 8).name('Máquinas', 6, 45, 9, 8);
+        p.door('automatica 28 8 w4 | automatica 28 51 w4 | automatica 8 28 w4 | automatica 51 28 w4 | blindada 29 20 w2 | blindada 29 39 w2 | blindada 20 29 w2 | blindada 39 29 w2');
+        p.door('automatica 18 4 w2 | automatica 41 4 w2 | automatica 18 54 w2 | automatica 41 54 w2 | automatica 4 18 w2 | automatica 4 41 w2 | automatica 54 18 w2 | blindada 54 41 w2 | janela 21 0 w7 | janela 32 0 w7 | janela 21 59 w7 | janela 32 59 w7 | janela 0 21 w7 | janela 0 32 w7');
+        p.put('holoprojetor 28 28 w4 h4 t0 | console 27 23 w6 | console 27 36 w6 r2 | console 23 27 r3 w6 t1 | console 36 27 r1 w6 t1 | tela 27 21 w6 | tela 27 38 w6 r2 | rack 25 22 | rack 34 22 | rack 25 37 r2 | rack 34 37 r2').rep(2, 3, 0, 'cadeira 28 24 r2 t3 | cadeira 28 35 t3').rep(2, 0, 3, 'cadeira 24 28 r1 t3 | cadeira 35 28 r3 t3').put('poltrona 29.5 25.6 t3 | terminal 21 26 r3 | terminal 38 26 r1 | terminal 21 33 r3 | terminal 38 33 r1');
+        p.rep(3, 7, 0, 'bancada 20 4 w5 | cadeira 21 5 r2 t3 | cadeira 23 5 r2 t3').put('reagentes 19 1 w4 | centrifuga 23 1 | microscopio 24 1 | amostras 26 1 | contencao 28 1 w4 h2 | tanque 33 1 w2 h2 t0 | tanque 36 1 w2 h2 t2 | criogenica 39 1 | criogenica 40 1 | lavatorio 19 7 r3 | planta 26 7 | planta 33 7 | console 34 7 r2 w3 | drone-desligado 22 7');
+        p.rep(3, 3, 0, 'canteiro 20 52.4 w2').rep(3, 3, 0, 'canteiro 32.6 52.4 w2').put('arvore 20 56 w3 h3 | arvore 37 55 w3 h3 t1 | arbusto 26 57 t1 | arbusto 31 57 | cogumelos 24 54 | banco 28 54 | banco 30 54 | tronco 32 57.6 | caixa-dagua 19 51 w1.4 h1.4 | lavatorio 40 50 r1 | arbusto 34 53.8 | pedra 33 55 | pedra 37 54');
+        p.rep(4, 0, 2.2, 'beliche 1 20 r3 t0').put('capsula-dormir 1 32 r3 | capsula-dormir 1 34 r3 | capsula-dormir 1 36 r3 | capsula-dormir 1 38 r3 | guarda-roupa 6 19 | guarda-roupa 4 19 t1 | mesa-redonda 4 24 t2 | cadeira 3 24.5 r3 t0 | cadeira 6 24.5 r1 t0 | sofa 4.4 31 t0 w3 | tapete 4 32 w4 h3 t1 | mesa 5 33 w2 t2 | televisao 5 35.4 r2 | geladeira 7 37 r1 | fogao 7 38 r1 | pia 7 39 r1 | jukebox 8 40 r2 | planta 7 21 | bebedouro 3 40 r2 | chuveiro 9 19 | biombo 8 19 r1 w2 t0');
+        p.put('pouso 52 26.5 w7 h7 t1 | aeronave 52.4 27.5 r3 t1 | faixa-perigo 58 24 r1 w12 | combustivel 56 21 t2 | empilhadeira 53 21 a20 | caixa-metal 57 38 | caixa-metal 57 39 t1 | caixa-metal 56 39 t3 | pilha-caixas 52 38 | bancada 56 19 w2 | caixa 52 37 t1 | suporte-armas 52 19 w2 | cabos 55 36 w3 | holofote 52 24 r3 | holofote 52 35 r3 | botijao 58 19 | botijao 58 20 t1 | console 52 40 r2 w2 | drone-desligado 54 36');
+        p.put('cama-hospitalar 15.5 5.1 a315 | cama-hospitalar 12.7 7.9 a315 t1 | cama-hospitalar 9.9 10.7 a315 | cama-hospitalar 7.1 13.5 a315 t1 | monitor 14.1 6.7 a315 | soro 11.3 9.5 | monitor 8.5 12.3 a315 | soro 5.8 15 | remedios 17 9 r1 | remedios 17 8 r1 | lavatorio 17 10 r1 | mesa-cirurgica 11.6 13.4 a45 | tomografo 13.8 9.8 a45 | pia 9 17 r2 | reagentes 7 17 r2 w2');
+        p.put('pilha-caixas 43 5 | pilha-caixas 47 9 a45 | caixa-metal 43 8 t1 | caixa-metal 43 9 | conteiner 49.2 11.8 a315 w2 h4 t1 | caixa 44 9 | caixa 45 10 t1 | caixa 46 11 | barril 47 13 | barril 48 14.2 t2 | estante 42 8 r3 w2 t1 | empilhadeira 45 7 a315 | combustivel 52.6 16 t1 | caixa 50 16 t1');
+        p.put('gerador 14 51 a315 | gerador 11.4 48.4 a315 t2 | nucleo 9.4 45.4 w3 h3 | tubulacao 8 42 w4 t1 | valvula 12 44 | painel-eletrico 15 46.4 a45 | painel-eletrico 16.2 47.6 a45 | console 5 42 w3 | cadeira 6 43 r2 t3 | exaustor 12.6 45.8 a315 w1.6 h1.6 | cabos 13 48.6 a40 w2 | barril-toxico 10 49 | barril-toxico 6 44 | botijao 16 51 | caixa-metal 17 50 t3');
+        p.door('escotilha 46 47 | escotilha 47 46').put('capsula-dormir 44.4 50.5 a135 | capsula-dormir 47.7 47.2 a135 | capsula-dormir 51 43.9 a135 | faixa-perigo 44.4 48.8 a315 w2 | faixa-perigo 48.4 44.8 a315 w2 | guarda-roupa 42 49 r3 t1 | guarda-roupa 49 42 t1 | terminal 45 46 a315 | emergencia 43 53 | emergencia 53 43 | mochila 46 51.4 | botijao 42 53 | botijao 42 52 t1 | corpo 50 45.6 a60 t2 | mala 43 51');
+        p.put('planta 28 10 | planta 31 10 | planta 28 49 | planta 31 49 | lampada 28 15 | lampada 31 44 | caixa-metal 12 28 | caixa 47 31 | terminal 31 14 r1 | hidrante 28 44 r3');
+        p.light('30 30 9 ciano .6 | 30 4 7 fria .75 | 22 4 5 fria .6 | 38 4 5 ciano .55 | 24 55 6 rosa .5 | 36 55 6 rosa .5 | 30 55 5 quente .5 | 4 23 5 quente .6 | 5 34 6 quente .6 | 55 30 8 fria .7 | 54 21 4 quente .5 | 54 38 4 quente .5 | 12 11 6 fria .75 | 47 9 6 quente .5 | 10 48 6 ciano .55 | 49 49 6 vermelha .45 | 30 14 4 fria .45 | 30 45 4 fria .45 | 14 30 4 fria .45 | 45 30 4 fria .45');
+        return p.entry('57 30 Hangar | 45 53 Eclusa');
+      }]]
+    },
+    {
+      id: 'templo', name: 'Templo do Vórtice', env: 'Subterrâneo', use: 'Chefe, terror', dark: 0.72, words: 'culto igreja ritual altar éter religião seita catedral',
+      about: 'Salão de oito lados com os bancos virados para o altar, onde o Éter escorre pelo chão. Atrás dele, a escada para a cripta.',
+      floors: [['Salão', () => {
+        const p = plan(30, 30);
+        p.room('jD', 0, 0, 30, 30).octagon('jD', 15, 15, 15, 20.4, 'Salão').fill('j', 4, 4, 2, 2).fill('j', 24, 4, 2, 2).fill('j', 4, 24, 2, 2).fill('j', 24, 24, 2, 2);
+        p.patch('s', 15, 8, 3.6, 2.4, 2, 'j').trail('s', [13, 9, 9, 12, 8, 17, 4, 20], 1.1, 1, 'j').trail('s', [17, 9, 21, 12, 22, 17, 26, 20], 1.1, 2, 'j').trail('s', [12, 7, 6, 8, 3, 11], 1, 3, 'j').trail('s', [18, 7, 24, 8, 27, 11], 1, 1, 'j');
+        p.door('porta 14 29 w2 | escada 10 1 down | escada 18 1 down | janela 0 13 w4 | janela 29 13 w4 | janela 9 29 w3 | janela 18 29 w3');
+        p.put('altar 13 6 w4 h2 t0 | cristal-eter 11 8 | cristal-eter 18 8 | cristal-eter 14.4 3 w1.4 h1.4 | estatua 8 4 t2 | estatua 20 4 t2 | braseiro 11 5 | braseiro 18 5 | bandeira 12.4 1 w2 t0 | bandeira 15.8 1 w2 t0 | tapete 14 10 w2 h18 t3');
+        p.rep(5, 0, 2.4, 'banco 9.6 14 r2 | banco 11.6 14 r2 | banco 16.4 14 r2 | banco 18.4 14 r2').put('pilar 6 9 t2 | pilar 23 9 t2 | pilar 4 15 t2 | pilar 25 15 t2 | pilar 6 21 t2 | pilar 23 21 t2 | pilar 10 26 t2 | pilar 19 26 t2 | braseiro 13 27 | braseiro 16 27 | tocha 1 11 r3 | tocha 1 19 r3 | tocha 28 11 r1 | tocha 28 19 r1 | corpo 15.2 11.2 a20 t0 | sangue 14.4 12');
+        p.put('guarda-roupa 1 1 t0 | bau 1 3 r3 | mesa 3 1 w3 t1 | tocha 1 5 r3 | cofre 28 1 | cronos 27 2 | bau 26 1 | bau 28 3 r1 | estante 22 1 w3 | tocha 28 5 r1 | cama 1 26 w2 h2 r2 t0 | mochila 3 28 | mesa-redonda 1 23 w1.6 h1.6 | bau 5 28 r2 | jaula 27 27 | jaula 24 27 | ossada 26 25.6 r1 | sangue 25 26 | tocha 28 24 r1');
+        p.light('15 8 7 roxa .65 | 6 11 4 roxa .35 | 23 11 4 roxa .35 | 15 20 5 quente .35');
+        return p.entry('15 28 Porta principal');
+      }], ['Cripta', () => {
+        const p = plan(30, 30, 'D');
+        p.room('jD', 7, 0, 16, 7, 'Antecâmara').room('kD', 0, 6, 8, 18, 'Ossário').room('jD', 22, 6, 8, 18, 'Sepulcros').room('jD', 9, 24, 12, 6, 'Relicário').octagon('kD', 15, 15.5, 7.5, 11, 'Portal').fill('j', 14, 7, 2, 2).fill('j', 14, 22, 2, 2);
+        p.patch('s', 15, 15.5, 4.4, 4.2, 2, 'k').patch('t', 3, 20, 2.4, 2, 1, 'k').patch('k', 26, 21, 2, 1.6, 2, 'j').patch('o', 4, 9, 2, 1.4, 3, 'k');
+        p.door('escada 10 1 up | escada 18 1 up | porta 14 6 w2 | porta 7 15 | cela 22 15 | secreta 14 24 w2 locked');
+        p.put('portal 13 13.5 w4 h4 t0 | braseiro 10 12 | braseiro 19 12 | braseiro 10 18 | braseiro 19 18 | cristal-eter 14.5 20 t0 | cristal-eter 9 13 t2 | cristal-eter 20 17 t2 | corpo 12 19.4 a40 t0 | sangue 13 20 | mochila 17 20');
+        p.rep(5, 0, 3, 'tumba 23 7.4 r1 t1 | tumba 27 7.4 r3 t1').put('tumba-aberta 25 21 t1 | tocha 25 7 | tocha 26 7').put('ossada 4.6 8 a130 | ossada 1 14.4 a20 | ossada 4.6 14.6 a60 | ossada 2 16.6 a300 | ossada 4.6 18.8 a100 | gosma 2 20 w3 h2 t1 | casulo 1 18 | casulo 6 21 a20 | teia 5.4 7 w1.6 h1.6 | teia 1 21.4 w1.6 h1.6 | tumba-aberta 3 12 t0 | pedregulho 4 16 w1.6 h1.6 | cogumelos 2 10 | lanterna 6 13');
+        p.put('estatua 12 1 t2 | estatua 16 1 t2 | tocha 8 1 | tocha 21 1 | bau 8 5 r2 | caixa 21 5 | altar 13 26 w4 h1.6 t3 | bau 10 28 r2 | bau 11 28 r2 | cofre 19 28 r2 | cronos 18 27 | cristal-eter 10 25 t1 | cristal-eter 19 25 t1 | suporte-armas 16 28 w2 r2');
+        p.light('15 15.5 8 roxa .7 | 4 10 4 verde .3 | 4 19 4 verde .35 | 26 14 5 quente .35 | 26 20 4 quente .3 | 15 27 5 ciano .5');
+        return p;
+      }, -1]]
     }
   );
 })();
