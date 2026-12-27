@@ -2507,7 +2507,7 @@ const FIREBASE_CONFIG = {
   /* =====================================================================
      7. TELAS: navegação por endereço
         #/home  #/novo  #/personagens  #/bestiario  #/campanhas  #/itens
-        #/mapas  #/mapas/mapa/ID  #/mapas/pack/ID  #/mapas/CÓDIGO-DA-MESA
+        #/mapas  #/mapas/mapa/ID  #/mapas/publicado/ID  #/mapas/pack/ID  #/mapas/CÓDIGO-DA-MESA
         #/character/ID  #/campaign/ID  #/rules/TÓPICO
      ===================================================================== */
   const views = {};
@@ -3037,7 +3037,7 @@ const FIREBASE_CONFIG = {
     saveFigure: (id, figure) => patchMemberSheet({ characterId: id }, (s) => { s.figure = figure; }), // como a ficha aparece nos mapas
     // a busca dos Mapas é esta mesma, da Oficina: o que melhorar aqui melhora lá
     search: {
-      rank: rankSearch, suggest: suggestQuery, has: (q) => hasQuery(q), didYouMean, facetBox, starButton,
+      rank: rankSearch, suggest: suggestQuery, has: (q) => hasQuery(q), words: ownWords, didYouMean, facetBox, starButton,
       items: libSearch, fields: entryFields, meta: entryMeta, open: openEntry, art: (e) => e.thumb || e.image || itemArt(e), secretOk: (e, q) => secretOk(e, q),
       official: () => BUILTINS, itemKinds: () => INVENTORY_KINDS,
       entry: async (id) => { const e = BUILTINS.find((x) => x.id === id) || await db.getLibrary(id); return e ? decorate(e) : null; } // um item ou criatura pela id

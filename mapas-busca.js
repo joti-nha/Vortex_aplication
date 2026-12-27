@@ -49,6 +49,7 @@
     construcao: { name: 'Construções', one: 'Construção', facets: [PLACE[1], PLACE[2], FOLDER] },
     exemplo: { name: 'Exemplos', one: 'Exemplo', line: 'ambiente', facets: PLACE },
     meu: { name: 'Meus mapas', one: 'Mapa', facets: [FOLDER, PLACE[1], PLACE[2], ['edicao', 'Última edição', EDITED]] },
+    publicado: { name: 'Mapas publicados', one: 'Mapa publicado', line: 'ambiente', facets: PLACE.slice(0, 3).concat([['autor', 'Autor']]) },
     mesa: { name: 'Mesas', one: 'Mesa', facets: [['papel', 'Você', ['Mestra', 'Joga']]] },
     pack: { name: 'Packs', one: 'Pack', facets: [['tema', 'Tema'], ['uso', 'Em uso', YES]] },
     comando: { name: 'Comandos', one: 'Comando', facets: [] },
@@ -154,10 +155,23 @@
 
   const DAY = 86400000;
   const editedAt = (ms) => { const start = new Date().setHours(0, 0, 0, 0); return EDITED[ms >= start ? 0 : ms >= start - 6 * DAY ? 1 : ms >= start - 29 * DAY ? 2 : 3]; };
-  const myMaps = async () => (await K.bank.maps()).map((a) => {
-    const [cols, rows, floors] = a.size.split('x').map(Number);
-    return record('meu', 'mapa-meu:' + a.id, a.name, { src: 'Meus', card: a, tags: [a.folder], facts: { pasta: a.folder, tamanho: floors ? sizeOf(cols, rows) : '', andares: floors ? ctx.plural(floors, 'andar', 'andares') : '', edicao: editedAt(a.updatedAt) } });
-  });
+  function measured(size) { // os filtros de tamanho de um cartão: "40x30x2"
+    const [cols, rows, floors] = size.split('x').map(Number);
+    return { tamanho: floors ? sizeOf(cols, rows) : '', andares: floors ? ctx.plural(floors, 'andar', 'andares') : '' };
+  }
+  const myMaps = async () => (await K.bank.maps()).map((a) => record('meu', 'mapa-meu:' + a.id, a.name, { src: 'Meus', card: a, tags: [a.folder, a.by], facts: Object.assign({ pasta: a.folder, edicao: editedAt(a.updatedAt) }, measured(a.size)) }));
+  // Os mapas que as pessoas publicaram. A lista do banco vem em páginas; o que a pessoa escreve procura nele todo
+  const ofPosts = async (list) => { const { owner } = await K.bank.account(); return list.filter(Boolean).map((p) => record('publicado', 'publicado:' + p.id, p.name, { src: p.owner === owner ? 'Meus' : 'Do banco', post: p, tags: [p.place, p.author].concat(p.tags), text: p.desc, facts: Object.assign({ ambiente: p.place, autor: p.author }, measured(p.size)) })); };
+  const PREFIX = 'publicado:';
+  const markedPosts = async () => ofPosts(await Promise.all(K.bank.marked(PREFIX).map((id) => K.bank.post(id.slice(PREFIX.length)))));
+  // O Firestore só acha a palavra igual, então cada mapa guarda os começos das dele, de 3 a 12 letras. Sem nenhum, vale quem começa parecido: "casino" acha o Cassino
+  const startsOf = (text) => Array.from(new Set(S.words(text).flatMap((w) => (w.length < 3 ? [w] : Array.from({ length: Math.min(w.length, 12) - 2 }, (_, i) => w.slice(0, i + 3))))));
+  async function askPosts(q) {
+    const [word] = S.words(q).sort((a, b) => b.length - a.length);
+    if (!word || word.length < 3) return [];
+    const got = await K.bank.postsWith(word.slice(0, 12));
+    return ofPosts(got.length || word.length < 5 ? got : await K.bank.postsWith(word.slice(0, 3)));
+  }
   const tables = async () => (await K.bank.account()).tables.map((t) => record('mesa', 'mesa:' + t.code, t.name, { src: 'Meus', table: t, tags: [t.code], facts: { papel: t.gm ? 'Mestra' : 'Joga' } }));
   // Todos os packs: os da pessoa, os iniciais e os publicados. initial marca os que ficam fora da busca padrão
   async function packs() {
@@ -212,6 +226,7 @@
   function thumbOf(x, room) {
     if (x.asset) return K.assetThumb(x.asset);
     if (x.card) return K.assetThumb(x.card);
+    if (x.post) return K.assetThumb({ kind: 'map', thumb: x.post.thumb });
     if (x.mat) return K.materialThumb(x.mat, room);
     const figure = (x.char || x.type === 'token') && x.item();
     if (figure && M.figureOf(figure)) return K.figureThumb(figure, room);
@@ -259,6 +274,7 @@
     if (x.type === 'porta') return [f.lugar, f.material, f.tranca === 'Sim' && 'tem tranca'].filter(Boolean).join(' · ');
     if (x.type === 'item' || (x.entry && x.type === 'token')) return S.meta(x.entry);
     if (x.type === 'exemplo' || x.type === 'gerador' || x.type === 'construcao') return [f.ambiente, f.tamanho, f.andares, list(f.cena)].filter(Boolean).join(' · ');
+    if (x.type === 'publicado') return [f.ambiente, f.tamanho, f.andares, 'por ' + f.autor].filter(Boolean).join(' · ');
     return [f.grupo, f.especime, f.origem, f.papel && (f.papel === 'Mestra' ? 'Você mestra' : 'Você joga'), f.tema, x.card && K.sizeOfCard(x.card.size), f.pasta, x.pack && x.type !== 'pack' && x.pack.name].filter(Boolean).join(' · ');
   }
   const favs = { has: (id) => K.bank.isFav(id), toggle: (id) => K.bank.toggleFav(id) };
@@ -278,8 +294,11 @@
 
   /* ---------- 4. PAINEL ----------
      Campo, botões de tipo, "Só favoritos", "Recentes", filtros e resultado. Fica na página ou na gaveta do editor. o:
-       sources  [{ when, get }]. when diz a hora de buscar: 'now' já; 'use' quando a pessoa começa a procurar; o nome de um
-                tipo, quando ele é escolhido. Pode ser uma lista
+       sources  [{ when, get }]. when diz a hora de buscar: 'now' já; 'use' quando a pessoa começa a procurar; 'marks' quando ela
+                pede os favoritos ou os recentes; 'text' a cada texto novo, com ele em get(texto); o nome de um tipo, quando
+                ele é escolhido. Pode ser uma lista
+       more()   quem busca a página seguinte da lista, ou null quando ela acabou
+       folded   os filtros começam fechados, para a lista aparecer logo
        types    tipos na ordem dos botões
        rest(x)  quem aparece enquanto ninguém procura (sem isso, todos)
        draw(x, act)  o elemento de um resultado; act(x) usa ou, escolhendo vários, marca
@@ -299,10 +318,12 @@
     let picking = false;
     let records = [];
     let busy = 0;
+    let typing = 0; // o texto novo espera a pessoa parar de escrever para ir ao banco
     let problem = ''; // por que uma fonte não abriu
     let shown = PAGE;
     const cells = new Map(); // resultados já desenhados
     const ran = new Set(); // fontes que já rodaram
+    const asked = new Set(); // textos que já foram ao banco
 
     const find = h('input', 'input');
     find.type = 'search';
@@ -316,7 +337,7 @@
     const types = h('div', 'mp-chips mp-chips--line');
     const line = h('div', 'mp-chips mp-chips--line');
     const facets = S.facetBox(() => { shown = PAGE; paint(); }, { defs: (kinds, site) => facetsFor(kinds, site, st.line) });
-    facets.box.open = o.compact || window.matchMedia('(min-width: 1024px)').matches;
+    facets.box.open = o.compact || (!o.folded && window.matchMedia('(min-width: 1024px)').matches);
     const out = h('div', 'mp-found');
     const note = h('p', 'visually-hidden');
     note.setAttribute('role', 'status');
@@ -328,15 +349,25 @@
     const node = h('div', 'mp-search', top, types, line, facets.box, hint, links, out, bar, note);
 
     const due = (s, when) => !ran.has(s) && [].concat(s.when).includes(when);
-    const loadAll = () => o.sources.forEach((s) => load([].concat(s.when)[0])); // favoritos e recentes podem ser de qualquer lugar
+    const loadAll = () => o.sources.filter((s) => s.when !== 'text').forEach((s) => load([].concat(s.when)[0])); // favoritos e recentes podem ser de qualquer lugar
+    const add = (list) => { const known = new Set(records.map((x) => x.id)); records = records.concat(list.filter((x) => !known.has(x.id))); }; // o mesmo pode vir de duas fontes
+    function wait(got, failed) {
+      busy++;
+      return got.then((list) => { problem = ''; add(list); }, (err) => { failed(err); problem = K.friendly(err); }).then(() => { busy--; paint(); });
+    }
     function load(when) {
       o.sources.filter((s) => due(s, when)).forEach((s) => {
         ran.add(s);
         const got = s.get();
-        if (Array.isArray(got)) { records = records.concat(got); return; }
-        busy++;
-        got.then((list) => { problem = ''; records = records.concat(list); }, (err) => { ran.delete(s); problem = K.friendly(err); }).then(() => { busy--; paint(); });
+        if (Array.isArray(got)) add(got); else wait(got, () => ran.delete(s));
       });
+    }
+    function ask() {
+      const q = find.value.trim();
+      const list = o.sources.filter((s) => s.when === 'text');
+      clearTimeout(typing);
+      typing = 0;
+      if (list.length && S.has(q) && !asked.has(q)) typing = setTimeout(() => { typing = 0; asked.add(q); list.forEach((s) => wait(s.get(q), () => asked.delete(q))); }, 350);
     }
     const act = (x) => { if (!picking) return o.act(x); if (picked.has(x.id)) picked.delete(x.id); else picked.set(x.id, x); paint(); return null; };
     const cell = (x) => {
@@ -357,7 +388,7 @@
       if (st.recent) { const at = new Map(K.bank.recents().map((id, i) => [id, i])); found = found.filter((x) => at.has(x.id)).sort((a, b) => at.get(a.id) - at.get(b.id)); }
       if (picking) found = found.filter(o.many.can);
       let instead = '';
-      if (S.has(q)) { const got = match(found, q); instead = got.instead; found = busy && instead ? [] : got.list; } else if (calm && o.order) found = o.order(found);
+      if (S.has(q)) { const got = match(found, q); instead = got.instead; found = (busy || typing) && instead ? [] : got.list; } else if (calm && o.order) found = o.order(found);
       // tipos
       const tabs = o.types.map((t) => [t, found.filter((x) => x.type === t).length]).filter(([t, n]) => n || t === st.type || ((!calm || !o.rest) && o.sources.some((s) => due(s, t))));
       if (st.type && !o.types.includes(st.type)) st.type = '';
@@ -396,27 +427,30 @@
       const groups = o.sections ? o.sections(some, calm) : [['', some]];
       const nodes = found.length ? groups.flatMap(([title, list, cls]) => [title && h('h2', 'mp-sub', title), h('ul', cls || 'mp-grid', ...list.map(cell))]).filter(Boolean) : [];
       if (!found.length) {
-        const waiting = busy > 0;
+        const waiting = busy > 0 || typing > 0;
         nodes.push(h('p', 'empty', waiting ? (calm ? 'Carregando...' : 'Procurando...') : problem || (records.length && (S.has(q) || st.favs || st.recent || st.type || Object.keys(facets.on).length) ? (st.favs ? 'Nenhum favorito aqui. A estrela de cada resultado guarda ele nesta lista.' : st.recent && !S.has(q) ? 'Nada usado há pouco.' : 'Nada encontrado.') : o.empty)));
         const other = st.type && all.length ? button('Ver ' + ctx.plural(all.length, 'resultado', 'resultados') + ' em tudo', 'link-btn', () => { st.type = st.line = ''; facets.reset(); paint(); }) : null;
         if (other) nodes.push(other);
         else if (o.elsewhere && S.has(q) && !waiting) nodes.push(button('Procurar em tudo', 'link-btn', () => o.elsewhere(q)));
       } else if (found.length > shown) nodes.push(button('Mostrar mais ' + Math.min(PAGE, found.length - shown), 'btn btn--ghost btn--sm mp-more', () => { shown += PAGE; paint(); }));
+      const next = o.more && !busy && !S.has(q) && !st.favs && !st.recent && found.length <= shown && o.more(); // o texto já procurou no banco todo
+      if (next) nodes.push(button(calm ? 'Mostrar mais' : 'Procurar em mais mapas', 'btn btn--ghost btn--sm mp-more', () => { shown += PAGE; const got = wait(next(), K.report); paint(); return got; }));
       if (instead && found.length) nodes.unshift(S.didYouMean(instead, (t) => { find.value = t; paint(); find.focus(); }));
       out.replaceChildren(...nodes);
       note.textContent = S.has(q) || st.favs || st.recent ? ctx.plural(found.length, 'resultado', 'resultados') : '';
       node.first = found[0];
     }
-    find.addEventListener('input', () => { shown = PAGE; load('use'); paint(); });
+    find.addEventListener('input', () => { shown = PAGE; load('use'); ask(); paint(); });
     find.addEventListener('keydown', (ev) => { if (ev.key === 'Enter' && S.has(find.value) && node.first && o.enter) { ev.preventDefault(); run(o.act)(node.first); } });
     load('now');
     if (st.favs || st.recent) loadAll(); else if (st.text) load('use');
+    ask();
     if (st.type) load(st.type);
     paint();
     return {
       node, top, find, paint,
       // troca os registros de uma fonte que mudou (um item guardado agora na biblioteca, por exemplo)
-      again() { records = []; ran.clear(); cells.clear(); load('now'); load('use'); if (st.type) load(st.type); paint(); }
+      again() { records = []; ran.clear(); asked.clear(); cells.clear(); load('now'); load('use'); ask(); if (st.type) load(st.type); paint(); }
     };
   }
 
@@ -523,5 +557,5 @@
     find.focus();
   }
 
-  Object.assign(K, { search: { TYPES, record, acervo, library, generators, examples, myMaps, tables, packs, characters, sheetItem, ofSheet, ofCreature, creatures, officialItems, bankItems, sceneOf, ofAsset, ofPlace, creatureItem, effectsOf, groundOf, ruled, ruleIn, lookOf, thumbOf, says, tells, starOf, panel, pickFigure, quick } });
+  Object.assign(K, { search: { TYPES, record, acervo, library, generators, examples, myMaps, ofPosts, markedPosts, askPosts, startsOf, tables, packs, characters, sheetItem, ofSheet, ofCreature, creatures, officialItems, bankItems, sceneOf, ofAsset, ofPlace, creatureItem, effectsOf, groundOf, ruled, ruleIn, lookOf, thumbOf, says, tells, starOf, panel, pickFigure, quick } });
 })();

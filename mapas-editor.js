@@ -1752,6 +1752,7 @@
           s.kind === 'table' ? ['Salvar como mapa', 'guardar copiar', () => saveAsMap(), 'map'] : ['Abrir mesa com este mapa', 'jogar jogadores', () => openAsTable(), 'people'], ['Baixar imagem', 'exportar png foto bloco', blocks.download, 'image']
         );
         if (!s.camp) list.push(['Levar para a campanha', 'jogar mestre grupo', toCampaign, 'fight']);
+        if (s.kind === 'map' && !scene.credit) list.push(['Publicar este mapa', 'compartilhar online atualizar publicado', async () => K.publish(s.id, await readyCopy(), { go: showLeft, done: () => renderPanel() }), 'people']);
       }
       return list.map(([name, words, act, look]) => F.record('comando', 'comando:' + name, name, { tags: [words], act, icon: look, says: '' }));
     }
@@ -1967,7 +1968,8 @@
             emojis.length > 0 && primary('Trocar ' + ctx.plural(emojis.length, 'emoji', 'emojis') + ' por pixel art', () => change(emojis, (it) => Object.assign(M.fromEmoji(it), { emoji: undefined }))),
             s.kind === 'table' ? ghost('Salvar como mapa', () => saveAsMap()) : primary('Abrir mesa com este mapa', () => openAsTable()),
             !s.camp && ghost('Levar para a campanha', toCampaign),
-            h('div', 'mp-two', ghost('Trazer um mapa salvo', bringMap), ghost('Baixar imagem', blocks.download)))
+            h('div', 'mp-two', ghost('Trazer um mapa salvo', bringMap), ghost('Baixar imagem', blocks.download))),
+          ...(s.kind === 'map' ? [h('h3', 'mp-sub', 'Mapas publicados'), K.postBox({ id: s.id, credit: scene.credit, copy: readyCopy, go: showLeft })] : [])
         ];
       },
       dice() {
@@ -2053,8 +2055,13 @@
       const sc = b ? M.cropScene(scene, b) : M.trim(scene);
       return B.clone(Object.assign(K.settingsOf(sc), { v: 2, floors: sc.floors, items: sc.items }, b && { name: (scene.name + ' - ' + b.name).slice(0, 80) }));
     }
+    const readyCopy = async () => { if (s.flush) await s.flush(); return smallCopy(); }; // o mapa todo, já salvo
     async function openAsTable(b) { await s.flush(); return K.createTable(smallCopy(b)); }
-    const toCampaign = () => K.toCampaign(scene.name, async () => { if (s.flush) await s.flush(); return smallCopy(); });
+    const toCampaign = () => K.toCampaign(scene.name, readyCopy);
+    function showLeft(x) { // uma imagem que ficou de fora do mapa publicado: a peça, ou o andar em que ela é o fundo
+      if (!wide.matches) showDrawer(false);
+      if (x.id) showItem(x.id); else { goFloor(x.f); fit(); }
+    }
     async function saveAsMap(b) {
       const copy = smallCopy(b);
       const v = await ask('Salvar como mapa', [{ key: 'name', label: 'Nome', value: copy.name, required: true }]);
@@ -2087,7 +2094,7 @@
         items: far.items.map((it) => Object.assign({}, it, { id: B.newId(), f: ids.get(it.f), by: s.me }))
       };
       const entry = ids.get(K.mainFloor(from).id);
-      if (v.mode === 'swap') save(Object.assign(next, { layers: from.layers, dark: from.dark, back: from.back || '', grid: far.grid, blocks: far.blocks, shown: entry, sources: M.sourcesOf(from.sources) }));
+      if (v.mode === 'swap') save(Object.assign(next, { layers: from.layers, dark: from.dark, back: from.back || '', grid: far.grid, blocks: far.blocks, shown: entry, sources: M.sourcesOf(from.sources), credit: from.credit }));
       else save(Object.assign(onTop(next, from), { sources: M.sourcesOf(scene.sources, from.sources) }));
       goFloor(entry);
       fit();

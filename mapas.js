@@ -1,6 +1,6 @@
 /* =====================================================================
    VORTEX | mapas.js
-   Telas da aba Mapas: início (mapas, mesas, biblioteca, packs) e a abertura de um
+   Telas da aba Mapas: início (mapas, publicados, mesas, biblioteca, packs) e a abertura de um
    mapa do perfil ou de uma mesa ao vivo. O app.js entrega os utilitários do site em
    init() e chama show() e leave() pela navegação.
 
@@ -19,6 +19,7 @@
      mapas-camadas.js                em cima ou embaixo de que peça
      mapas-imagens.js                imagem do aparelho que vira peça, e peça que vira imagem
      mapas-novo.js                   página Novo mapa e a lista de lugares do editor
+     mapas-publicados.js             publicar um mapa e a página de cada mapa publicado
      mapas-mesa.js                   a mesa ao vivo
      mapas-campanha.js               a aba Mapa de uma campanha
      mapas-fichas.js                 o token ligado a uma ficha
@@ -35,7 +36,7 @@
   const M = window.VORTEX_MAPAS_MOTOR;
   const B = window.VORTEX_MAPAS_BANCO;
   const { clamp } = M;
-  const PARTS = ['mapas-arte.js', 'mapas-terreno.js', 'mapas-pecas.js', 'mapas-encaixe.js', 'mapas-tokens.js', 'mapas-prancheta.js', 'mapas-geradores.js', 'mapas-prontos.js', 'mapas-construcoes.js', 'mapas-busca.js', 'mapas-medidas.js', 'mapas-andares.js', 'mapas-blocos.js', 'mapas-camadas.js', 'mapas-imagens.js', 'mapas-novo.js', 'mapas-mesa.js', 'mapas-campanha.js', 'mapas-fichas.js', 'mapas-recipientes.js', 'mapas-sinais.js', 'mapas-editor.js'];
+  const PARTS = ['mapas-arte.js', 'mapas-terreno.js', 'mapas-pecas.js', 'mapas-encaixe.js', 'mapas-tokens.js', 'mapas-prancheta.js', 'mapas-geradores.js', 'mapas-prontos.js', 'mapas-construcoes.js', 'mapas-busca.js', 'mapas-medidas.js', 'mapas-andares.js', 'mapas-blocos.js', 'mapas-camadas.js', 'mapas-imagens.js', 'mapas-novo.js', 'mapas-publicados.js', 'mapas-mesa.js', 'mapas-campanha.js', 'mapas-fichas.js', 'mapas-recipientes.js', 'mapas-sinais.js', 'mapas-editor.js'];
   const VERSION = document.currentScript.src.split('?')[1] || ''; // o mesmo ?v= da página
   let ctx = null; // utilitários do site
   let h = null;
@@ -483,10 +484,10 @@
 
   /* =====================================================================
      3. INÍCIO DA ABA
-     Mapas, Mesas, Biblioteca e Packs são o mesmo painel da Busca. Parado, cada um mostra o que é dele;
-     quando a pessoa procura, o campo olha os quatro de uma vez, mais os geradores e os exemplos.
+     Mapas, Publicados, Mesas, Biblioteca e Packs são o mesmo painel da Busca. Parado, cada um mostra o que é dele;
+     quando a pessoa procura, o campo olha os cinco de uma vez, mais os geradores e os exemplos.
      ===================================================================== */
-  const TABS = [['', 'Mapas'], ['mesas', 'Mesas'], ['biblioteca', 'Biblioteca'], ['packs', 'Packs']];
+  const TABS = [['', 'Mapas'], ['publicados', 'Publicados'], ['mesas', 'Mesas'], ['biblioteca', 'Biblioteca'], ['packs', 'Packs']];
   const memories = {}; // o que estava sendo procurado em cada uma
   function page(tab, actions, body, find) {
     const nav = h('nav', 'mp-tabs', ...TABS.map(([id, label]) => {
@@ -547,7 +548,7 @@
   async function storeScene(own, card, scene) { // scene fora do espaço de trabalho (M.trim)
     const body = M.packScene(scene);
     if (body.length > FULL) throw fail('O desenho passou do que cabe num mapa só. Passe um bloco para outro mapa: ícone Blocos, Virar mapa.');
-    return own.saveMap(Object.assign({}, card, { name: scene.name, thumb: sceneThumb(scene), size: sceneSize(scene) }), body);
+    return own.saveMap(Object.assign({}, card, { name: scene.name, thumb: sceneThumb(scene), size: sceneSize(scene), by: scene.credit && scene.credit.by }), body);
   }
   async function fetchScene(id) { // mapa salvo, já no formato de hoje
     const card = await bank.map(id);
@@ -567,7 +568,7 @@
     const withStar = (li) => { li.append(F.starOf(x)); return li; };
     if (x.type === 'meu') {
       const a = x.card;
-      return withStar(card(a, [sizeOfCard(a.size), a.folder, 'Salvo em ' + when(a.updatedAt)].filter(Boolean).join(' · '), open, [
+      return withStar(card(a, [sizeOfCard(a.size), a.by && 'Feito por ' + a.by, a.folder, 'Salvo em ' + when(a.updatedAt)].filter(Boolean).join(' · '), open, [
         ghost('Abrir mesa', async () => kit.createTable(await fetchScene(a.id))),
         ghost('Levar para a campanha', () => kit.toCampaign(a.name, () => fetchScene(a.id))),
         ghost('Duplicar', async () => { const scene = await fetchScene(a.id); await storeScene(bank, { folder: a.folder }, Object.assign(scene, { name: ('Cópia de ' + a.name).slice(0, 80) })); return again(); }),
@@ -577,7 +578,8 @@
           if (v) { await bank.saveCard(a.id, { folder: v.folder }); return again(); }
         }),
         danger('Excluir', async () => {
-          if (!await ctx.askConfirm({ title: 'Excluir ' + a.name + '?', text: 'O mapa some do seu perfil em todos os aparelhos.', ok: 'Excluir' })) return;
+          const text = 'O mapa some do seu perfil em todos os aparelhos.' + (await bank.post(a.id) ? ' O que você publicou continua no ar: para tirar, abra ele em Publicados.' : '');
+          if (!await ctx.askConfirm({ title: 'Excluir ' + a.name + '?', text, ok: 'Excluir' })) return;
           await bank.removeMap(a.id);
           return again();
         })
@@ -597,10 +599,11 @@
         })
         : ghost('Tirar da lista', async () => { await bank.forgetTable(t.code); return again(); }));
     }
+    if (x.type === 'publicado') return kit.postCard(x);
     if (x.type === 'pack') return packCard(x.pack, { Meus: x.pack.public ? 'Publicado' : 'Só você vê', Oficial: x.pack.seed && x.pack.assets.length + ' itens' + (x.used ? ' · em uso' : '') }[x.src] || [x.pack.author && 'por ' + x.pack.author, x.used && 'em uso'].filter(Boolean).join(' · '));
     if (x.asset) {
       const a = x.asset;
-      return withStar(card(a, [F.TYPES[x.type].one, a.kind === 'token' ? a.data.cat : '', x.pack ? 'do pack ' + x.pack.name : a.folder].filter(Boolean).join(' · '), open, x.pack ? [ghost('Copiar', () => copyAsset(a))] : [
+      return withStar(card(a, [F.TYPES[x.type].one, a.kind === 'token' ? a.data.cat : '', x.pack ? 'do pack ' + x.pack.name : a.folder].filter(Boolean).join(' · '), open, x.pack ? [ghost('Copiar', () => copyAsset(a, x.pack))] : [
         a.kind === 'build' && ghost('Usar', () => kit.openPlace(kit.ownBuilding(a))),
         ghost('Pôr num pack', () => sendToPack(a)),
         danger('Excluir', async () => { if (await ctx.askConfirm({ title: 'Excluir ' + a.name + '?', text: 'Some da sua biblioteca. O que já está nos mapas continua lá.', ok: 'Excluir' })) { await bank.removeAsset(a.id); return again(); } })
@@ -612,26 +615,28 @@
     bank.use(x.id);
     if (x.type === 'meu') return ctx.go('mapas', 'mapa/' + x.card.id);
     if (x.type === 'exemplo') return kit.openPlace(x.def);
-    if (x.asset && x.pack) return copyAsset(x.asset);
+    if (x.type === 'publicado') return ctx.go('mapas', 'publicado/' + x.post.id);
+    if (x.asset && x.pack) return copyAsset(x.asset, x.pack);
     if (x.asset) return editAsset(x.asset).then(async (v) => { if (v) { await bank.saveAsset(v); again(); } });
     return ctx.go('mapas', 'novo/prontos/' + x.def.id);
   }
   // Resultado misturado sai em blocos, um por tipo; o do melhor resultado vem primeiro
-  const LISTS = { mesa: 'rows', pack: 'mp-packs' };
+  const LISTS = { mesa: 'rows', pack: 'mp-packs', publicado: 'mp-readies' };
   const byType = (list) => Array.from(new Set(list.map((x) => x.type))).map((t) => [kit.search.TYPES[t].name, list.filter((x) => x.type === t), LISTS[t]]);
   const byFolder = (list) => { const names = Array.from(new Set(list.map((x) => x.facts.pasta || ''))).sort((a, b) => a.localeCompare(b, 'pt-BR')); return names.map((f) => [names.length > 1 && (f || 'Sem pasta'), list.filter((x) => (x.facts.pasta || '') === f)]); };
-  /* o: { actions, before, get (a lista da tela), rest (o que aparece parado), sections, empty } */
+  /* o: { actions, before, get (a lista da tela), rest (o que aparece parado), order, more, sections, hint, empty, kind (o tipo da tela) } */
   function home(tab, o) {
     const F = kit.search;
     const again = () => home(tab, o);
     const known = async () => (await F.packs()).filter((x) => !x.initial || x.used); // os packs iniciais só aparecem na tela deles
     const sources = [['', F.myMaps], ['mesas', F.tables], ['biblioteca', F.library], ['packs', known]];
     const panel = F.panel({
-      memory: memories[tab] = memories[tab] || {}, hint: 'Buscar em mapas, mesas, biblioteca e packs', empty: o.empty,
-      types: ['meu', 'mesa', 'token', 'objeto', 'conjunto', 'construcao', 'pack', 'gerador', 'exemplo'], rest: o.rest,
-      sources: [{ when: 'now', get: o.get }].concat(sources.filter(([id]) => id !== tab).map(([, get]) => ({ when: 'use', get })), { when: 'use', get: F.generators }, { when: 'use', get: F.examples }),
+      memory: memories[tab] = memories[tab] || {}, hint: o.hint || 'Buscar em mapas, mesas, biblioteca e packs', empty: o.empty,
+      types: ['meu', 'publicado', 'mesa', 'token', 'objeto', 'conjunto', 'construcao', 'pack', 'gerador', 'exemplo'], rest: o.rest, order: o.order, more: o.more, folded: o.kind === 'publicado',
+      sources: [{ when: 'now', get: o.get }].concat(sources.filter(([id]) => id !== tab).map(([, get]) => ({ when: 'use', get })), { when: 'use', get: F.generators }, { when: 'use', get: F.examples },
+        { when: 'text', get: F.askPosts }, { when: 'marks', get: F.markedPosts }),
       draw: (x, act) => homeCard(x, act, again), act: (x) => openResult(x, again),
-      sections: (list, calm) => (calm ? o.sections || ((all) => [['', all, LISTS[o.kind]]]) : byType)(list),
+      sections: (list, calm) => (calm ? o.sections || ((all) => [['', all, LISTS[o.kind]]]) : byType)(calm || o.kind !== 'publicado' ? list : list.slice().sort((a, b) => (b.type === o.kind) - (a.type === o.kind))), // ali, os publicados vêm antes
       searching: (on) => root.classList.toggle('is-searching', on)
     });
     page(tab, o.actions, [o.before, panel.node].filter(Boolean), panel.top);
@@ -654,6 +659,34 @@
         scene.items = vtt.lights.concat(vtt.walls).map((l, i) => Object.assign(l, { id: B.newId(), f: 'f1', l: 'cena', z: i }));
         await saveNewMap(scene);
       })]
+    });
+  }
+
+  /* Os mapas que as pessoas puseram no ar. A lista vem do banco em páginas, na ordem escolhida; o que a pessoa escreve
+     procura em todos */
+  const ORDERS = [['postedAt', 'Mais novos'], ['uses', 'Mais copiados'], ['mine', 'Só os meus']];
+  function homePosts() {
+    const F = kit.search;
+    const memory = memories.publicados = memories.publicados || {};
+    const by = memory.by || ORDERS[0][0];
+    const at = new Map(); // o lugar de cada um na lista
+    let last = null;
+    let ended = false;
+    async function next() {
+      const list = by === 'mine' ? (await bank.myPosts()).sort((a, b) => b.postedAt - a.postedAt) : await bank.posts(by, last);
+      ended = by === 'mine' || list.length < B.POSTS;
+      last = list[list.length - 1] || last;
+      list.forEach((p) => at.set('publicado:' + p.id, at.size));
+      return F.ofPosts(list);
+    }
+    const order = segmented('Mostrar', ORDERS, by, (v) => { memory.by = v; homePosts(); });
+    order.classList.add('mp-order');
+    order.firstChild.classList.add('visually-hidden');
+    home('publicados', {
+      kind: 'publicado', hint: 'Nome, lugar, etiqueta ou autor', rest: (x) => at.has(x.id), order: (list) => list.sort((a, b) => at.get(a.id) - at.get(b.id)),
+      get: () => { at.clear(); last = null; return next(); }, more: () => (ended ? null : next),
+      actions: [primary('Publicar um mapa', () => kit.pickMap('Publicar um mapa', (scene, a) => kit.publish(a.id, scene, { done: homePosts }), true)), order],
+      empty: by === 'mine' ? 'Você ainda não publicou nenhum mapa.' : 'Ninguém publicou um mapa ainda. O primeiro pode ser o seu.'
     });
   }
 
@@ -768,6 +801,7 @@
     const account = await bank.account();
     const p = await bank.pack(id);
     if (!p) { if (mine === turn) page('packs', [], [h('p', 'empty', 'Este pack não existe mais.')]); return; }
+    if (p.postedAt) { ctx.go('mapas', 'publicado/' + id); return; }
     const assets = await bank.assets(id);
     if (mine !== turn) return;
     const own = !p.seed && p.owner === account.owner;
@@ -795,10 +829,10 @@
     const panel = F.panel({
       hint: 'Buscar em ' + p.name, empty: 'Este pack ainda está vazio.', types: ['token', 'objeto', 'conjunto', 'construcao'],
       sources: [{ when: 'now', get: () => assets.map((a) => F.ofAsset(a, p)) }], sections: (list, calm) => (calm ? byFolder(list) : [['', list]]),
-      act: async (x) => { if (!own) return copyAsset(x.asset); const v = await editAsset(x.asset); if (v) { await bank.saveAsset(v, id); return again(); } },
+      act: async (x) => { if (!own) return copyAsset(x.asset, p); const v = await editAsset(x.asset); if (v) { await bank.saveAsset(v, id); return again(); } },
       draw(x, act) {
         const a = x.asset;
-        const li = card(a, [F.TYPES[x.type].one, a.kind === 'token' ? a.data.cat : '', a.folder].filter(Boolean).join(' · '), () => act(x), [own ? danger('Tirar', async () => { await bank.removeAsset(a.id, id); return again(); }) : ghost('Copiar', () => copyAsset(a))]);
+        const li = card(a, [F.TYPES[x.type].one, a.kind === 'token' ? a.data.cat : '', a.folder].filter(Boolean).join(' · '), () => act(x), [own ? danger('Tirar', async () => { await bank.removeAsset(a.id, id); return again(); }) : ghost('Copiar', () => copyAsset(a, p))]);
         li.append(F.starOf(x));
         return li;
       }
@@ -809,8 +843,9 @@
       assets.length > 6 ? panel.top : '', panel.node
     ]);
   }
-  async function copyAsset(a) {
-    await bank.saveAsset(Object.assign({}, a, { id: '' }));
+  async function copyAsset(a, pack) {
+    const theirs = a.kind === 'build' && !pack.mine && { data: Object.assign({}, a.data, { sources: ['pack/' + pack.id] }) }; // construção de outra pessoa continua anotada como dela
+    await bank.saveAsset(Object.assign({}, a, { id: '' }, theirs));
     ctx.toast(a.name + ' foi copiado para a sua biblioteca.');
   }
 
@@ -941,6 +976,8 @@
       if (mine !== turn) return;
       if (part === 'mapa' && id) await openMap(id, mine);
       else if (part === 'novo') await kit.newPage(id || '', more);
+      else if (part === 'publicado' && id) await kit.postPage(id, { alive: () => mine === turn, search: (text) => { memories.publicados = { text }; ctx.go('mapas', 'publicados'); } });
+      else if (part === 'publicados') homePosts();
       else if (part === 'pack' && id) await packPage(id, mine);
       else if (part === 'mesas') homeTables();
       else if (part === 'biblioteca') homeLibrary();

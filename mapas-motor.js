@@ -1032,7 +1032,7 @@
   /* scene.sources diz de onde veio o que está no mapa: 'blank' (começou em branco), 'gen/ID' (gerador), 'example/ID' (exemplo
      do site), 'pack/ID' (pack de alguém), 'file' (arquivo de fora) e 'old' (de antes de o site anotar). Serve para saber se
      a pessoa pode publicar o mapa como dela */
-  const sourcesOf = (...lists) => Array.from(new Set(lists.flatMap((list) => list || ['old']))).slice(0, 40);
+  const sourcesOf = (...lists) => Array.from(new Set(lists.flatMap((list) => list || ['old']))).slice(0, 200);
 
   /* ---------- 8. GRADE ---------- */
   const HEX_ROW = Math.sqrt(3) / 2; // distância entre fileiras de hexágonos de largura 1

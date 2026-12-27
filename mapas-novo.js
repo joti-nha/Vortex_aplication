@@ -37,9 +37,9 @@
     got.floors.forEach((f, i) => f.items.forEach((it) => scene.items.push(Object.assign({}, it, { id: B.newId(), f: 'f' + (i + 1), l: 'cena', z: z++ }))));
     return scene;
   }
-  // Construção guardada na biblioteca ou num pack, no mesmo formato dos exemplos
+  // Construção guardada na biblioteca ou num pack, no mesmo formato dos exemplos. Do pack da própria pessoa, continua sendo dela
   const ownBuilding = (a, pack) => ({
-    id: 'minha:' + a.id, name: a.name, about: 'Construção sua.', dark: a.data.dark, back: a.data.back, sources: pack ? ['pack/' + pack.id] : a.data.sources || ['old'],
+    id: 'minha:' + a.id, name: a.name, about: 'Construção sua.', dark: a.data.dark, back: a.data.back, sources: pack && !pack.mine ? ['pack/' + pack.id] : a.data.sources || ['old'],
     floors: a.data.floors.map((f) => [f.name, () => R.filled(f.rows, f.items.map((o, i) => M.fullItem(o, { id: 'p' + i, z: i }))), f.level])
   });
   const sizeOf = (rows) => rows[0].length + ' × ' + rows.length;
@@ -52,7 +52,9 @@
 
   /* ---------- 2. PRÉVIA ----------
      Desenha um andar no espaço que a página der.
-     show({ scene, floorId, cover, grid, names }): cover enche a área e corta as sobras; names são as salas */
+     show({ scene, floorId, cover, grid, names, gm, near }): cover enche a área e corta as sobras; names são as salas; gm mostra
+     também o que é segredo; near é [aproximação, x, y], com a casa que fica no meio da tela. seen() diz onde a planta fica, em
+     { x, y, s: lado da casa } */
   function viewer(cls) {
     const canvas = h('canvas', cls);
     canvas.setAttribute('role', 'img');
@@ -61,26 +63,33 @@
     let queued = false;
     let more = false;
     const redraw = () => { if (queued) return; queued = true; requestAnimationFrame(() => { queued = false; if (canvas.isConnected) draw(); }); };
-    function draw() {
+    function lay() {
       const ratio = window.devicePixelRatio || 1;
       const [w, hh] = [Math.round(canvas.clientWidth * ratio), Math.round(canvas.clientHeight * ratio)];
-      if (!now || !w || !hh) return;
-      if (canvas.width !== w || canvas.height !== hh) { canvas.width = w; canvas.height = hh; }
+      if (!now || !w || !hh) return null;
       const floor = now.scene.floors.find((f) => f.id === now.floorId) || K.mainFloor(now.scene);
       const { cols, rows } = M.sizeOf(floor);
       const fits = now.cover ? Math.max(w / cols, hh / rows) : Math.min(w / cols, hh / rows);
       const quarter = ART.SIDE / 4;
-      const px = !now.cover ? M.fitSide(fits, ratio) : ratio >= 2 ? Math.ceil(fits / quarter) * quarter : fits; // pixels da tela por casa
-      const view = { x: (w - cols * px) / 2 / ratio, y: (hh - rows * px) / 2 / ratio, s: px / ratio };
+      const [zoom, x, y] = now.near || [1];
+      const px = !now.cover ? M.fitSide(fits * zoom, ratio) : ratio >= 2 ? Math.ceil(fits / quarter) * quarter : fits; // pixels da tela por casa
+      const from = (room, side, mid) => (mid === undefined || side * px <= room ? (room - side * px) / 2 : clamp(room / 2 - mid * px, room - side * px, 0)) / ratio; // o que cabe fica no meio; o resto anda até a borda
+      return { floor, ratio, w, hh, view: { x: from(w, cols, x), y: from(hh, rows, y), s: px / ratio } };
+    }
+    function draw() {
+      const at = lay();
+      if (!at) return;
+      const { floor, ratio, w, hh, view } = at;
+      if (canvas.width !== w || canvas.height !== hh) { canvas.width = w; canvas.height = hh; }
       const c = canvas.getContext('2d');
       paint = paint || M.createPainter(K.getImage, () => { more = true; });
       more = false;
-      paint(c, now.scene, { view, ratio, floorId: floor.id, plain: true, noGrid: !now.grid });
+      paint(c, now.scene, { view, ratio, floorId: floor.id, plain: true, noGrid: !now.grid, gm: now.gm });
       if (now.names) label(c, now.names, view, ratio);
       if (more) redraw(); else if (now.cover) paint = null; // cartão pronto: solta a memória dos blocos
     }
     new ResizeObserver(redraw).observe(canvas);
-    return { canvas, show(next) { now = Object.assign({}, now, next); redraw(); } };
+    return { canvas, show(next) { now = Object.assign({}, now, next); redraw(); }, seen: () => (lay() || {}).view };
   }
   // Fila de desenhos pequenos: um por quadro, para a tela não travar com muitos
   const waiting = [];
@@ -155,7 +164,7 @@
   }
 
   /* ---------- 4. SALVOS ----------
-     Os mapas da pessoa, as construções que ela guardou e, no fim, os exemplos do site */
+     Os mapas da pessoa, os que ela copiou dos publicados, as construções que guardou e, no fim, os exemplos do site */
   function saved(body) {
     const F = K.search;
     const builds = async () => (await F.library()).filter((x) => x.type === 'construcao');
@@ -174,11 +183,13 @@
     body.replaceChildren(F.panel({
       memory, hint: 'Nome, sala, cena ou peça', empty: 'Nada aqui ainda.', types: order,
       sources: [{ when: 'now', get: F.myMaps }, { when: 'now', get: builds }, { when: 'now', get: F.examples }],
-      sections: (list) => order.map((t) => [F.TYPES[t].name, list.filter((x) => x.type === t), 'mp-readies']).filter(([, some]) => some.length),
+      extra: [button('Procurar em Mapas publicados', 'link-btn', () => ctx.go('mapas', 'publicados'))],
+      sections: (list) => [['Meus mapas', (x) => x.card && !x.card.by], ['Mapas de outras pessoas', (x) => x.card && x.card.by]].concat(order.slice(1).map((t) => [F.TYPES[t].name, (x) => x.type === t]))
+        .map(([name, is]) => [name, list.filter(is), 'mp-readies']).filter(([, some]) => some.length),
       act: (x) => { K.bank.use(x.id); return x.card ? openMine(x.card) : openPlace(x.asset ? ownBuilding(x.asset, x.pack) : x.def); },
       draw(x, act) {
         const b = button('', 'mp-ready', () => act(x));
-        const tags = [x.pack ? 'Do pack ' + x.pack.name : x.facts.pasta, x.facts.ambiente, x.def && x.def.use].filter(Boolean);
+        const tags = [x.card && x.card.by && 'Feito por ' + x.card.by, x.pack ? 'Do pack ' + x.pack.name : x.facts.pasta, x.facts.ambiente, x.def && x.def.use].filter(Boolean);
         b.append(picture(x), h('span', 'mp-ready__text',
           h('span', 'mp-card__name', x.name),
           h('span', 'mp-card__meta', size(x)),
@@ -196,7 +207,7 @@
     const see = (order) => { view.show({ floorId: levels.find((q) => q.order === order).floors[0].id }); if (levels.length > 1) stack.show(levels.map((q) => ({ id: q.order, name: q.name })), order); };
     view.canvas.setAttribute('aria-label', 'Mapa ' + card.name);
     const { dlg } = modal(card.name, [
-      h('p', 'mp-card__meta', [K.sizeOfCard(card.size), card.folder].filter(Boolean).join(' · ')),
+      h('p', 'mp-card__meta', [K.sizeOfCard(card.size), card.by && 'Feito por ' + card.by, card.folder].filter(Boolean).join(' · ')),
       h('div', 'mp-viewbox', view.canvas, stack.node),
       h('p', 'block__hint', 'A cópia vira um mapa novo e este continua como está.')
     ], (done) => [
@@ -460,5 +471,5 @@
     show();
   }
 
-  Object.assign(K, { sceneFrom, contents, miniature, openPlace, ownBuilding, newPage, builder });
+  Object.assign(K, { sceneFrom, contents, viewer, miniature, openPlace, ownBuilding, newPage, builder });
 })();

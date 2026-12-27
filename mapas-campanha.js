@@ -370,14 +370,15 @@
       !list.length && primary('Criar uma campanha', () => { close(); ctx.go('campanhas'); }), ghost('Fechar', () => close())
     ].filter(Boolean));
   }
-  // Escolher de onde vem um mapa: os salvos da pessoa ou os exemplos do site
-  function pickMap(title, done) {
+  // Escolher de onde vem um mapa: os salvos da pessoa ou os exemplos do site. own: só os que ela fez. done(cena, cartão do salvo)
+  function pickMap(title, done, own) {
     const F = K.search;
     let close = null;
     const list = F.panel({
-      compact: true, hint: 'Buscar mapa', empty: 'Nenhum mapa salvo ainda.', types: ['meu', 'exemplo'], sources: [{ when: 'now', get: F.myMaps }, { when: 'now', get: async () => F.examples() }],
+      compact: true, hint: 'Buscar mapa', empty: own ? 'Você ainda não fez nenhum mapa.' : 'Nenhum mapa salvo ainda.', types: ['meu', 'exemplo'],
+      sources: own ? [{ when: 'now', get: async () => (await F.myMaps()).filter((x) => !x.card.by) }] : [{ when: 'now', get: F.myMaps }, { when: 'now', get: async () => F.examples() }],
       sections: (all, still) => (still ? [['Seus mapas', all.filter((x) => x.type === 'meu')], ['Exemplos', all.filter((x) => x.type === 'exemplo')]].filter(([, some]) => some.length) : [['', all]]),
-      act: run(async (x) => { close(); await done(x.type === 'meu' ? await K.fetchScene(x.card.id) : F.sceneOf(x.def).scene); }),
+      act: run(async (x) => { close(); await done(x.type === 'meu' ? await K.fetchScene(x.card.id) : F.sceneOf(x.def).scene, x.card); }),
       draw: (x, act) => K.card({ name: x.name, view: F.thumbOf(x) }, x.type === 'meu' ? K.sizeOfCard(x.card.size) : F.says(x), () => act(x))
     });
     const got = K.modal(title, [list.node], (end) => [ghost('Fazer um mapa novo', () => { end(); ctx.go('mapas', 'novo'); }), ghost('Fechar', () => end())]);

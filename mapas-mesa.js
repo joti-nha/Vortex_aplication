@@ -18,7 +18,7 @@
   const ROWS = 45000; // caracteres que as regras do banco aceitam nas linhas de um andar
 
   /* ---------- 1. DA CENA PARA O BANCO ---------- */
-  const SETTINGS = ['name', 'dark', 'back', 'grid', 'layers', 'groups', 'blocks', 'shown', 'play', 'sources'];
+  const SETTINGS = ['name', 'dark', 'back', 'grid', 'layers', 'groups', 'blocks', 'shown', 'play', 'sources', 'credit'];
   const settingsOf = (scene) => Object.fromEntries(SETTINGS.map((k) => [k, scene[k]]));
   const loose = (it) => it.k !== 'obj' && it.k !== 'wall' || Boolean(it.bag || it.item); // muda durante o jogo
   const fixed = (it, owner) => !loose(it) && (!it.by || it.by === owner);
