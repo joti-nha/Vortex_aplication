@@ -4307,6 +4307,8 @@ dt.rule-hot:hover, dt.rule-hot:focus-visible { color: var(--mare, #5ef2ff); }
 .mp-sizecard__shape { border: 2px solid var(--nevoa-2); border-radius: 3px; background: rgba(var(--hover-rgb), 0.9); }
 .mp-sizecard[aria-pressed="true"] .mp-sizecard__shape { border-color: var(--ambar); background: rgba(var(--ambar-rgb), 0.3); }
 .mp-sizecard--new { border-style: dashed; }
+.mp-blockcards { grid-template-columns: repeat(auto-fill, minmax(8.5rem, 1fr)); }
+.mp-blockcards .mp-sizecard__box { width: 100%; height: 6rem; border-radius: 6px; background: #070b10; overflow: hidden; }
 .mp-sizebox { position: relative; display: grid; }
 .mp-sizebox > .mp-ibtn { position: absolute; top: 0; right: 0; width: 30px; height: 30px; opacity: 0.7; }
 .mp-sizebox > .mp-ibtn .mp-icon { width: 0.95rem; height: 0.95rem; }

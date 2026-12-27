@@ -15,11 +15,12 @@
      mapas-busca.js                  a Busca, com o motor da Oficina
      mapas-medidas.js                opções de tamanho e de andares em forma de desenho
      mapas-andares.js                a lista de andares e as estruturas
+     mapas-blocos.js                 os blocos do espaço de trabalho: medida, mover, baixar um só
      mapas-camadas.js                em cima ou embaixo de que peça
      mapas-imagens.js                imagem do aparelho que vira peça, e peça que vira imagem
      mapas-novo.js                   página Novo mapa e a lista de lugares do editor
      mapas-editor.js                 editor
-   Os sete últimos usam as peças de tela daqui por VORTEX_MAPAS.kit.
+   Os oito últimos usam as peças de tela daqui por VORTEX_MAPAS.kit.
    Índice: 1 Peças de tela · 2 Formulários · 3 Início · 4 Biblioteca e packs
            5 Abrir mapa ou mesa · 6 Navegação
    ===================================================================== */
@@ -29,7 +30,7 @@
   const M = window.VORTEX_MAPAS_MOTOR;
   const B = window.VORTEX_MAPAS_BANCO;
   const { clamp } = M;
-  const PARTS = ['mapas-arte.js', 'mapas-terreno.js', 'mapas-pecas.js', 'mapas-encaixe.js', 'mapas-tokens.js', 'mapas-prancheta.js', 'mapas-geradores.js', 'mapas-prontos.js', 'mapas-construcoes.js', 'mapas-busca.js', 'mapas-medidas.js', 'mapas-andares.js', 'mapas-camadas.js', 'mapas-imagens.js', 'mapas-novo.js', 'mapas-editor.js'];
+  const PARTS = ['mapas-arte.js', 'mapas-terreno.js', 'mapas-pecas.js', 'mapas-encaixe.js', 'mapas-tokens.js', 'mapas-prancheta.js', 'mapas-geradores.js', 'mapas-prontos.js', 'mapas-construcoes.js', 'mapas-busca.js', 'mapas-medidas.js', 'mapas-andares.js', 'mapas-blocos.js', 'mapas-camadas.js', 'mapas-imagens.js', 'mapas-novo.js', 'mapas-editor.js'];
   const VERSION = document.currentScript.src.split('?')[1] || ''; // o mesmo ?v= da página
   let ctx = null; // utilitários do site
   let h = null;
@@ -499,10 +500,9 @@
   const mainFloor = (scene) => scene.floors.find((f) => f.id === scene.shown) || M.ground(scene);
   // Miniatura para o cartão, em WebP; navegador que não grava WebP manda JPEG
   function sceneThumb(scene) {
-    const f = mainFloor(scene);
-    const { cols, rows } = M.sizeOf(f);
+    const box = M.viewOf(scene);
     try {
-      const cv = M.snapshot(scene, f.id, Math.min(480 / cols, 300 / rows, 32), getImage, { noGrid: true });
+      const cv = M.snapshot(scene, mainFloor(scene).id, Math.min(480 / box.w, 300 / box.h, 32), getImage, { noGrid: true, box });
       for (const quality of [0.8, 0.6, 0.4]) {
         let data = cv.toDataURL('image/webp', quality);
         if (data.indexOf('data:image/webp') !== 0) data = cv.toDataURL('image/jpeg', quality);
@@ -511,13 +511,23 @@
     } catch (e) { /* imagem de outro site: o navegador não deixa copiar */ }
     return '';
   }
-  const sceneSize = (scene) => { const { cols, rows } = M.sizeOf(mainFloor(scene)); return cols + 'x' + rows + 'x' + new Set(scene.floors.map((f) => f.order)).size; };
+  // A medida do primeiro bloco, quantas alturas o mapa tem e, se for mais de um, quantos blocos
+  function sceneSize(scene) {
+    const blocks = M.blocksOf(scene);
+    return [blocks[0].w, blocks[0].h, new Set(scene.floors.map((f) => f.order)).size].concat(blocks.length > 1 ? blocks.length : []).join('x');
+  }
   // "40x30x2" vira "40 × 30 casas · 2 andares"
   function sizeOfCard(size) {
-    const [cols, rows, floors] = String(size || '').split('x').map(Number);
-    return floors ? cols + ' × ' + rows + ' casas · ' + ctx.plural(floors, 'andar', 'andares') : '';
+    const [cols, rows, floors, blocks] = String(size || '').split('x').map(Number);
+    return floors ? [cols + ' × ' + rows + ' casas', ctx.plural(floors, 'andar', 'andares')].concat(blocks > 1 ? blocks + ' blocos' : []).join(' · ') : '';
   }
-  const storeScene = (own, card, scene) => own.saveMap(Object.assign({}, card, { name: scene.name, thumb: sceneThumb(scene), size: sceneSize(scene) }), M.packScene(scene));
+  // Tamanhos que as regras do banco aceitam, em caracteres: um mapa do perfil e as linhas de um andar de mesa
+  const FULL = { map: 900000, rows: 45000 };
+  async function storeScene(own, card, scene) { // scene fora do espaço de trabalho (M.trim)
+    const body = M.packScene(scene);
+    if (body.length > FULL.map) throw fail('O desenho passou do que cabe num mapa só. Passe um bloco para outro mapa: ícone Blocos, Virar mapa.');
+    return own.saveMap(Object.assign({}, card, { name: scene.name, thumb: sceneThumb(scene), size: sceneSize(scene) }), body);
+  }
   async function fetchScene(id) { // mapa salvo, já no formato de hoje
     const card = await bank.map(id);
     if (!card) throw fail('Este mapa não existe mais.');
@@ -801,17 +811,17 @@
     try { draft = JSON.parse(localStorage.getItem(draftKey)); } catch (e) { /* rascunho ilegível: fica o salvo */ }
     const recovered = Boolean(draft && draft.at > asset.updatedAt);
     const from = recovered ? draft.data : asset.data;
-    const scene = M.openScene(from);
+    const scene = M.openScene(from, true);
     let dirty = recovered;
     let version = 0;
     let timer = 0;
-    const keepDraft = () => { try { localStorage.setItem(draftKey, '{"at":' + Date.now() + ',"data":' + M.packScene(scene) + '}'); } catch (e) { /* sem espaço: vale a nuvem */ } };
+    const keepDraft = () => { try { localStorage.setItem(draftKey, '{"at":' + Date.now() + ',"data":' + M.packScene(M.trim(scene)) + '}'); } catch (e) { /* sem espaço: vale a nuvem */ } };
     const flush = () => {
       clearTimeout(timer);
       if (!dirty) return saving;
       const at = version;
       ed.status('Salvando...');
-      saving = saving.catch(() => {}).then(() => storeScene(own, { id, folder: asset.folder }, scene)).then(() => {
+      saving = saving.catch(() => {}).then(() => storeScene(own, { id, folder: asset.folder }, M.trim(scene))).then(() => {
         if (at !== version) return; // mudou enquanto salvava: outro salvamento já está marcado
         dirty = false;
         localStorage.removeItem(draftKey);
@@ -832,24 +842,36 @@
     window.addEventListener('pagehide', onHide);
     editor = ed;
     if (recovered) { ctx.toast('Recuperei as últimas mudanças deste aparelho.'); flush(); } else ed.status('Salvo');
-    if (!recovered && from.v !== 2) ctx.toast('Este mapa era do formato antigo e abriu com os materiais novos. O original só muda se você mexer em algo.');
+    if (!recovered && !(from.v >= 2)) ctx.toast('Este mapa era do formato antigo e abriu com os materiais novos. O original só muda se você mexer em algo.');
     if (kit.pending && kit.pending.map === id) ed.stamp(kit.pending.build); // construção escolhida na página Novo mapa
     kit.pending = null;
   }
 
   /* Mesa: ajustes, andares, itens e rolagens são documentos separados, ouvidos ao vivo, e cada mudança
      grava só o que mudou. Móveis e paredes traçadas do mestre vão junto com o andar, em props;
-     o que se mexe durante o jogo e o que os jogadores puseram tem um documento para cada. */
-  const SETTINGS = ['name', 'dark', 'back', 'grid', 'layers', 'groups', 'shown'];
+     o que se mexe durante o jogo e o que os jogadores puseram tem um documento para cada.
+     Na mesa tudo conta do canto do mapa original; no editor esse canto fica no meio do espaço de trabalho. place diz onde, { at: [x, y],
+     frame: a medida do mapa original }, e é sempre o mesmo numa mesa: pintar para fora dele não muda o que já está guardado. */
+  const SETTINGS = ['name', 'dark', 'back', 'grid', 'layers', 'groups', 'blocks', 'shown'];
   const settingsOf = (scene) => Object.fromEntries(SETTINGS.map((k) => [k, scene[k]]));
   const fixed = (it, owner) => (it.k === 'obj' || it.k === 'wall') && (!it.by || it.by === owner);
-  function floorDoc(scene, f, owner) {
-    const props = scene.items.filter((it) => it.f === f.id && fixed(it, owner)).map((it) => M.slimItem(it, ['f', 'by']));
-    const o = M.slimFloor(f);
-    return Object.assign({ bg: '', ox: 0, oy: 0 }, o, { id: undefined, rows: o.rows.join('\n'), props: JSON.stringify(props) });
+  const playable = (it, me) => it.by === me || (it.k === 'token' && it.cat === 'Aliado'); // um jogador mexe nos aliados e no que ele mesmo pôs
+  function settingsAt(patch, [x, y]) { // os ajustes, contando do canto da mesa
+    const o = Object.assign({}, patch);
+    if (o.groups) o.groups = o.groups.map((g) => Object.assign({}, g, { area: M.shiftArea(g.area, -x, -y) }));
+    if (o.blocks) o.blocks = o.blocks.map((b) => M.shiftBox(b, -x, -y));
+    if (o.grid) o.grid = M.gridFrom(o.grid, -x, -y);
+    return o;
   }
+  const itemAt = (it, [x, y]) => M.slide(it, -x, -y);
+  function floorDoc(scene, f, owner, { at, frame }) {
+    const props = scene.items.filter((it) => it.f === f.id && fixed(it, owner)).map((it) => M.slimItem(itemAt(it, at), ['f', 'by']));
+    const o = M.floorInFrame(f, at, frame);
+    return Object.assign({ bg: '' }, o, { id: undefined, rows: M.packRows(o.rows), props: JSON.stringify(props) });
+  }
+  const tooFull = (f, { at, frame }) => (M.packRows(M.floorInFrame(f, at, frame).rows).length > FULL.rows ? f.name + ' tem desenho demais para uma mesa só. Passe um bloco para outra mesa ou para outro andar.' : '');
   // Operações do editor viram gravações. scene é a cena já mudada
-  function tableWrites(base, scene, owner, ops) {
+  function tableWrites(base, scene, owner, ops, place) {
     const floors = new Set();
     const writes = [];
     const touch = (it) => { if (it && fixed(it, owner)) floors.add(it.f); };
@@ -858,14 +880,18 @@
       if (op.t !== 'item') return;
       touch(op.before);
       touch(op.after);
-      if (op.after && !fixed(op.after, owner)) writes.push({ path: base + '/items/' + op.id, data: op.after });
+      if (op.after && !fixed(op.after, owner)) writes.push({ path: base + '/items/' + op.id, data: itemAt(op.after, place.at) });
       else if (op.before && !fixed(op.before, owner)) writes.push({ path: base + '/items/' + op.id, data: null });
     });
-    return scene.floors.filter((f) => floors.has(f.id)).map((f) => ({ path: base + '/floors/' + f.id, data: floorDoc(scene, f, owner) })).concat(writes);
+    return scene.floors.filter((f) => floors.has(f.id)).map((f) => ({ path: base + '/floors/' + f.id, data: floorDoc(scene, f, owner, place) })).concat(writes);
   }
 
-  async function createTable(from) {
+  async function createTable(from) { // fora do espaço de trabalho
     const scene = B.clone(from);
+    const { cols, rows } = M.sizeOf(scene.floors[0]);
+    const place = { at: [0, 0], frame: [cols, rows] };
+    const full = scene.floors.map((f) => tooFull(f, place)).find(Boolean);
+    if (full) throw fail(full);
     scene.shown = mainFloor(scene).id;
     scene.items.forEach((it) => { delete it.by; }); // tudo passa a ser de quem mestra
     let code = '';
@@ -873,7 +899,7 @@
     const { owner } = await bank.account();
     const base = 'mapTables/' + code;
     await bank.store.batch([{ path: base, data: Object.assign(settingsOf(scene), { v: 2, owner, createdAt: Date.now() }) }].concat(
-      tableWrites(base, scene, owner, scene.floors.map((f) => ({ t: 'floor', id: f.id, after: f })).concat(scene.items.map((it) => ({ t: 'item', id: it.id, after: it }))))));
+      tableWrites(base, scene, owner, scene.floors.map((f) => ({ t: 'floor', id: f.id, after: f })).concat(scene.items.map((it) => ({ t: 'item', id: it.id, after: it }))), place)));
     await bank.rememberTable({ code, name: scene.name, gm: true });
     ctx.go('mapas', code);
   }
@@ -888,7 +914,8 @@
     const live = { table: null, floors: null, items: null, rolls: null };
     let ed = null;
     let stale = false; // o que está gravado é de um formato antigo, e aqui aparece já convertido
-    let moved = {}; // quanto andaram os itens de cada andar na conversão: { id do andar: [dx, dy] }
+    let place = null; // onde fica o canto dela no espaço de trabalho
+    let moved = {}; // quanto andaram os itens de cada andar do que está guardado até o editor: { id do andar: [dx, dy] }
     const stop = () => { stops.forEach((f) => f()); stops.length = 0; };
     const quit = (text) => { stop(); if (mine !== turn) return; if (ed) { ed.destroy(); editor = null; ctx.fullScreen(false); } message(text); };
     const onFail = (err) => quit(friendly(err));
@@ -897,7 +924,7 @@
     const openFloor = (d) => {
       const old = read.get(d.id) || {};
       const props = d.props || '[]';
-      const now = { rows: d.rows, grid: old.rows === d.rows ? old.grid : d.rows.split('\n'), props, items: old.props === props ? old.items : JSON.parse(props).map((o) => M.fullItem(o, { f: d.id })) };
+      const now = { rows: d.rows, grid: old.rows === d.rows ? old.grid : M.readRows(d.rows), props, items: old.props === props ? old.items : JSON.parse(props).map((o) => M.fullItem(o, { f: d.id })) };
       read.set(d.id, now);
       const f = Object.assign({}, d, { rows: now.grid });
       delete f.props;
@@ -911,15 +938,16 @@
       const legacy = live.table.v !== 2 && !live.floors.some((f) => /[a-z]/.test(f.rows.join('')));
       let border = 0; // casas que a conversão abriu em volta do mapa
       if (legacy) { scene = M.upgrade(Object.assign(scene, { theme: live.table.theme })); border = (scene.floors[0].rows.length - live.floors[0].rows.length) / 2; }
-      const done = M.tidy(Object.assign(scene, { v: 2, back: scene.back || '' }));
+      const done = M.tidy(Object.assign(scene, { v: 2, back: scene.back || '' }), true);
       stale = legacy || done.changed;
-      moved = Object.fromEntries(live.floors.map((f) => [f.id, (done.moved[f.id] || [0, 0]).map((n) => n + border)]));
-      return done.scene;
+      place = { at: done.at, frame: done.frame };
+      moved = Object.fromEntries(live.floors.map((f) => [f.id, (done.moved[f.id] || [0, 0]).map((n, i) => n + border + done.at[i])]));
+      return live.table.owner === me ? done.scene : M.withoutHidden(done.scene, (it) => playable(it, me));
     };
     // Mesa do formato antigo: quem mestra grava tudo convertido, de uma vez, ao abrir
     const convert = (scene) => store.batch(
-      tableWrites(base, scene, me, scene.floors.map((f) => ({ t: 'floor', id: f.id, after: f })).concat(scene.items.map((it) => ({ t: 'item', id: it.id, after: it }))))
-        .concat({ path: base, data: Object.assign(settingsOf(scene), { v: 2, owner: live.table.owner, createdAt: live.table.createdAt || Date.now() }) })
+      tableWrites(base, scene, me, scene.floors.map((f) => ({ t: 'floor', id: f.id, after: f })).concat(scene.items.map((it) => ({ t: 'item', id: it.id, after: it }))), place)
+        .concat({ path: base, data: Object.assign(settingsAt(settingsOf(scene), place.at), { v: 2, owner: live.table.owner, createdAt: live.table.createdAt || Date.now() }) })
         .concat(scene.items.filter((it) => fixed(it, me) && live.items.some((d) => d.id === it.id)).map((it) => ({ path: base + '/items/' + it.id, data: null }))));
     const sync = () => {
       if (mine !== turn || !live.table || !live.floors || !live.floors.length || !live.items) return;
@@ -932,12 +960,13 @@
       ed = editor = kit.createEditor({
         kind: 'table', id: code, gm, scene, me,
         async persist(ops, now) {
-          const patch = Object.assign({}, ...ops.filter((op) => op.t === 'set').map((op) => op.after));
-          const back = (it) => { const [dx, dy] = (it && moved[it.f]) || [0, 0]; return dx || dy ? Object.assign({}, it, { x: it.x - dx, y: it.y - dy }) : it; }; // quem joga grava na medida que está guardada
-          const writes = gm ? tableWrites(base, now, owner, ops) : ops.filter((op) => op.t === 'item').map((op) => ({ path: base + '/items/' + op.id, data: back(op.after) }));
+          const patch = settingsAt(Object.assign({}, ...ops.filter((op) => op.t === 'set').map((op) => op.after)), place.at);
+          const writes = gm ? tableWrites(base, now, owner, ops, place)
+            : ops.filter((op) => op.t === 'item').map(({ id, after }) => ({ path: base + '/items/' + id, data: after && itemAt(after, moved[after.f] || place.at) })); // quem joga grava na medida que está guardada
           if (Object.keys(patch).length) writes.unshift({ path: base, data: patch, merge: true }); // tudo num lote: o andar e a estrutura dele chegam juntos
           if (writes.length) await store.batch(writes);
         },
+        refuse: (ops) => ops.filter((op) => op.t === 'floor' && op.after).map((op) => tooFull(op.after, place)).find(Boolean),
         roll: (r, who) => store.set(base + '/rolls/' + B.newId(), { by: ctx.profile().name || 'Alguém', who: who || '', label: r.label, detail: r.detail, total: r.total, flag: r.flag || '', at: Date.now() }),
         close: stop
       });
@@ -1024,7 +1053,7 @@
     get ctx() { return ctx; }, get h() { return h; }, get root() { return root; }, get bank() { return bank; },
     pending: null, // construção que espera um mapa abrir: { map, build }
     motion, num, same, plain, fail, report, run, icon, button, primary, ghost, danger, iconButton, field, textInput, numberInput, slider, colorInput, select, check, row, refill, segmented, group, swatches, tiles,
-    pickFiles, pickImage, getImage, pieceThumb, figureThumb, materialThumb, assetThumb, metres, sizeText, sizeOfCard, friendly, modal, ask, soon, itemForm, loading, newScene, mainFloor, sceneThumb, saveNewMap, storeScene, fetchScene, createTable, settingsOf
+    pickFiles, pickImage, getImage, pieceThumb, figureThumb, materialThumb, assetThumb, metres, sizeText, sizeOfCard, friendly, modal, ask, soon, itemForm, loading, newScene, mainFloor, sceneThumb, saveNewMap, storeScene, fetchScene, createTable, settingsOf, playable
   };
   window.VORTEX_MAPAS = { init, show, leave, kit };
 })();

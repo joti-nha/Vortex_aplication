@@ -16,27 +16,32 @@
 
   /* ---------- 1. PLANTA ----------
      Um andar bem pequeno, com a cor de cada piso e parede e a sombra dos móveis. Custa muito menos que desenhar o mapa.
-     box: só este pedaço, { x, y, w, h } em casas */
-  function planOf(rows, items, box) {
-    const px = 2; // pixels por casa
+     box: só este pedaço, { x, y, w, h } em casas. frames: as molduras dos blocos, que aparecem mesmo vazias */
+  function planOf(rows, items, box, frames) {
     const q = box || { x: 0, y: 0, w: rows[0].length, h: rows.length };
+    const px = Math.min(2, 600 / Math.max(q.w, q.h)); // pixels por casa
     const cv = h('canvas', 'mp-planlet');
-    cv.width = q.w * px;
-    cv.height = q.h * px;
+    cv.width = Math.ceil(q.w * px);
+    cv.height = Math.ceil(q.h * px);
     cv.setAttribute('aria-hidden', 'true');
     const c = cv.getContext('2d');
-    c.translate(-q.x * px, -q.y * px);
-    rows.forEach((line, y) => {
-      if (y < q.y || y >= q.y + q.h) return;
-      for (let from = 0, x = 1; x <= line.length; x++) { // casas iguais seguidas saem numa faixa só
-        if (line[x] === line[from]) continue;
+    c.scale(px, px);
+    c.translate(-q.x, -q.y);
+    c.fillStyle = 'rgba(150, 175, 200, 0.16)';
+    (frames || []).forEach((b) => c.fillRect(b.x, b.y, b.w, b.h));
+    const p = M.paintedIn(rows);
+    const [x0, x1] = p ? [Math.max(q.x, p.x0), Math.min(q.x + q.w, p.x1)] : [0, 0];
+    for (let y = p ? Math.max(q.y, p.y0) : 0; p && y < Math.min(q.y + q.h, p.y1); y++) {
+      const line = rows[y];
+      for (let from = x0, x = x0 + 1; x <= x1; x++) { // casas iguais seguidas saem numa faixa só
+        if (x < x1 && line[x] === line[from]) continue;
         const mat = ART.FLOORS[line[from]] || ART.WALLS[line[from]];
-        if (mat) { c.fillStyle = mat.color; c.fillRect(from * px, y * px, (x - from) * px, px); }
+        if (mat) { c.fillStyle = mat.color; c.fillRect(from, y, x - from, 1); }
         from = x;
       }
-    });
+    }
     c.fillStyle = 'rgba(8, 14, 20, 0.5)';
-    (items || []).forEach((it) => { if (it.k === 'obj') { const b = M.boundsOf(it); c.fillRect(b.x * px, b.y * px, b.w * px, b.h * px); } });
+    (items || []).forEach((it) => { if (it.k === 'obj') { const b = M.boundsOf(it); c.fillRect(b.x, b.y, b.w, b.h); } });
     return cv;
   }
 
@@ -47,7 +52,7 @@
   // Cartão com a forma da medida. O lado maior cresce com a raiz do tamanho: assim Sala e Distrito cabem no mesmo quadro
   function sizeCard(name, cols, rows, fn) {
     const long = Math.max(cols, rows);
-    const side = 13 + 31 * Math.sqrt(long / M.MAX_SIDE);
+    const side = 13 + 31 * Math.sqrt(Math.min(1, long / M.MAX_SIDE));
     const shape = h('span', 'mp-sizecard__shape');
     shape.style.width = Math.round((side * cols) / long) + 'px';
     shape.style.height = Math.round((side * rows) / long) + 'px';
@@ -131,6 +136,15 @@
       iconButton('plus', 'Mais espaço ' + SIDES[side], () => fn(side, 1)), iconButton('minus', 'Menos espaço ' + SIDES[side], () => fn(side, -1)))), h('div', 'mp-grow__plan', plan));
   }
 
+  // Botão de ação de um painel: o desenho em cima e o nome embaixo
+  function actButton(look, text, title, fn, off) {
+    const b = button(icon(look), 'mp-way', fn);
+    b.append(h('span', '', text));
+    b.title = title;
+    b.disabled = Boolean(off);
+    return b;
+  }
+
   /* ---------- 4. ANDARES ----------
      Um andar na lista, como a linha de uma camada. o: { name, note, plan: planta pequena, on: é o escolhido, off: está escondido,
      pick: o que o clique faz (sem ele, a linha só mostra), before e after: botões de cada lado } */
@@ -163,5 +177,5 @@
     return { node, show };
   }
 
-  Object.assign(K, { planOf, sizePicker, anchorPicker, shiftFor, sidePicker, floorRow, levelStack });
+  Object.assign(K, { planOf, sizes: SIZES, sizeCard, sizePicker, anchorPicker, shiftFor, sidePicker, actButton, floorRow, levelStack });
 })();

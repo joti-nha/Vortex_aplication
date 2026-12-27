@@ -96,14 +96,15 @@
     for (const [a, b] of AROUND) { const ch = rows[y + b] && rows[y + b][x + a]; if (ch && isFloor(ch)) return ch; }
     return '';
   }
-  function quarter(rows, x, y, a, b) { // a e b: 0 é o lado esquerdo ou de cima da casa; 1, o outro
-    const [cols, count] = [rows[0].length, rows.length];
-    if (x < 0) { x = 0; a = 0; } else if (x >= cols) { x = cols - 1; a = 1; } // fora do mapa, a borda continua igual
-    if (y < 0) { y = 0; b = 0; } else if (y >= count) { y = count - 1; b = 1; }
+  // Onde o mapa acaba: [x0, y0, x1, y1]. É a borda das linhas ou, na imagem de um bloco só, a caixa dele
+  const edgeOf = (o) => o.edge || [0, 0, o.rows[0].length, o.rows.length];
+  function quarter(rows, x, y, a, b, [x0, y0, x1, y1]) { // a e b: 0 é o lado esquerdo ou de cima da casa; 1, o outro
+    if (x < x0) { x = x0; a = 0; } else if (x >= x1) { x = x1 - 1; a = 1; } // fora do mapa, a borda continua igual
+    if (y < y0) { y = y0; b = 0; } else if (y >= y1) { y = y1 - 1; b = 1; }
     const ch = rows[y][x];
     if (isFloor(ch)) return ch;
     if (!isWall(ch)) return '';
-    const raw = (i, j) => (y + j >= 0 && y + j < count && x + i >= 0 && x + i < cols ? rows[y + j][x + i] : '');
+    const raw = (i, j) => (y + j >= y0 && y + j < y1 && x + i >= x0 && x + i < x1 ? rows[y + j][x + i] : '');
     const [sx, sy] = [a ? 1 : -1, b ? 1 : -1];
     const near = [raw(sx, 0), raw(0, sy), raw(sx, sy)];
     return near.slice(0, 2).find(isFloor) || (near.every(isWall) ? floorUnder(rows, x, y) || (wallOf(ch).leaves ? 'n' : '') : near.slice(0, 2).every(isWall) && isFloor(near[2]) ? near[2] : '');
@@ -112,17 +113,17 @@
   /* O piso de cada pixel das casas x0,y0 a x0+nx,y0+ny, com meia casa de sobra em volta: { px: códigos das letras (0 é o vazio),
      wide, busy: o que se encontra em cada casa (0 é piso liso), at(x, y, a, b): o piso de um quarto de casa } */
   const [DRY, SOAKED, MADES, WETS] = [1 << MADE | 1 << WILD, 1 << WET, 16, 32]; // bits de busy: tem piso seco, tem líquido, tem dois pisos feitos, tem dois líquidos
-  function landOf(rows, x0, y0, nx, ny) {
+  function landOf(rows, x0, y0, nx, ny, edge) {
     const wide = (nx + 1) * SIDE;
     const px = new Uint8Array(wide * (ny + 1) * SIDE);
     const busy = new Uint8Array(nx * ny);
     const across = (nx + 2) * 2;
     const parts = new Uint8Array(across * (ny + 2) * 2); // o piso de cada quarto de casa
     for (let y = 0; y < ny + 2; y++) for (let x = 0; x < nx + 2; x++) {
-      const row = rows[y + y0 - 1];
-      const ch = row && row[x + x0 - 1];
+      const [i, j] = [x + x0 - 1, y + y0 - 1];
+      const ch = i >= edge[0] && j >= edge[1] && i < edge[2] && j < edge[3] ? rows[j][i] : '';
       const plain = ch && isFloor(ch) ? ch.charCodeAt(0) : 0;
-      for (let b = 0; b < 2; b++) for (let a = 0; a < 2; a++) parts[(y * 2 + b) * across + x * 2 + a] = plain || quarter(rows, x + x0 - 1, y + y0 - 1, a, b).charCodeAt(0) || 0;
+      for (let b = 0; b < 2; b++) for (let a = 0; a < 2; a++) parts[(y * 2 + b) * across + x * 2 + a] = plain || quarter(rows, i, j, a, b, edge).charCodeAt(0) || 0;
     }
     for (let y = 0; y <= ny; y++) for (let x = 0; x <= nx; x++) { // cada canto da grade, com as quatro casas em volta dele
       const i = (y * 2 + 1) * across + x * 2 + 1;
@@ -182,13 +183,14 @@
 
   /* ---------- 3. CHÃO ----------
      Desenha as casas x0,y0 a x0+nx,y0+ny do andar no contexto out, com a casa x0,y0 em 0,0.
-     o: { rows, gaps: casas com porta ("x,y"), bare: vazio transparente, stars: vazio com estrelas } */
+     o: { rows, gaps: casas com porta ("x,y"), bare: vazio transparente, stars: vazio com estrelas, edge: veja edgeOf } */
   function paintGround(out, o, x0, y0, nx, ny) {
     const { rows } = o;
     nx = Math.min(nx, rows[0].length - x0);
     ny = Math.min(ny, rows.length - y0);
-    const land = landOf(rows, x0, y0, nx, ny);
-    const cell = (x, y) => (rows[y] && rows[y][x]) || '';
+    const edge = edgeOf(o);
+    const land = landOf(rows, x0, y0, nx, ny, edge);
+    const cell = (x, y) => (x >= edge[0] && y >= edge[1] && x < edge[2] && y < edge[3] ? rows[y][x] : '');
     for (let y = 0; y < ny; y++) for (let x = 0; x < nx; x++) if (seen(cell, x + x0, y + y0)) land.busy[y * nx + x] |= 1;
     out.save();
     out.translate(-x0 * SIDE, -y0 * SIDE);
@@ -219,7 +221,7 @@
       for (let y = y0; y <= y0 + ny; y++) for (let x = x0; x <= x0 + nx; x++) stake(x, y, cell);
     });
     out.restore();
-    paintWalls(out, o, x0, y0, nx, ny, land);
+    paintWalls(out, o, x0, y0, nx, ny, land, edge, cell);
   }
 
   // O que cada líquido faz com a beira. edge: a linha da margem · soak: a cor que a terra perto dele pega · far: até quantos pixels
@@ -370,9 +372,8 @@
     return luck < foot.much * (beside ? 0.75 : 0.45) + (foot.grain ? 0.05 : 0) ? (beside ? foot.soft : foot.over) : 0;
   }
   // Rocha bruta: a mesma conta da borda dos pisos naturais, com cantos redondos e a beirada torta
-  function carve(rows, gaps, mask, wide, x0, y0, nx, ny) {
-    const [cols, count] = [rows[0].length, rows.length];
-    const rock = (x, y) => { const ch = rows[Math.max(0, Math.min(count - 1, y))][Math.max(0, Math.min(cols - 1, x))]; return isWall(ch) && wallOf(ch).rough ? LIST.indexOf(ch) + 1 : 0; };
+  function carve(rows, gaps, mask, wide, x0, y0, nx, ny, edge) {
+    const rock = (x, y) => { const ch = rows[Math.max(edge[1], Math.min(edge[3] - 1, y))][Math.max(edge[0], Math.min(edge[2] - 1, x))]; return isWall(ch) && wallOf(ch).rough ? LIST.indexOf(ch) + 1 : 0; };
     for (let y = y0; y <= y0 + ny; y++) for (let x = x0; x <= x0 + nx; x++) {
       const four = [rock(x - 1, y - 1), rock(x, y - 1), rock(x - 1, y), rock(x, y)];
       const v = four.find(Boolean);
@@ -390,9 +391,8 @@
     }
     if (gaps) for (let y = y0 - 1; y <= y0 + ny; y++) for (let x = x0 - 1; x <= x0 + nx; x++) if (gaps.has(x + ',' + y) && rock(x, y)) for (let j = 0; j < SIDE; j++) { const i = ((y - y0 + 1) * SIDE + j) * wide + (x - x0 + 1) * SIDE; mask.fill(0, i, i + SIDE); } // na porta a rocha é cortada reta
   }
-  function paintWalls(out, o, x0, y0, nx, ny, land) {
+  function paintWalls(out, o, x0, y0, nx, ny, land, edge, raw) {
     const { rows, gaps } = o;
-    const raw = (x, y) => (rows[y] && rows[y][x]) || '';
     const wide = (nx + 2) * SIDE;
     const mask = new Uint8Array(wide * (ny + 2) * SIDE);
     const fill = (a, b, w, h, v) => { for (let j = b; j < b + h; j++) mask.fill(v, j * wide + a, j * wide + a + w); };
@@ -421,7 +421,7 @@
       [[-1, -1, l, u, 0, 0], [1, -1, e, u, 16 - p, 0], [-1, 1, l, d, 0, 16 - p], [1, 1, e, d, 16 - p, 16 - p]].forEach(([a, b, h, k, i, j]) => { if (h === p && k === p && pad(a, b) === p) fill(X + i, Y + j, p, p, v); });
     }
     if (!any) return;
-    if (rocks) carve(rows, gaps, mask, wide, x0, y0, nx, ny);
+    if (rocks) carve(rows, gaps, mask, wide, x0, y0, nx, ny, edge);
     const cv = canvas(nx * SIDE, ny * SIDE);
     const ctx = cv.getContext('2d');
     const img = ctx.createImageData(cv.width, cv.height);
