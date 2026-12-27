@@ -3,7 +3,8 @@
    Onde a aba Mapas guarda as coisas, no Firebase do Vortex ou neste aparelho
    (modo local), e os packs iniciais, que vêm no código e não gastam leituras.
 
-   profiles/{código}/mapData/account      { owner, tables: [{ code, name, gm }], packs: [id], sizes: [{ name, cols, rows }] }
+   profiles/{código}/mapData/account      { owner, tables: [{ code, name, gm }], packs: [id], sizes: [{ name, cols, rows }],
+                                            favs: [id da Busca], recents: [id da Busca, do último usado para trás] }
    profiles/{código}/mapAssets/{id}       token, objeto, conjunto ou construção; de um mapa, só o cartão
    profiles/{código}/mapBodies/{id}       { body } conteúdo do mapa, baixado só quando ele abre
    mapTables/{código da mesa}             ajustes da mesa; dentro dela:
@@ -39,11 +40,11 @@
       set: (path, data) => fs.doc(path).set(clone(data)),
       merge: (path, data) => fs.doc(path).set(clone(data), { mergeFields: Object.keys(data) }),
       remove: (path) => fs.doc(path).delete(),
-      // writes: [{ path, data }]; data null apaga
+      // writes: [{ path, data, merge }]; data null apaga, e merge troca só os campos dados
       async batch(writes) {
         for (let i = 0; i < writes.length; i += 400) { // o Firestore aceita até 500 por vez
           const b = fs.batch();
-          writes.slice(i, i + 400).forEach((w) => { if (w.data) b.set(fs.doc(w.path), clone(w.data)); else b.delete(fs.doc(w.path)); });
+          writes.slice(i, i + 400).forEach((w) => { if (w.merge) b.set(fs.doc(w.path), clone(w.data), { mergeFields: Object.keys(w.data) }); else if (w.data) b.set(fs.doc(w.path), clone(w.data)); else b.delete(fs.doc(w.path)); });
           await b.commit();
         }
       },
@@ -81,9 +82,9 @@
     const store = {
       get: async (path) => read(path),
       list: async (path, opts) => list(path, opts),
-      async batch(writes) { writes.forEach((w) => write(w.path, w.data)); notify(writes.map((w) => w.path)); },
+      async batch(writes) { writes.forEach((w) => write(w.path, w.merge ? Object.assign({}, read(w.path), w.data) : w.data)); notify(writes.map((w) => w.path)); },
       set: (path, data) => store.batch([{ path, data }]),
-      merge: (path, data) => store.batch([{ path, data: Object.assign({}, read(path), data) }]),
+      merge: (path, data) => store.batch([{ path, data, merge: true }]),
       remove: (path) => store.batch([{ path, data: null }]),
       watch: (path, cb) => watch(path, () => cb(read(path))),
       watchList: (path, opts, cb) => watch(path, () => cb(list(path, opts)))
@@ -107,32 +108,95 @@
   };
   const openAsset = (d) => ({ id: d.id, kind: d.kind, name: d.name, folder: d.folder || '', thumb: d.thumb || '', size: d.size || '', updatedAt: d.updatedAt || 0, data: d.body ? JSON.parse(d.body) : null });
 
+  const FAVS = 300; // o mesmo limite das regras do Firebase
+  const RECENTS = 60;
+  const KEEP = 60000; // por quanto tempo uma lista já lida vale, para a busca não gastar leituras à toa
   function createBank(store, code) {
     const home = 'profiles/' + code + '/';
+    const accountPath = home + 'mapData/account';
     const images = new Map();
+    const lists = new Map(); // listas já lidas: { at, list }
     let account = null;
+    let opening = null;
+    async function openAccount() {
+      const found = await store.get(accountPath);
+      if (found) return found;
+      const fresh = { owner: newId(), tables: [], packs: [] };
+      try { await store.set(accountPath, fresh); return fresh; } catch (e) { // outra aba ou outro aparelho criou no mesmo instante
+        const now = await store.get(accountPath);
+        if (now) return now;
+        throw e;
+      }
+    }
+    async function kept(key, read) {
+      const old = lists.get(key);
+      if (old && Date.now() - old.at < KEEP) return old.list.slice();
+      const list = await read();
+      lists.set(key, { at: Date.now(), list });
+      return list.slice();
+    }
+
+    // Estrelas e usos daqui que ainda não foram gravados
+    const waiting = { favs: new Map(), used: [], timer: 0 };
+    async function saveMarks() {
+      clearTimeout(waiting.timer);
+      const favs = new Map(waiting.favs);
+      const used = waiting.used.slice();
+      if (!favs.size && !used.length) return;
+      waiting.favs.clear();
+      waiting.used = [];
+      try {
+        await bank.saveAccount((now) => ({
+          favs: Array.from(favs.keys()).filter((id) => favs.get(id)).concat((now.favs || []).filter((id) => !favs.has(id))).slice(0, FAVS),
+          recents: used.concat((now.recents || []).filter((id) => !used.includes(id))).slice(0, RECENTS)
+        }));
+      } catch (e) { // sem internet: tenta de novo com a próxima marca
+        favs.forEach((on, id) => { if (!waiting.favs.has(id)) waiting.favs.set(id, on); });
+        waiting.used = waiting.used.concat(used.filter((id) => !waiting.used.includes(id)));
+        console.warn(e);
+      }
+    }
+    const saveMarksSoon = (ms) => { clearTimeout(waiting.timer); waiting.timer = setTimeout(saveMarks, ms); };
+    window.addEventListener('pagehide', saveMarks);
+
     const bank = {
       store,
-      async account() {
+      async account() { // dois pedidos ao mesmo tempo esperam a mesma resposta: criar duas vezes daria dois donos
         if (account) return account;
-        account = await store.get(home + 'mapData/account');
-        if (!account) {
-          account = { owner: newId(), tables: [], packs: [] };
-          try { await store.set(home + 'mapData/account', account); } catch (e) { account = null; throw e; }
-        }
+        opening = opening || openAccount();
+        try { account = await opening; } finally { opening = null; }
         return account;
       },
-      async saveAccount(patch) { Object.assign(await bank.account(), patch); return store.merge(home + 'mapData/account', patch); },
+      // change(conta) devolve o que muda. Parte do que está gravado agora: outro aparelho pode ter mexido desde que a página abriu
+      async saveAccount(change) {
+        await bank.account();
+        Object.assign(account, await store.get(accountPath));
+        const patch = change(account);
+        Object.assign(account, patch);
+        return store.merge(accountPath, patch);
+      },
       // a mesa mais recente fica em cima
-      async rememberTable(t) { const a = await bank.account(); return bank.saveAccount({ tables: [t].concat(a.tables.filter((x) => x.code !== t.code)).slice(0, 60) }); },
-      async forgetTable(tableCode) { const a = await bank.account(); return bank.saveAccount({ tables: a.tables.filter((x) => x.code !== tableCode) }); },
+      rememberTable: (t) => bank.saveAccount((a) => ({ tables: [t].concat(a.tables.filter((x) => x.code !== t.code)).slice(0, 60) })),
+      forgetTable: (tableCode) => bank.saveAccount((a) => ({ tables: a.tables.filter((x) => x.code !== tableCode) })),
 
-      assets: async (pack) => (await store.list(pack ? 'mapPacks/' + pack + '/assets' : home + 'mapAssets', { where: ['kind', LIBRARY] })).map(openAsset).sort((a, b) => a.name.localeCompare(b.name, 'pt-BR')),
-      saveAsset: async (a, pack) => { const id = a.id || newId(); await store.set((pack ? 'mapPacks/' + pack + '/assets/' : home + 'mapAssets/') + id, packAsset(a)); return id; },
-      removeAsset: (id, pack) => store.remove((pack ? 'mapPacks/' + pack + '/assets/' : home + 'mapAssets/') + id),
+      /* Favoritos e usados há pouco, com os ids da Busca ("peca:caixa", "mapa:beco", "meu:ID"). Mudam na hora na tela e
+         são gravados pouco depois, juntos. Pedem a conta já lida. */
+      isFav: (id) => (waiting.favs.has(id) ? waiting.favs.get(id) : Boolean(account && (account.favs || []).includes(id))),
+      toggleFav(id) { const on = !bank.isFav(id); waiting.favs.set(id, on); saveMarksSoon(1500); return on; },
+      recents: () => waiting.used.concat(((account && account.recents) || []).filter((id) => !waiting.used.includes(id))),
+      use(id) {
+        if (bank.recents()[0] === id) return;
+        waiting.used = [id].concat(waiting.used.filter((x) => x !== id)).slice(0, RECENTS);
+        saveMarksSoon(6000);
+      },
+      saveMarks,
+
+      assets: (pack) => (seedOf(pack) ? Promise.resolve(seedOf(pack).assets.slice()) : kept('assets/' + (pack || ''), async () => (await store.list(pack ? 'mapPacks/' + pack + '/assets' : home + 'mapAssets', { where: ['kind', LIBRARY] })).map(openAsset).sort((a, b) => a.name.localeCompare(b.name, 'pt-BR')))),
+      async saveAsset(a, pack) { const id = a.id || newId(); await store.set((pack ? 'mapPacks/' + pack + '/assets/' : home + 'mapAssets/') + id, packAsset(a)); lists.delete('assets/' + (pack || '')); return id; },
+      async removeAsset(id, pack) { await store.remove((pack ? 'mapPacks/' + pack + '/assets/' : home + 'mapAssets/') + id); lists.delete('assets/' + (pack || '')); },
 
       // mapas: a lista lê só os cartões
-      maps: async () => (await store.list(home + 'mapAssets', { where: ['kind', 'map'] })).map((d) => openAsset(Object.assign(d, { body: '' }))).sort((a, b) => b.updatedAt - a.updatedAt),
+      maps: () => kept('maps', async () => (await store.list(home + 'mapAssets', { where: ['kind', 'map'] })).map((d) => openAsset(Object.assign(d, { body: '' }))).sort((a, b) => b.updatedAt - a.updatedAt)),
       async map(id) { // cartão com o conteúdo em data, ou null
         const d = await store.get(home + 'mapAssets/' + id);
         if (!d || d.kind !== 'map') return null;
@@ -147,9 +211,11 @@
           { path: home + 'mapBodies/' + id, data: { body } },
           { path: home + 'mapAssets/' + id, data: { kind: 'map', name: card.name, folder: card.folder || '', thumb: card.thumb || '', size: card.size, body: '', updatedAt: Date.now() } }
         ]);
+        lists.delete('maps');
         return id;
       },
-      removeMap: (id) => store.batch([{ path: home + 'mapAssets/' + id, data: null }, { path: home + 'mapBodies/' + id, data: null }]),
+      async saveCard(id, patch) { await store.merge(home + 'mapAssets/' + id, patch); lists.delete('maps'); }, // só o cartão: a pasta
+      async removeMap(id) { await store.batch([{ path: home + 'mapAssets/' + id, data: null }, { path: home + 'mapBodies/' + id, data: null }]); lists.delete('maps'); },
 
       async addImage(data) { const id = newId(); await store.set('mapImages/' + id, { data }); images.set(id, data); return 'img:' + id; },
       async imageData(ref) { // "img:ID" vira o conteúdo; endereço comum passa direto
@@ -159,13 +225,21 @@
         return images.get(id);
       },
 
-      myPacks: async () => store.list('mapPacks', { where: ['owner', (await bank.account()).owner] }),
-      publicPacks: () => store.list('mapPacks', { where: ['public', true], limit: 100 }),
-      pack: (id) => store.get('mapPacks/' + id),
-      savePack: (id, data) => store.merge('mapPacks/' + id, Object.assign({ updatedAt: Date.now() }, data)),
+      myPacks: () => kept('packs/mine', async () => store.list('mapPacks', { where: ['owner', (await bank.account()).owner] })),
+      publicPacks: () => kept('packs/public', () => store.list('mapPacks', { where: ['public', true], limit: 100 })),
+      pack: async (id) => seedOf(id) || store.get('mapPacks/' + id),
+      // os packs que entram na busca: os da pessoa e os que ela escolheu usar
+      async usedPacks() {
+        const { packs } = await bank.account();
+        const own = await bank.myPacks();
+        const more = await kept('packs/used/' + packs.join(), () => Promise.all(packs.filter((id) => !own.some((p) => p.id === id)).map((id) => bank.pack(id))));
+        return own.concat(more).filter(Boolean);
+      },
+      async savePack(id, data) { await store.merge('mapPacks/' + id, Object.assign({ updatedAt: Date.now() }, data)); forgetPacks(); },
       async removePack(id) {
         const list = await store.list('mapPacks/' + id + '/assets');
         await store.batch(list.map((a) => ({ path: 'mapPacks/' + id + '/assets/' + a.id, data: null })).concat({ path: 'mapPacks/' + id, data: null }));
+        forgetPacks();
       },
       async removeTable(tableCode) {
         const base = 'mapTables/' + tableCode;
@@ -173,6 +247,7 @@
         await store.batch([].concat(...parts, { path: base, data: null }));
       }
     };
+    const forgetPacks = () => Array.from(lists.keys()).forEach((key) => { if (key.indexOf('packs/') === 0) lists.delete(key); });
     return bank;
   }
 
@@ -198,7 +273,8 @@
   }
 
   /* ---------- 3. PACKS INICIAIS ---------- */
-  const CATEGORIES = ['Aliado', 'Inimigo', 'NPC', 'Criatura'];
+  const TEAM = { Aliado: '#2b7896', Inimigo: '#b8433f', NPC: '#b9792a', Criatura: '#7a4cd0' }; // de que lado um token está, e a cor de cada lado
+  const CATEGORIES = Object.keys(TEAM);
   const NICHES = ['Fantasia', 'Masmorra', 'Natureza', 'Cidade', 'Sci-fi', 'Horror'];
   // nome, pasta, categoria, tamanho, cor, corpo, precisão, essência, perícias, vida, descrição
   const token = (name, folder, cat, size, color, corpo, precisao, essencia, skills, life, note) => ({
@@ -240,6 +316,7 @@
     ] }
   ];
   SEED_PACKS.forEach((p) => { p.seed = true; p.author = 'Vortex'; p.assets.forEach((a, i) => { a.id = p.id + '-' + i; }); });
+  const seedOf = (id) => SEED_PACKS.find((p) => p.id === id) || null;
 
-  window.VORTEX_MAPAS_BANCO = { cloudStore, localStore, createBank, shrinkImage, newId, clone, CATEGORIES, NICHES, SEED_PACKS };
+  window.VORTEX_MAPAS_BANCO = { cloudStore, localStore, createBank, shrinkImage, newId, clone, TEAM, CATEGORIES, NICHES, SEED_PACKS };
 })();
