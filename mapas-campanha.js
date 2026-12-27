@@ -184,6 +184,7 @@
       top: null, // a faixa em cima do mapa (createTop)
       has: (it) => Boolean(at(it)),
       aiming: () => Boolean(C.aim()),
+      dropAim: C.dropAim, // devolve se havia mira
       pick(it) { const a = C.aim(); const ok = a && a.valid.includes(keyOf(it)); if (ok) C.pick(keyOf(it)); return ok; },
       setTags: (it, list) => run(C.saveTags)(keyOf(it), list),
       openTags: (it) => C.openTags(keyOf(it)),
@@ -300,7 +301,7 @@
       if (next !== now) { // a vez mudou: um anel mostra de quem é
         now = next;
         const it = next && tokenOf(next);
-        if (it) ed().flash(it);
+        if (it) ed().flash(it, turn.mine);
       }
     }
     // O que está no mapa: um lutador, pela id, ou a peça que abre uma loja, um armazém ou um saque
@@ -339,7 +340,8 @@
       if (C.aim()) return []; // a mira já diz o que fazer
       if (!turn) return [h('span', 'mp-opt', C.gm ? 'O combate ainda não começou.' : 'O mestre está preparando a cena.'), ghost(C.gm ? 'Preparar' : 'Ver', openDrawer)];
       const at = turn.list.find((x) => x.now);
-      return [h('strong', 'mp-opt', turn.mine ? 'Sua vez, ' + at.name : 'Vez de ' + at.name), (turn.mine ? primary : ghost)(turn.mine || C.gm ? 'Agir' : 'Ver', openDrawer)];
+      const act = () => { openDrawer(); const it = tokenOf(at.id); if (it) ed().flash(it, true); };
+      return [h('strong', 'mp-opt', turn.mine ? 'Sua vez, ' + at.name : 'Vez de ' + at.name), (turn.mine ? primary : ghost)(turn.mine || C.gm ? 'Agir' : 'Ver', act)];
     }
     return { node, draw, renew, find, show, paint, summary };
   }

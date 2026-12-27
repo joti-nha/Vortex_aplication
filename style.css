@@ -4330,6 +4330,7 @@ dt.rule-hot:hover, dt.rule-hot:focus-visible { color: var(--mare, #5ef2ff); }
 @media (min-width: 760px) { .mp-trade__sides { grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); } }
 @media (max-width: 759px) {
   .mp-trade { --cell: 3.55rem; }
+  .mp-trade .cell__label { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; } /* o nome inteiro aparece ao tocar */
   .mp-trade__side .bag { max-height: 27vh; max-height: 27dvh; }
   .mp-trade__pick { position: sticky; z-index: 30; bottom: 3.4rem; margin-inline: -0.25rem; padding: 0.25rem; border-radius: 12px; background: var(--casco); }
 }
@@ -4813,7 +4814,7 @@ button.mp-flr__main, .mp-flr__base { cursor: pointer; }
 }
 
 /* A faixa em cima do mapa: ordem do combate, avisos e mira */
-.mp-top { position: absolute; z-index: 2; inset: 0 0 auto; display: grid; gap: 0.4rem; justify-items: start; padding: 0.5rem 0.6rem 0; pointer-events: none; }
+.mp-top { position: absolute; z-index: 2; inset: 0 0 auto; display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.4rem; justify-items: start; padding: 0.5rem 0.6rem 0; pointer-events: none; }
 .mp-top > * { max-width: 100%; pointer-events: auto; }
 .mp-top:not(:has(> :not([hidden]))) { display: none; }
 .mp-turns { display: flex; align-items: center; gap: 0.35rem; padding: 0.25rem 0.35rem; border: 1px solid var(--linha); border-radius: 12px; background: rgba(var(--casco-rgb), 0.95); }

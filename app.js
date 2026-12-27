@@ -14590,7 +14590,7 @@ const FIREBASE_CONFIG = {
       const cancel = h('button', 'btn btn--ghost btn--sm', 'Cancelar');
       cancel.type = 'button';
       cancel.addEventListener('click', () => { endAim(); renderBattle(); });
-      body = h('div', 'cmd__panel', h('p', 'cmd__aim', '🎯 ' + battle.aim.label + ': escolha o alvo na arena.'), cancel);
+      body = h('div', 'cmd__panel', h('p', 'cmd__aim', '🎯 ' + battle.aim.label + ': escolha o alvo.'), cancel);
     } else if (battle.view === 'slot') body = slotView(actor, list, gm);
     else if (battle.view === 'cfg') body = cfgView(actor, list, gm);
     else if (battle.view === 'itens' && !actor.foe) body = h('div', 'cmd__panel', backBtn(battle.slot ? 'slot' : 'main'), itemsPanel(actor, list));
@@ -18618,6 +18618,7 @@ const FIREBASE_CONFIG = {
       // os alvos de quem está atacando
       aim: () => (battle.aim ? { label: battle.aim.label, valid: battle.aim.valid, shots: battle.aim.shots } : null),
       aimBar: () => aimBar(combatants()),
+      dropAim() { if (!battle.aim) return false; endAim(); renderBattle(); return true; },
       pick(id) { const x = fighter(id); if (x) aimPick(x); },
       // o Combate da campanha dentro do mapa: os mesmos painéis, noutro lugar da tela
       battle: (box) => box.append($('#dock'), $('#battle')),

@@ -1215,7 +1215,7 @@
       if (key === '/') { act(() => openQuick('tudo')); return; }
       if (ev.altKey) return;
       if (key === ' ' && !t.matches('button, a')) { ev.preventDefault(); space = true; stage.classList.add('is-pan'); return; }
-      if (key === 'escape') { act(() => { if (closeMenu()) return; cancelGesture(); if (tool === 'block' || tool === 'shift') { setTool('size', true); return; } if (stamp || tool === 'crop' || storeys.tracing()) { release(); return; } selected = new Set(); setTool('select'); }); return; }
+      if (key === 'escape') { act(() => { if (closeMenu() || (s.camp && s.camp.dropAim())) return; cancelGesture(); if (tool === 'block' || tool === 'shift') { setTool('size', true); return; } if (stamp || tool === 'crop' || storeys.tracing()) { release(); return; } selected = new Set(); setTool('select'); }); return; }
       if (key === 'x') { if (stamp) act(() => turnStamp(ev.shiftKey)); else if (tool === 'door') act(() => { opt.doorTurn = (opt.doorTurn + 1) % 4; draw(); }); else if (selected.size) act(() => turnSelected(ev.shiftKey ? 0 : 1, ev.shiftKey)); return; }
       if ((key === 'delete' || key === 'backspace') && selected.size) { act(removeSelected); return; }
       const arrow = { arrowleft: [-1, 0], arrowright: [1, 0], arrowup: [0, -1], arrowdown: [0, 1] }[key];
@@ -1346,9 +1346,9 @@
     function showDrawer(open) { // só no celular: no PC o painel está sempre à vista
       box.classList.toggle('is-open', open);
       refresh();
-      if (tool === 'size') { resized(); if (!framed(blocks.now())) fit(blocks.now()); } // as alças ficam à vista
+      resized(); // quem mexer na vista logo em seguida já conta com o tamanho novo
+      if (tool === 'size' && !framed(blocks.now())) fit(blocks.now()); // as alças ficam à vista
       if (!open || !selected.size) return;
-      resized();
       const b = M.boundsOf(chosen()[0]); // a gaveta não pode esconder a peça que está sendo ajustada
       const [x, y] = [view.x + (b.x + b.w / 2) * view.s, view.y + (b.y + b.h / 2) * view.s];
       if (x < 20 || y < 20 || x > canvas.clientWidth - 20 || y > canvas.clientHeight - 20) { view.x += canvas.clientWidth / 2 - x; view.y += canvas.clientHeight / 2 - y; }
@@ -2173,7 +2173,11 @@
       },
       // Para a aba Mapa de uma campanha
       scene: () => scene,
-      change, flash,
+      change,
+      flash(it, bring) { // bring: se a peça está fora da vista, a tela vai até ela
+        resized();
+        if (bring && !gesture && !framed(M.boundsOf(it))) centerOn(it); else flash(it);
+      },
       changed() { // algum lutador mudou
         draw();
         bags.refresh();
