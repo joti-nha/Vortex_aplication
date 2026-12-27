@@ -5,7 +5,7 @@
    Os objetos ficam em mapas-pecas.js. Os dois só são baixados quando alguém
    abre a aba Mapas (quem pede é o mapas.js).
    Índice: 1 Tinta · 2 Pisos · 3 Paredes · 4 Chão pronto
-           5 Portas, janelas e escadas · 6 Peça pronta para usar
+           5 Portas, janelas e escadas · 6 Animação · 7 Peça pronta para usar
    ===================================================================== */
 (function () {
   'use strict';
@@ -85,6 +85,8 @@
   }
   function inset(x, y, w, h, col) { r(x, y, w, h, col); bevel(x, y, w, h, tom(col, -0.4), tom(col, 0.16)); } // rebaixo
   const sun = () => [lit[3] ? -1 : 1, lit[0] ? -1 : 1]; // para que lado do desenho fica a luz
+  let now = 0;
+  const frame = () => now; // qual quadro da animação está sendo desenhado; 0 é a peça parada
   function disc(x, y, d, col) { // tampo redondo com contorno e luz
     const sx = lit[3] ? 0 : 1;
     const sy = lit[0] ? 0 : 1;
@@ -526,11 +528,44 @@
     .forEach(([kind, list]) => list.forEach((id) => { DOORS[id].kind = kind; }));
   Object.values(DOORS).filter((d) => d.wall).forEach((d) => { d.block = d.id === 'cela' || d.see ? { move: 1, sight: 0, light: 0, shot: 0 } : FULL; });
 
-  /* ---------- 6. PEÇA PRONTA PARA USAR ----------
+  /* ---------- 6. ANIMAÇÃO ----------
+     O relógio do mapa (t) anda 4 vezes por segundo. MOTION são os jeitos de uma peça se mexer (def.anim): pick(t, seed)
+     diz qual dos desenhos dela mostrar, de 2 a 4, e o 0 é o da peça parada. power: a força da luz em cada desenho. */
+  const MOTION = {
+    fogo: { pick: (t, seed) => Math.floor(hash(t, seed, 7) * 3), power: [1, 0.86, 0.93] },
+    tela: { pick: (t, seed) => Math.floor(t / 3 + seed) % 3, power: [1, 0.9, 0.95] },
+    neon: { pick: (t, seed) => (hash(t, seed, 5) < 0.04 ? 1 : 0), power: [1, 0.3] }, // uma falha de vez em quando
+    giro: { pick: (t) => t % 4, power: [1, 1, 1, 1] },
+    pulso: { pick: (t, seed) => [0, 1, 0, 2][Math.floor(t / 2 + seed) % 4], power: [1, 0.9, 0.8] },
+    alerta: { pick: (t, seed) => Math.floor(t / 2 + seed) % 2, power: [1, 0.15] }
+  };
+  // O que se mexe em cada líquido: [o quê, cor, quantos em 8 × 8 casas]
+  const RIPPLES = { o: ['risco', '#9fd8f2', 64], p: ['risco', '#4a95c4', 48], q: ['bolha', '#ffd27a', 36], r: ['bolha', '#8ff0b0', 36], s: ['brilho', '#e6d2ff', 40] };
+  const ripples = new Map();
+  function ripple(ch, t) { // figura de 8 × 8 casas que se repete por cima do líquido. Cada marca nasce, cresce, encolhe e some
+    const step = Math.floor(t / 2) % 4;
+    if (!ripples.has(ch + step)) {
+      const [kind, col, count] = RIPPLES[ch];
+      const cv = canvas(SIDE * 8, SIDE * 8);
+      paintOn(cv.getContext('2d'), 0, false, () => {
+        for (let i = 0; i < count; i++) {
+          const [x, y] = [3 + Math.floor(hash(i, 0, 110) * 117), 3 + Math.floor(hash(i, 1, 110) * 120)];
+          const age = (step + i) % 4;
+          if (age === 3) continue;
+          if (kind === 'risco') r(x + age, y, [2, 5, 3][age], 1, col);
+          else if (kind === 'bolha') { if (age < 2) { r(x, y, 1 + age, 1 + age, col); if (age) r(x, y, 1, 1, 'w'); } else dots([[x, y - 1], [x + 1, y - 1], [x - 1, y], [x + 2, y], [x - 1, y + 1], [x + 2, y + 1], [x, y + 2], [x + 1, y + 2]], col); } else { const arm = [0, 2, 1][age]; r(x - arm, y, arm * 2 + 1, 1, col); r(x, y - arm, 1, arm * 2 + 1, col); }
+        }
+      });
+      ripples.set(ch + step, cv);
+    }
+    return ripples.get(ch + step);
+  }
+
+  /* ---------- 7. PEÇA PRONTA PARA USAR ----------
      Objetos: mapas-pecas.js acrescenta em PIECES e GROUPS. Cada um tem { id, name, grp, w, h (casas), d(W, H, o) } e pode ter
      up (0 no chão, 1 baixo, 2 móvel, 4 alto: tamanho da sombra), grow (redesenha em qualquer tamanho), tints (cores),
      n (desenhos sorteados), light { r, c, p } (já vem aceso) e tall (barra a luz e a visão). A frente fica virada para baixo.
-     cover, block, holds e words são os dados de jogo e de busca, no fim de mapas-pecas.js. */
+     cover, block, holds, words e anim (como ela se mexe) ficam no fim de mapas-pecas.js. */
   const PIECES = {};
   const GROUPS = [];
   function addPieces(id, name, list) { GROUPS.push({ id, name }); Object.keys(list).forEach((key) => { PIECES[key] = Object.assign({ id: key, grp: id, w: 1, h: 1, up: 2 }, list[key]); }); }
@@ -561,7 +596,7 @@
     const rot = ((Math.round((o.rot || 0) / 5) * 5) % 360 + 360) % 360;
     const seed = def.n ? Math.abs(o.seed || 0) % def.n : 0;
     const dye = def.dyes ? Object.fromEntries(Object.entries(def.dyes).map(([part, list]) => [part, list[((o.dye && o.dye[part]) || 0) % list.length]])) : null; // cores de um boneco
-    const key = [def.id, W, H, rot, o.flip ? 1 : 0, o.tint || 0, seed, o.state || '', o.gm ? 1 : 0, dye ? Object.values(dye).join() : ''].join('|');
+    const key = [def.id, W, H, rot, o.flip ? 1 : 0, o.tint || 0, seed, o.state || '', o.gm ? 1 : 0, dye ? Object.values(dye).join() : '', o.frame || 0].join('|');
     if (sprites.has(key)) return sprites.get(key);
     if (sprites.size > 1500) sprites.clear();
     const turn = Math.round(rot / 90) % 4;
@@ -570,7 +605,9 @@
     const ctx = flat.getContext('2d');
     ctx.translate(EDGE, EDGE);
     const tint = def.tints ? def.tints[(o.tint || 0) % def.tints.length] : o.tint || '#8d99a9';
+    now = o.frame || 0;
     paintOn(ctx, turn, o.flip, () => def.d(W, H, { tint, seed, dye, state: o.state || 'closed', gm: o.gm }));
+    now = 0;
     // vira em quartos de volta, sem borrar
     const odd = turn % 2;
     let cw = odd ? flat.height : flat.width;
@@ -659,7 +696,7 @@
   }
 
   window.VORTEX_MAPAS_ARTE = {
-    SIDE, PAL, FLOORS, WALLS, DOORS, STATES, PIECES, GROUPS, isFloor, isWall, hash, tom, canvas, paintGround, sprite, ring, material, addPieces,
-    brush: { K, SHADE, r, dots, inside, oval, line, bevel, slab, inset, disc, glow, stripes, text, sun, tom, hash }
+    SIDE, PAL, FLOORS, WALLS, DOORS, STATES, PIECES, GROUPS, isFloor, isWall, hash, tom, canvas, paintGround, sprite, ring, material, addPieces, MOTION, ripple,
+    brush: { K, SHADE, r, dots, inside, oval, line, bevel, slab, inset, disc, glow, stripes, text, sun, frame, tom, hash }
   };
 })();

@@ -70,6 +70,8 @@
     let hover = null;
     let space = false;
     let queued = false;
+    let instant = 0; // relógio das animações: anda enquanto há algo se mexendo à vista
+    let waiting = 0;
     let rolls = null;
     let stamp = null; // o que o ponteiro carrega: { items, w, h } ou { build }
     let lastTap = { id: '', at: 0 };
@@ -250,7 +252,9 @@
     }
     const css = (name, fallback) => getComputedStyle(canvas).getPropertyValue(name).trim() || fallback;
 
+    function setMotion(on) { K.motion.set(on); draw(); }
     function paint() {
+      const start = performance.now();
       const ratio = ratioNow();
       const w = canvas.clientWidth;
       const hh = canvas.clientHeight;
@@ -265,7 +269,7 @@
         floors: rows ? scene.floors.map((f) => (f.id === floorId ? Object.assign({}, f, { rows }) : f)) : scene.floors,
         items: ghosts.length ? scene.items.concat(ghosts.map((it, i) => Object.assign({ z: 1e9 + i, l: scene.layers[0].id }, it, { id: 'ghost' + i, f: floorId }))) : scene.items
       }) : scene;
-      paintScene(c, shown, { view, ratio, floorId, gm: s.gm, dimDark: true, lift });
+      const next = paintScene(c, shown, { view, ratio, floorId, gm: s.gm, dimDark: true, lift, t: K.motion.on() ? instant : undefined });
       c.setTransform(ratio * view.s, 0, 0, ratio * view.s, ratio * view.x, ratio * view.y);
       const px = 1 / view.s;
       const [accent, good, bad] = [css('--ambar', '#f0b85a'), '#5fd38a', '#ff6b57'];
@@ -302,6 +306,8 @@
           draw();
         } else found = null;
       }
+      // até 4 quadros por segundo. Num aparelho lento a espera cresce, para a animação nunca passar de um décimo do tempo dele
+      if (next && !waiting) waiting = setTimeout(() => { waiting = 0; instant += next; draw(); }, Math.max(250 * next, (performance.now() - start) * 10));
       if (g && g.type === 'measure') {
         const { a, b } = g;
         c.strokeStyle = accent;
@@ -1106,6 +1112,8 @@
       if (s.gm && doors.length) list.push(['Abrir todas as portas', 'destrancar', setDoors('open', 'Portas deste andar abertas.'), 'door'], ['Fechar todas as portas', '', setDoors('closed', 'Portas deste andar fechadas.'), 'door'], ['Trancar todas as portas', 'chave', setDoors('locked', 'Portas deste andar trancadas.'), 'lock']);
       if (s.gm && many) scene.floors.filter((f) => f.id !== floorId).forEach((f) => list.push(['Ir para ' + f.name, 'andar ' + f.order + ' subir descer nível', () => goFloor(f.id), f.order > floor().order ? 'up' : 'down']));
       if (s.kind === 'table' && s.gm && floorId !== scene.shown) list.push(['Mostrar este andar aos jogadores', 'mesa', () => setScene({ shown: floorId }), 'eye']);
+      const still = !K.motion.on();
+      list.push([still ? 'Ligar as animações' : 'Parar as animações', 'mexer movimento água fogo neon telas', () => { setMotion(still); ctx.toast(still ? 'Animações ligadas neste aparelho.' : 'Animações paradas neste aparelho.'); }, still ? 'eye' : 'eyeoff']);
       list.push(['Ver o mapa todo', 'enquadrar zoom afastar', fit, 'fit'], ['Procurar neste mapa', 'achar localizar onde está', () => K.soon(() => openQuick('aqui')), 'search']);
       TOOLS.filter((t) => s.gm || !t.gm).forEach((t) => list.push([t.name, 'ferramenta', () => setTool(t.id), t.id]));
       list.push(['Desfazer', 'voltar', back, 'undo'], ['Refazer', '', forth, 'redo']);
@@ -1233,6 +1241,7 @@
           h('h3', 'mp-sub', 'Luz e fundo'),
           field('Escuridão', slider(scene.dark, 0, 1, 0.05, live('dark', (v) => v), (v) => setScene({ dark: v })), 'Com luzes, o resto do mapa some no escuro. Quem mestra ainda enxerga um pouco.'),
           segmented('Onde não há chão', [['', 'Escuro'], ['stars', 'Estrelas']], scene.back || '', (v) => setScene({ back: v })),
+          check('Animar água, fogo, neon e telas (só neste aparelho)', K.motion.on(), setMotion),
           h('h3', 'mp-sub', 'Grade'),
           row(field('Formato', select([['square', 'Quadrada'], ['hex', 'Hexagonal']], g.type, (v) => grid({ type: v }))), field('Cor', colorInput(g.color, (v) => grid({ color: v }))), field('Metros por casa', numberInput(g.unit || 1.5, 0.1, 1000, 0.1, (v) => grid({ unit: v })))),
           field('Força da grade', slider(g.alpha, 0.05, 1, 0.05, live('grid', (v) => Object.assign({}, g, { alpha: v })), (v) => grid({ alpha: v }))),

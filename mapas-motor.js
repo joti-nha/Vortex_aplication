@@ -683,13 +683,25 @@
   const seedOf = (it) => { if (it.seed !== undefined) return it.seed; let n = 7; const s = String(it.id || it.a || ''); for (let i = 0; i < s.length; i++) n = (n * 31 + s.charCodeAt(i)) % 9973; return n; };
 
   const CUTS = { NPC: 2, Inimigo: 4, Criatura: 8 }; // cortes no anel embaixo do boneco; o de um aliado é inteiro
-  function drawItem(c, it, getImage, o) { // o: { gm, wall: cor da parede em volta da porta }
+  // Qual desenho de uma peça animada mostrar no instante t (sem t, a peça fica parada). Luz apagada não se mexe
+  const motionOf = (it, t) => { const d = t === undefined || it.off ? null : defOf(it); return d && d.anim ? art().MOTION[d.anim] : null; };
+  const frameOf = (it, t) => { const m = motionOf(it, t); return m ? m.pick(t, seedOf(it)) : 0; };
+  // Daqui a quantos instantes ela troca de desenho (no máximo 4: depois disso é hora de olhar de novo)
+  function restOf(it, t) {
+    const m = motionOf(it, t);
+    if (!m) return 0;
+    const seed = seedOf(it);
+    let n = 1;
+    while (n < 4 && m.pick(t + n, seed) === m.pick(t, seed)) n++;
+    return n;
+  }
+  function drawItem(c, it, getImage, o) { // o: { gm, wall: cor da parede em volta da porta, t: instante da animação }
     if (it.k === 'light') return;
     const put = (s, zoom) => c.drawImage(s.cv, Math.round(it.x * CELL - (s.w * zoom) / 2) / CELL, Math.round(it.y * CELL - (s.h * zoom) / 2) / CELL, (s.w * zoom) / CELL, (s.h * zoom) / CELL);
     const def = defOf(it);
     if (def) {
       if (looksWall(it, o && o.gm) && !(o && o.gm)) return;
-      put(art().sprite(def, { w: it.w, h: it.h, rot: it.rot, flip: it.flip, tint: it.k === 'door' ? (o && o.wall) || '#8d99a9' : it.tint, seed: seedOf(it), state: it.state, gm: o && o.gm }), 1);
+      put(art().sprite(def, { w: it.w, h: it.h, rot: it.rot, flip: it.flip, tint: it.k === 'door' ? (o && o.wall) || '#8d99a9' : it.tint, seed: seedOf(it), state: it.state, gm: o && o.gm, frame: frameOf(it, o && o.t) }), 1);
       return;
     }
     const figure = figureOf(it);
@@ -884,15 +896,58 @@
     };
   }
 
+  /* O que se mexe por cima dos líquidos. Cada bloco de 32 × 32 casas guarda o contorno das casas de cada líquido, em pixels
+     da arte e com folga na margem; a figura do instante t (ripple, em mapas-arte.js) se repete dentro dele. */
+  function createRipples() {
+    let rows = null;
+    let shapes = new Map();
+    const fills = new Map();
+    const wet = (ch) => Boolean((art().FLOORS[ch] || {}).liquid);
+    function shapeOf(bx, by) {
+      const out = {};
+      for (let y = by; y < Math.min(rows.length, by + BLOCK); y++) {
+        const dry = (x, dy) => { const ch = cellAt(rows, x, y + dy); return ch && ch !== EMPTY && !wet(ch) ? 6 : 0; };
+        for (let x = bx, end = Math.min(rows[0].length, bx + BLOCK); x < end; x++) {
+          const ch = rows[y][x];
+          if (!wet(ch)) continue;
+          const [top, low, from] = [dry(x, -1), dry(x, 1), x];
+          while (x + 1 < end && rows[y][x + 1] === ch && dry(x + 1, -1) === top && dry(x + 1, 1) === low) x++;
+          const left = from * CELL + dry(from - 1, 0);
+          (out[ch] = out[ch] || new Path2D()).rect(left, y * CELL + top, (x + 1) * CELL - dry(x + 1, 0) - left, CELL - top - low);
+        }
+      }
+      return Object.entries(out);
+    }
+    return function drawRipples(c, floor, area, t) { // devolve se há líquido à vista. c: contexto com uma casa por unidade
+      if (rows !== floor.rows) { rows = floor.rows; shapes = new Map(); }
+      let any = false;
+      for (let y = Math.floor(area.y0 / BLOCK) * BLOCK; y < area.y1; y += BLOCK) for (let x = Math.floor(area.x0 / BLOCK) * BLOCK; x < area.x1; x += BLOCK) {
+        const id = x + ',' + y;
+        if (!shapes.has(id)) shapes.set(id, shapeOf(x, y));
+        shapes.get(id).forEach(([ch, path]) => {
+          const img = art().ripple(ch, t);
+          if (!fills.has(img)) fills.set(img, c.createPattern(img, 'repeat'));
+          if (!any) { any = true; c.save(); c.scale(1 / CELL, 1 / CELL); c.imageSmoothingEnabled = false; }
+          c.fillStyle = fills.get(img);
+          c.fill(path);
+        });
+      }
+      if (any) c.restore();
+      return any;
+    };
+  }
+
   // Maior casa, em pixels da tela, que cabe em fits. Tela densa anda de quarto em quarto de zoom, onde os quebrados não se notam;
   // nas outras vale qualquer tamanho, porque o pintor encolhe a cena por inteiro. Quase 1 vira 1, que é mais nítido e mais leve
   const fitSide = (fits, ratio) => (fits <= CELL ? fits : ratio >= 2 ? (Math.floor((fits / CELL) * 4) / 4) * CELL : fits < CELL * 1.15 ? CELL : fits);
 
   /* Um pintor guarda o que é caro de refazer (chão, grade e luzes).
      draw(ctx, cena, opções): view { x, y, s } em pixels; ratio da tela; floorId; gm (vê o que está oculto);
-     lift (itens fora do lugar enquanto são arrastados); plain (sem marcas); now (espera tudo ficar pronto) */
+     lift (itens fora do lugar enquanto são arrastados); plain (sem marcas); now (espera tudo ficar pronto);
+     t (instante da animação; sem ele tudo fica parado). Devolve em quantos instantes o que está à vista muda, ou 0. */
   function createPainter(getImage, again) {
     const ground = createGround(again);
+    const ripples = createRipples();
     let lines = {};
     let gapInfo = { key: '', set: new Set() };
     let glowing = {};
@@ -911,7 +966,8 @@
       const area = { x0: clamp(Math.floor(-x0 / scale), 0, cols), y0: clamp(Math.floor(-y0 / scale), 0, rows), x1: clamp(Math.ceil((ctx.canvas.width - x0) / scale), 0, cols), y1: clamp(Math.ceil((ctx.canvas.height - y0) / scale), 0, rows) };
       ctx.setTransform(1, 0, 0, 1, 0, 0);
       ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height);
-      if (area.x1 <= area.x0 || area.y1 <= area.y0) return;
+      if (area.x1 <= area.x0 || area.y1 <= area.y0) return 0;
+      const t = scale < CELL * 0.75 ? undefined : o.t; // de longe não dá para ver o que se mexe
 
       // Zoom quebrado numa tela comum: a cena é desenhada no zoom inteiro de cima e encolhida, para todo pixel da arte sair do mesmo tamanho
       const zoom = scale / CELL;
@@ -950,6 +1006,7 @@
       ground(c, floor, gapInfo.set, scene.back === 'stars', area, side, place, o.now);
 
       c.setTransform(side, 0, 0, side, ox, oy);
+      let next = t !== undefined && ripples(c, floor, area, t) ? 2 - (t % 2) : 0;
       const grid = scene.grid;
       if (grid.show && !o.noGrid) {
         const id = grid.type + cols + 'x' + rows;
@@ -967,7 +1024,9 @@
         if (!near(it)) return;
         c.imageSmoothingEnabled = !(it.a || it.look) || scale < CELL;
         c.globalAlpha = secret(it) ? 0.45 : 1;
-        drawItem(c, it, getImage, { gm: o.gm, wall: it.k === 'door' ? wallColor(floor.rows, it) : '' });
+        drawItem(c, it, getImage, { gm: o.gm, wall: it.k === 'door' ? wallColor(floor.rows, it) : '', t });
+        const rest = restOf(it, t);
+        if (rest) next = Math.min(next || rest, rest);
       });
       c.globalAlpha = 1;
 
@@ -979,7 +1038,7 @@
         const [ax, ay] = d.light.at || [0, 0]; // de onde sai a luz, contando do meio da peça
         const q = ((it.rot || 0) * Math.PI) / 180;
         const fx = it.flip ? -ax : ax;
-        lights.push({ id: it.id, x: it.x + fx * Math.cos(q) - ay * Math.sin(q), y: it.y + fx * Math.sin(q) + ay * Math.cos(q), r: d.light.r * (d.grow ? Math.max(1, Math.sqrt((it.w * it.h) / (d.w * d.h))) : 1), c: d.light.c || d.tints[(it.tint || 0) % d.tints.length], p: d.light.p });
+        lights.push({ id: it.id, x: it.x + fx * Math.cos(q) - ay * Math.sin(q), y: it.y + fx * Math.sin(q) + ay * Math.cos(q), r: d.light.r * (d.grow ? Math.max(1, Math.sqrt((it.w * it.h) / (d.w * d.h))) : 1), c: d.light.c || d.tints[(it.tint || 0) % d.tints.length], p: d.light.p, beat: d.anim ? art().MOTION[d.anim].power[frameOf(it, t)] : 1 });
       });
       paintLight(c, scene, floor, here, lights, area, side, place, o);
       if (shrink) {
@@ -997,6 +1056,7 @@
         visible.filter((it) => it.k === 'token' && near(it)).forEach((it) => { ctx.globalAlpha = secret(it) ? 0.5 : 1; drawTokenLabel(ctx, it, px); });
         ctx.globalAlpha = 1;
       }
+      return next;
     };
 
     function wallColor(rows, it) { // a moldura da porta acompanha a parede em que ela está
@@ -1051,8 +1111,10 @@
             beams.set(l.id, b);
           }
           used.add(l.id);
+          g.globalAlpha = l.beat || 1; // a luz pisca junto com o desenho
           stamp(b.cv, l.x, l.y);
         });
+        g.globalAlpha = 1;
         if (beams.size > 400) beams.forEach((_, id) => { if (!used.has(id)) beams.delete(id); });
       }
       const [a, b] = place(area.x0, area.y0);

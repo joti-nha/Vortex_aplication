@@ -985,11 +985,20 @@
   }
   function init(site) { ctx = site; h = site.h; root = site.root; }
 
+  // Animação de água, fogo e telas: vale por aparelho e, enquanto ninguém escolhe, segue o "reduzir movimento" dele
+  const MOTION_KEY = 'vortex.maps.motion';
+  const lessMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+  const motion = {
+    chosen: null, // o que valeu nesta visita, se o aparelho não deixar guardar
+    on() { let v = null; try { v = localStorage.getItem(MOTION_KEY); } catch (e) { /* sem armazenamento */ } v = v || motion.chosen; return v ? v === 'on' : !lessMotion.matches; },
+    set(on) { motion.chosen = on ? 'on' : 'off'; try { localStorage.setItem(MOTION_KEY, motion.chosen); } catch (e) { /* vale até fechar */ } }
+  };
+
   // O que mapas-novo.js e mapas-editor.js usam daqui. Eles põem sceneFrom, newPage, createEditor e o resto do que fazem
   const kit = {
     get ctx() { return ctx; }, get h() { return h; }, get root() { return root; }, get bank() { return bank; },
     pending: null, // construção que espera um mapa abrir: { map, build }
-    num, same, plain, fail, report, run, icon, button, primary, ghost, danger, iconButton, field, textInput, numberInput, slider, colorInput, select, check, row, refill, segmented, group, swatches,
+    motion, num, same, plain, fail, report, run, icon, button, primary, ghost, danger, iconButton, field, textInput, numberInput, slider, colorInput, select, check, row, refill, segmented, group, swatches,
     pickImage, getImage, pieceThumb, figureThumb, materialThumb, assetThumb, metres, sizeText, sizeOfCard, friendly, modal, ask, soon, itemForm, loading, newScene, mainFloor, sceneThumb, saveNewMap, storeScene, fetchScene, createTable, settingsOf
   };
   window.VORTEX_MAPAS = { init, show, leave, kit };
