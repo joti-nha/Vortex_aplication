@@ -7,7 +7,8 @@
    Junto com a página vêm mapas-motor.js (contas e desenho) e mapas-banco.js (dados).
    O resto, que é pesado, este arquivo só baixa quando alguém abre a aba (PARTS):
      mapas-arte.js, mapas-pecas.js, mapas-tokens.js   pixel art
-     mapas-prontos.js                mapas prontos, construções e geradores
+     mapas-prancheta.js              como se monta um lugar pronto, e os geradores
+     mapas-prontos.js, mapas-construcoes.js   os lugares prontos
      mapas-busca.js                  a Busca, com o motor da Oficina
      mapas-novo.js                   página Novo mapa e janela de dimensões
      mapas-editor.js                 editor
@@ -21,7 +22,7 @@
   const M = window.VORTEX_MAPAS_MOTOR;
   const B = window.VORTEX_MAPAS_BANCO;
   const { clamp } = M;
-  const PARTS = ['mapas-arte.js', 'mapas-pecas.js', 'mapas-tokens.js', 'mapas-prontos.js', 'mapas-busca.js', 'mapas-novo.js', 'mapas-editor.js'];
+  const PARTS = ['mapas-arte.js', 'mapas-pecas.js', 'mapas-tokens.js', 'mapas-prancheta.js', 'mapas-prontos.js', 'mapas-construcoes.js', 'mapas-busca.js', 'mapas-novo.js', 'mapas-editor.js'];
   const VERSION = document.currentScript.src.split('?')[1] || ''; // o mesmo ?v= da página
   let ctx = null; // utilitários do site
   let h = null;
