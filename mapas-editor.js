@@ -5,7 +5,7 @@
    as contas e o desenho são do mapas-motor.js.
 
    No PC: ferramentas à esquerda, mapa no meio, painel à direita.
-   No celular: quatro grupos embaixo (Mover, Construir, Peças e Mesa) e uma gaveta.
+   No celular: quatro grupos embaixo (Mover, Construir, Peças e Mapa ou Mesa) e uma gaveta.
    Índice: 1 Ferramentas · 2 Estado · 3 Vista e desenho · 4 Portas · 5 Carimbo
            6 Mouse e toque · 7 Teclado · 8 Tela · 9 Barra de opções · 10 Painel
            11 Ações do mapa · 12 Ligações
@@ -447,9 +447,11 @@
       c.restore();
       c.strokeStyle = accent;
       c.strokeRect(at.x, at.y, at.cols, at.rows);
-      const text = [over && ctx.plural(over, 'casa passa', 'casas passam') + ' por cima de paredes ou peças', out && ctx.plural(out, 'casa fica', 'casas ficam') + ' fora do mapa'].filter(Boolean).join('; ') || 'Cabe aqui';
-      const [a, b] = [toCell(170, OPTIONS + 30), toCell(canvas.clientWidth - 170, canvas.clientHeight - 60)]; // o aviso fica à vista mesmo quando a construção passa da tela
-      label(c, px, text, a.x < b.x ? clamp(at.x + at.cols / 2, a.x, b.x) : center().x, clamp(at.y, a.y, b.y));
+      const lines = [over && ctx.plural(over, 'casa', 'casas') + ' por cima de paredes ou peças', out && ctx.plural(out, 'casa', 'casas') + ' fora do mapa'].filter(Boolean);
+      if (!lines.length) lines.push('Cabe aqui');
+      const [a, b] = [toCell(145, OPTIONS + 50), toCell(canvas.clientWidth - 145, canvas.clientHeight - 60)]; // o aviso fica à vista mesmo quando a construção passa da tela
+      const [x, y] = [a.x < b.x ? clamp(at.x + at.cols / 2, a.x, b.x) : center().x, clamp(at.y, a.y, b.y)];
+      lines.reverse().forEach((text, n) => label(c, px, text, x, y - n * 20 * px));
     }
     function placeBuild() {
       const ops = [];
@@ -827,7 +829,7 @@
       renderOptions();
     }
     // Celular: cada grupo mostra as ferramentas dele ou abre a gaveta
-    const PARTS = [['move', 'pan', 'Mover'], ['build', 'wall', s.gm ? 'Construir' : 'Desenhar'], ['lib', 'pieces', 'Peças'], ['table', 'people', 'Mesa']];
+    const PARTS = [['move', 'pan', 'Mover'], ['build', 'wall', s.gm ? 'Construir' : 'Desenhar'], ['lib', 'pieces', 'Peças'], s.kind === 'table' ? ['table', 'people', 'Mesa'] : ['table', 'map', 'Mapa']];
     const tabsOf = { move: ['sel'], build: [], lib: ['lib'], table: s.gm ? ['map', 'layers'].concat(s.kind === 'table' ? 'dice' : []) : ['dice'] };
     function renderGroups() {
       groups.replaceChildren(...PARTS.filter(([id]) => id !== 'table' || s.gm || s.kind === 'table').map(([id, name, text]) => {

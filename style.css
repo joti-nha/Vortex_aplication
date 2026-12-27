@@ -4250,7 +4250,7 @@ dt.rule-hot:hover, dt.rule-hot:focus-visible { color: var(--mare, #5ef2ff); }
 .mp-state3:hover { border-color: var(--linha-forte); }
 .mp-state3[aria-pressed="true"] { border-color: var(--ambar); box-shadow: 0 0 0 1px var(--ambar); }
 .mp-state3__img { display: block; width: 100%; aspect-ratio: 8 / 5; background: #070b10; }
-.mp-state3 span { display: block; padding: 0.5rem 0.7rem; }
+.mp-state3 span { display: block; padding: 0.5rem 0.3rem; font-size: clamp(0.72rem, 3.6vw, var(--t-s)); text-align: center; }
 .mp-blank { display: grid; gap: 1.25rem; align-items: start; }
 .mp-size { display: flex; flex-wrap: wrap; align-items: end; gap: 0.6rem; }
 .mp-size .field { width: 6.5rem; }

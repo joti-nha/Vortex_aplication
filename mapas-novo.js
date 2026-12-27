@@ -180,7 +180,8 @@
   }
 
   /* ---------- 5. CONSTRUÇÕES ----------
-     builder({ maps, own, open, use }) monta a tela. open: já existe um mapa aberto, então não pergunta destino nem nome.
+     builder({ maps, own, open, use }) monta a tela e devolve { node, choose }. open: já existe um mapa aberto, então não
+     pergunta destino nem nome, e quem chama põe o botão que confirma, ligado a choose.
      use(got, { name, map }) recebe a construção pronta e o mapa escolhido ('' é um mapa novo) */
   const STATES = [['uso', 'Em uso'], ['abandonada', 'Abandonada'], ['alerta', 'Em alerta']];
   function builder(o) {
@@ -205,6 +206,7 @@
     const floorTabs = h('div', 'mp-plan__floors');
     const side = h('div', 'mp-form mp-plan__opts');
     const list = h('div', 'mp-plan__list');
+    const choose = () => o.use(got, { name: v.name || got.name, map: v.map });
     const composeAs = (patch) => R.compose(defNow(), Object.assign({}, v, { floors: v.floors.length ? v.floors : null }, patch));
 
     // Refaz a planta e os três estados
@@ -272,8 +274,8 @@
       if (!o.open) {
         parts.push(field('Destino', select([['', 'Um mapa novo']].concat(maps.map((m) => [m.id, 'No mapa ' + m.name])), v.map, (id) => { v.map = id; options(); })));
         if (!v.map) parts.push(field('Nome do mapa', textInput(v.name || def.name, (t) => { v.name = t; })));
+        parts.push(button(v.map ? 'Escolher o lugar no mapa' : 'Criar mapa', 'btn btn--primary', choose));
       }
-      parts.push(button(o.open || v.map ? 'Escolher o lugar no mapa' : 'Criar mapa', 'btn btn--primary', () => o.use(got, { name: v.name || def.name, map: v.map })));
       K.refill(side, parts);
     }
     function listing() {
@@ -299,10 +301,11 @@
     pick(v.id);
     o.own.then((assets) => { own = assets.map(ownBuilding); if (own.length) listing(); }).catch(report);
     o.maps.then((all) => { maps = all; if (all.length) options(); }).catch(report);
-    return h('div', 'mp-plan',
+    const node = h('div', 'mp-plan',
       h('div', 'mp-plan__side', search, list),
       h('div', 'mp-plan__main', h('div', 'mp-plan__head', title, size), h('div', 'mp-viewbox', view.canvas, floorTabs), h('div', 'mp-states', ...states.map((s) => s.b)), about),
       side);
+    return { node, choose };
   }
   // Construções guardadas na biblioteca e nos packs em uso
   async function ownBuildings() {
@@ -317,14 +320,14 @@
         K.pending = { map: to.map, build: got };
         return ctx.go('mapas', 'mapa/' + to.map);
       }
-    }));
+    }).node);
   }
   // A mesma tela numa janela, para o editor. Devolve a construção escolhida, ou null
   function pickBuilding() {
     return new Promise((resolve) => {
       let close = null;
-      const box = builder({ own: ownBuildings(), maps: Promise.resolve([]), open: true, use: (got) => close(got) });
-      const made = modal('Construções', [box], (done) => [ghost('Fechar', () => done())], resolve);
+      const { node, choose } = builder({ own: ownBuildings(), maps: Promise.resolve([]), open: true, use: (got) => close(got) });
+      const made = modal('Construções', [node], (done) => [ghost('Fechar', () => done()), primary('Escolher o lugar no mapa', choose)], resolve);
       close = made.close;
       made.dlg.classList.add('mp-dialog--full');
     });
