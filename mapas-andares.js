@@ -13,21 +13,34 @@
   const M = window.VORTEX_MAPAS_MOTOR;
   const B = window.VORTEX_MAPAS_BANCO;
   const K = window.VORTEX_MAPAS.kit;
-  const { ctx, h, fail, run, icon, button, primary, ghost, iconButton, field, numberInput, slider, select, check, row, segmented, group, swatches, ask } = K;
+  const { ctx, h, fail, run, icon, button, primary, ghost, iconButton, field, numberInput, slider, select, check, row, segmented, group, swatches, ask, actButton: act } = K;
   const { clamp, EMPTY } = M;
 
   const COLORS = ['#f0b85a', '#63d6e8', '#5fd38a', '#ff6b5e', '#b57bff', '#ff8ac0', '#7f9cff', '#c9d36a']; // dos contornos
   const structColor = (groups) => COLORS.find((c) => !groups.some((g) => g.color === c)) || COLORS[groups.length % COLORS.length]; // a primeira que ninguém usa
   const WHOLE = 'Mapa inteiro';
   const TRACERS = ['struct', 'grow', 'shrink', 'haul']; // Contornar, Somar, Tirar e Mover
-  const painted = (rows) => rows.join('').split(EMPTY).join('').length; // casas com chão ou parede
   const cellOf = (it) => [Math.floor(it.x), Math.floor(it.y)];
   const put = (list, id, patch) => list.map((x) => (x.id === id ? Object.assign({}, x, patch) : x));
   const listed = (names) => names.join(', ').replace(/, ([^,]*)$/, ' e $1');
 
+  // O nome de uma estrutura ou de um bloco, em cima do canto de cima do risco dele. px: um pixel da tela, em casas
+  function plate(c, px, text, color, x, y) {
+    c.save();
+    c.translate(x, y);
+    c.scale(px, px);
+    c.font = '700 13px Figtree, system-ui, sans-serif'; c.textAlign = 'left'; c.textBaseline = 'middle';
+    const w = c.measureText(text).width + 14;
+    c.fillStyle = 'rgba(8, 12, 18, 0.85)'; c.fillRect(0, -23, w, 21);
+    c.fillStyle = color; c.fillRect(0, -23, 3, 21);
+    c.fillStyle = '#ffffff'; c.fillText(text, 8, -12);
+    c.restore();
+  }
+
   /* ed: o que o editor empresta: { opt, kind, me, scene(), floor(), goFloor(id), save(mudança), tool(), setTool(id), planOf(andar, caixa),
      keep(caixa, estrutura), preview(id, mudança), redraw(), refresh(), openPanel() }.
-     As contas são feitas numa cópia do estado, { floors, items, groups, shown }, e save() grava só a diferença. */
+     As contas são feitas numa cópia do estado, { floors, items, groups, shown }, e save() grava só a diferença.
+     O mapa está no espaço de trabalho: as linhas de um andar vão muito além dos blocos, e por isso cada conta olha só onde há algo. */
   function createFloors(ed) {
     const { opt } = ed;
     let picked = ''; // estrutura escolhida na lista. Sem ela, vale o andar que se vê
@@ -47,7 +60,8 @@
     const frame = () => M.sizeOf(ed.floor());
     const blank = () => { const { cols, rows } = frame(); return M.emptyRows(cols, rows); };
     const areaFor = (gid) => { const { cols, rows } = frame(); return M.areaOf(gid ? groupBy(gid).area : '0,0,' + cols + ',' + rows); };
-    const areaFrom = (test) => { const { cols, rows } = frame(); return M.areaFrom(test, cols, rows); };
+    // O contorno das casas em que test(x, y) é verdade. texts: os contornos em que elas podem estar
+    const areaFrom = (test, ...texts) => { const q = M.areaOf(texts.filter(Boolean).join(';')).box; return q ? M.areaFrom(test, q.x, q.y, q.x + q.w, q.y + q.h) : ''; };
     const chosen = () => { if (picked && !groupBy(picked)) picked = ''; return picked ? groupBy(picked) : null; };
     const pick = (gid) => { picked = gid; if (gid) closed.delete(gid); };
 
@@ -118,7 +132,7 @@
     const nearest = (st, f) => st.floors.filter((x) => !x.g || x.g === f.g).sort((a, b) => Math.abs(a.order - f.order) - Math.abs(b.order - f.order) || Boolean(b.g) - Boolean(a.g))[0];
     async function erase(id) {
       const f = floorBy(id);
-      const full = painted(f.rows) || f.bg || ed.scene().items.some((it) => it.f === id);
+      const full = M.paintedIn(f.rows) || f.bg || ed.scene().items.some((it) => it.f === id);
       if (full && !await ctx.askConfirm({ title: 'Apagar ' + f.name + '?', text: 'O andar some com tudo o que está nele. Dá para desfazer com Ctrl+Z.', ok: 'Apagar' })) return;
       const now = drop(state(), new Set([id]));
       if (ed.floor().id === id) ed.goFloor(nearest(now, f).id);
@@ -168,7 +182,7 @@
       const out = new Set(st.items.filter((it) => it.f === id && !has(...cellOf(it))));
       const fall = (it) => Object.assign({}, it, { f: M.ground(st).id, x: clamp(it.x, 0.5, rows[0].length - 0.5), y: clamp(it.y, 0.5, rows.length - 0.5) });
       const items = st.items.filter((it) => !out.has(it) || it.k === 'token').map((it) => (out.has(it) ? fall(it) : it));
-      return { st: Object.assign({}, st, { floors: put(st.floors, id, { rows }), items }), cells: painted(f.rows) - painted(rows), pieces: st.items.length - items.length };
+      return { st: Object.assign({}, st, { floors: put(st.floors, id, { rows }), items }), cells: M.filled(f.rows) - M.filled(rows), pieces: st.items.length - items.length };
     }
     // Uma mudança que pode deixar algo de fora. make() devolve { st, cells, pieces }: perder peças pede confirmação, e casas pintadas, só um aviso
     async function attempt(title, make) {
@@ -217,7 +231,7 @@
         const moved = M.reframe({ rows: now.rows, items: [] }, cols, rows, dx, dy).rows;
         const [x, y, w, hh] = M.bgBox(ed.scene(), now);
         const out = trim(Object.assign({}, st, { floors: put(st.floors, f.id, Object.assign({ rows: moved }, now.bg && { bgAt: [x + dx, y + dy, w, hh] })), items: st.items.map(go) }), f.id, areaFor(f.g || '').has);
-        out.cells += painted(now.rows) - painted(moved);
+        out.cells += M.filled(now.rows) - M.filled(moved);
         return out;
       });
     }
@@ -245,8 +259,9 @@
       if (base) g.base = base;
       return g;
     }
-    function create(area, base) {
-      const g = newGroup('', area, base);
+    function create(area, base, name) {
+      if (!area) throw fail('Tudo isso já faz parte de outra estrutura.');
+      const g = newGroup(name || '', area, base);
       ed.save({ groups: ed.scene().groups.concat(g) });
       pick(g.id);
       ed.setTool('select');
@@ -277,7 +292,7 @@
       const cut = M.areaOf(area);
       st.groups.filter((g) => (g.base || 0) === base).forEach((g) => {
         const own = M.areaOf(g.area);
-        const rest = areaFrom((x, y) => own.has(x, y) && !cut.has(x, y));
+        const rest = areaFrom((x, y) => own.has(x, y) && !cut.has(x, y), g.area);
         if (!rest) { const now = drop(st, new Set(floorsIn(st, g.id).map((f) => f.id))); st = Object.assign(now, { groups: now.groups.filter((x) => x.id !== g.id) }); } else if (M.areaOf(rest).cells < own.cells) st = outline(st, g.id, rest).st;
       });
       return st;
@@ -307,7 +322,7 @@
       const slide = (from) => M.reframe({ rows: from, items: [] }, cols, rows, dx, dy).rows;
       const part = slide(M.within(blank(), low.rows, area.has));
       const hole = around(low.rows, area);
-      const cleared = low.rows.map((line, y) => { let out = ''; for (let x = 0; x < line.length; x++) out += area.has(x, y) ? hole : line[x]; return out; });
+      const cleared = area.rects.reduce((out, [x, y, w, hh]) => M.fillRect(out, x, y, x + w - 1, y + hh - 1, hole), low.rows);
       const own = new Set(floorsOf(g.id).map((f) => f.id));
       const covered = (it) => { const c = M.cellAt(part, ...cellOf(it)); return c !== '' && c !== EMPTY; };
       const goes = (it) => own.has(it.f) || (it.f === low.id && area.has(...cellOf(it)));
@@ -345,7 +360,7 @@
       const plan = look(levelAt(x, y));
       if (!M.cellAt(plan.rows, x, y)) return '';
       const key = x + ',' + y + roomOnly;
-      if (!plan.at.has(key)) plan.at.set(key, M.buildingAt(plan.rows, x, y, roomOnly));
+      if (!plan.at.has(key)) { const b = M.blockAt(ed.scene(), x, y); plan.at.set(key, b ? M.buildingAt(plan.rows, x, y, roomOnly, b) : ''); }
       return plan.at.get(key);
     }
     const oneRoom = () => ed.tool() === 'shrink' || opt.trace === 'room';
@@ -363,7 +378,7 @@
       const wall = (x, y) => M.isWall(M.cellAt(rows, x, y));
       const stays = (x, y) => all.has(x, y) && !gone.has(x, y);
       const shared = (x, y) => { for (let b = -1; b <= 1; b++) for (let a = -1; a <= 1; a++) if (stays(x + a, y + b) && !wall(x + a, y + b)) return true; return false; };
-      return areaFrom((x, y) => stays(x, y) || (all.has(x, y) && wall(x, y) && shared(x, y)));
+      return areaFrom((x, y) => stays(x, y) || (all.has(x, y) && wall(x, y) && shared(x, y)), area);
     }
     const tracing = () => TRACERS.includes(ed.tool());
     const now = () => { const g = chosen(); return g ? g.id : ed.floor().g || ''; }; // a pasta em que entra o andar novo
@@ -393,12 +408,25 @@
       if (q.mode === 'struct' && !q.box && here) { pick(here.id); ed.setTool('select'); ed.openPanel(); return null; } // já tem contorno: escolhe ela
       const area = q.box ? clip(q.box) : trace(x, y, oneRoom()) || (q.mode === 'shrink' ? clip({ x, y, w: 1, h: 1 }) : '');
       if (!area) throw fail('Aqui não há construção fechada. Escolha uma casa dentro dela, ou arraste um retângulo em volta.');
-      if (q.mode === 'shrink') return reshape(g, q.box ? areaFrom((a, b) => M.areaOf(g.area).has(a, b) && !M.areaOf(area).has(a, b)) : without(g.area, area, levelAt(x, y)));
+      if (q.mode === 'shrink') return reshape(g, q.box ? areaFrom((a, b) => M.areaOf(g.area).has(a, b) && !M.areaOf(area).has(a, b), g.area) : without(g.area, area, levelAt(x, y)));
       const base = q.mode === 'grow' ? g.base || 0 : baseAt(x, y);
-      const others = ed.scene().groups.filter((o) => (q.mode !== 'grow' || o !== g) && (o.base || 0) === base).map((o) => M.areaOf(o.area)); // uma casa é de uma estrutura só
-      const now = areaFrom((a, b) => (q.mode === 'grow' && M.areaOf(g.area).has(a, b)) || (M.areaOf(area).has(a, b) && !others.some((o) => o.has(a, b))));
-      if (!now || (q.mode === 'grow' && M.areaOf(now).cells === M.areaOf(g.area).cells)) throw fail(q.mode === 'grow' ? 'Isso já faz parte do contorno, ou é de outra estrutura.' : 'Tudo isso já faz parte de outra estrutura.');
-      return q.mode === 'grow' ? reshape(g, now) : create(now, base);
+      if (q.mode === 'struct') return create(freeOf(area, base), base);
+      const now = areaFrom((a, b) => M.areaOf(g.area).has(a, b) || M.areaOf(freeOf(area, base, g)).has(a, b), g.area, area);
+      if (M.areaOf(now).cells === M.areaOf(g.area).cells) throw fail('Isso já faz parte do contorno, ou é de outra estrutura.');
+      return reshape(g, now);
+    }
+    // O que sobra de um contorno sem as casas das outras estruturas de mesma base: uma casa é de uma estrutura só
+    function freeOf(area, base, mine) {
+      const others = ed.scene().groups.filter((o) => o !== mine && (o.base || 0) === base).map((o) => M.areaOf(o.area));
+      return others.length ? areaFrom((a, b) => M.areaOf(area).has(a, b) && !others.some((o) => o.has(a, b)), area) : area;
+    }
+    // Uma estrutura com o contorno de um bloco inteiro, para ele ter andares próprios. b: { name, x, y, w, h }
+    function wrap(b) {
+      const area = clip(b);
+      const old = ed.scene().groups.find((g) => g.area === area && !g.base);
+      if (!old) { create(freeOf(area, 0), 0, b.name); return; }
+      pick(old.id);
+      ed.refresh();
     }
     // Contornos por cima do mapa. c: contexto com uma casa por unidade; px: um pixel da tela; open: o painel Andares está aberto; q: o gesto
     function draw(c, px, open, hover, q) {
@@ -429,17 +457,6 @@
       if (area) line(area, ed.tool() === 'shrink' ? '#ff6b57' : ed.tool() === 'grow' && on ? on.color : structColor(groups), 2, true, 0.18);
     }
     const hoverArea = (x, y) => (ed.tool() === 'struct' && groupAt(x, y) ? '' : trace(x, y, oneRoom()));
-    function plate(c, px, text, color, x, y) { // o nome dela, no canto de cima do contorno
-      c.save();
-      c.translate(x, y);
-      c.scale(px, px);
-      c.font = '700 13px Figtree, system-ui, sans-serif'; c.textAlign = 'left'; c.textBaseline = 'middle';
-      const w = c.measureText(text).width + 14;
-      c.fillStyle = 'rgba(8, 12, 18, 0.85)'; c.fillRect(0, -23, w, 21);
-      c.fillStyle = color; c.fillRect(0, -23, 3, 21);
-      c.fillStyle = '#ffffff'; c.fillText(text, 8, -12);
-      c.restore();
-    }
 
     /* ---------- 5. LISTA ---------- */
     let list = null; // a que está na tela
@@ -553,7 +570,6 @@
     }
 
     /* ---------- 6. PAINEL ---------- */
-    const act = (look2, text, title, fn, off) => { const b = button(icon(look2), 'mp-way', fn); b.append(h('span', '', text)); b.title = title; b.disabled = Boolean(off); return b; };
     const toolB = (id, look2, text, title) => { const b = act(look2, text, title, () => ed.setTool(ed.tool() === id ? 'select' : id)); b.setAttribute('aria-pressed', String(ed.tool() === id)); return b; };
     const rename = (title, thing, fn) => act('pen', 'Nome', 'Mudar o nome', async () => { const v = await ask(title, [{ key: 'name', label: 'Nome', value: thing.name, required: true, max: 40 }]); if (v) fn(v); });
     const HINTS = {
@@ -600,12 +616,14 @@
     }
     function picture(f) { // imagem de fundo do andar, com a medida e o lugar dela em casas
       const box = f.bg && M.bgBox(ed.scene(), f);
-      const side = (i, min) => numberInput(box[i], min, 400, 1, (v) => { const b = M.bgBox(ed.scene(), floorBy(f.id)).slice(); b[i] = Math.round(v); edit(f.id, { bgAt: b }); });
+      const home = M.framesOf(ed.scene())[0]; // o lugar dela conta do canto do primeiro bloco
+      const from = [home.x, home.y, 0, 0];
+      const side = (i, min) => numberInput(box[i] - from[i], min, 1200, 1, (v) => { const b = M.bgBox(ed.scene(), floorBy(f.id)).slice(); b[i] = Math.round(v) + from[i]; edit(f.id, { bgAt: b }); });
       return [
         group('Imagem de fundo', h('div', 'mp-two', ghost(f.bg ? 'Trocar imagem' : 'Escolher imagem', async () => { const img = await K.pickImage(2600, false); if (img) edit(f.id, { bg: img.ref, bgTurn: 0, bgFlip: false }); }), f.bg && ghost('Tirar imagem', () => edit(f.id, { bg: '', bgAt: undefined }))), 'Ela aparece onde não há chão pintado.'),
         box && row(field('Casas de largura', side(2, 1)), field('De altura', side(3, 1))),
-        box && row(field('A partir da esquerda', side(0, -400)), field('A partir de cima', side(1, -400))),
-        box && f.bgAt && ghost(f.g ? 'Encher o contorno' : 'Encher o mapa', () => edit(f.id, { bgAt: undefined }))
+        box && row(field('A partir da esquerda', side(0, -1100)), field('A partir de cima', side(1, -1100))),
+        box && f.bgAt && ghost(f.g ? 'Encher o contorno' : 'Encher ' + (M.framesOf(ed.scene()).length > 1 ? M.blocksOf(ed.scene())[0].name : 'o mapa'), () => edit(f.id, { bgAt: undefined }))
       ];
     }
     function panel() {
@@ -629,12 +647,12 @@
     }
 
     return {
-      panel, draw, tracing, begin, follow, finish, build,
+      panel, draw, tracing, begin, follow, finish, build, wrap,
       add: (dir) => add(now(), dir),
       hint: () => TOUCH[ed.tool()],
       dragging: () => Boolean(drag)
     };
   }
 
-  Object.assign(K, { structColor, createFloors });
+  Object.assign(K, { structColor, plate, createFloors });
 })();

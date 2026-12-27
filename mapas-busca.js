@@ -49,6 +49,7 @@
     construcao: { name: 'Construções', one: 'Construção', facets: [PLACE[1], PLACE[2], FOLDER] },
     exemplo: { name: 'Exemplos', one: 'Exemplo', line: 'ambiente', facets: PLACE },
     meu: { name: 'Meus mapas', one: 'Mapa', facets: [FOLDER, PLACE[1], PLACE[2], ['edicao', 'Última edição', EDITED]] },
+    publicado: { name: 'Mapas publicados', one: 'Mapa publicado', line: 'ambiente', facets: PLACE.slice(0, 3).concat([['autor', 'Autor']]) },
     mesa: { name: 'Mesas', one: 'Mesa', facets: [['papel', 'Você', ['Mestra', 'Joga']]] },
     pack: { name: 'Packs', one: 'Pack', facets: [['tema', 'Tema'], ['uso', 'Em uso', YES]] },
     comando: { name: 'Comandos', one: 'Comando', facets: [] },
@@ -102,7 +103,7 @@
       const look = { look: f.id, dye: {}, rot: 0, size: f.w };
       pieces.push(record('token', 'token:' + f.id, f.name, {
         entry, figure: f.id, secret: f.secret, tags: [f.grp, f.species, f.words], facts: { grupo: f.grp, especime: f.species, casas: cellsOf(f.w, f.h) },
-        item: () => (entry ? creatureItem(entry, look) : Object.assign({ k: 'token', name: f.name, cat: f.cat, color: B.TEAM[f.cat], bars: [{ name: 'Vida', now: 10, max: 10 }] }, look))
+        item: () => (entry ? creatureItem(entry) : Object.assign({ k: 'token', name: f.name, cat: f.cat, color: B.TEAM[f.cat], bars: [{ name: 'Vida', now: 10, max: 10 }] }, look))
       }));
     });
     Object.values(ART.DOORS).forEach((d) => pieces.push(record('porta', 'porta:' + d.id, d.name, {
@@ -154,10 +155,23 @@
 
   const DAY = 86400000;
   const editedAt = (ms) => { const start = new Date().setHours(0, 0, 0, 0); return EDITED[ms >= start ? 0 : ms >= start - 6 * DAY ? 1 : ms >= start - 29 * DAY ? 2 : 3]; };
-  const myMaps = async () => (await K.bank.maps()).map((a) => {
-    const [cols, rows, floors] = a.size.split('x').map(Number);
-    return record('meu', 'mapa-meu:' + a.id, a.name, { src: 'Meus', card: a, tags: [a.folder], facts: { pasta: a.folder, tamanho: floors ? sizeOf(cols, rows) : '', andares: floors ? ctx.plural(floors, 'andar', 'andares') : '', edicao: editedAt(a.updatedAt) } });
-  });
+  function measured(size) { // os filtros de tamanho de um cartão: "40x30x2"
+    const [cols, rows, floors] = size.split('x').map(Number);
+    return { tamanho: floors ? sizeOf(cols, rows) : '', andares: floors ? ctx.plural(floors, 'andar', 'andares') : '' };
+  }
+  const myMaps = async () => (await K.bank.maps()).map((a) => record('meu', 'mapa-meu:' + a.id, a.name, { src: 'Meus', card: a, tags: [a.folder, a.by], facts: Object.assign({ pasta: a.folder, edicao: editedAt(a.updatedAt) }, measured(a.size)) }));
+  // Os mapas que as pessoas publicaram. A lista do banco vem em páginas; o que a pessoa escreve procura nele todo
+  const ofPosts = async (list) => { const { owner } = await K.bank.account(); return list.filter(Boolean).map((p) => record('publicado', 'publicado:' + p.id, p.name, { src: p.owner === owner ? 'Meus' : 'Do banco', post: p, tags: [p.place, p.author].concat(p.tags), text: p.desc, facts: Object.assign({ ambiente: p.place, autor: p.author }, measured(p.size)) })); };
+  const PREFIX = 'publicado:';
+  const markedPosts = async () => ofPosts(await Promise.all(K.bank.marked(PREFIX).map((id) => K.bank.post(id.slice(PREFIX.length)))));
+  // O Firestore só acha a palavra igual, então cada mapa guarda os começos das dele, de 3 a 12 letras. Sem nenhum, vale quem começa parecido: "casino" acha o Cassino
+  const startsOf = (text) => Array.from(new Set(S.words(text).flatMap((w) => (w.length < 3 ? [w] : Array.from({ length: Math.min(w.length, 12) - 2 }, (_, i) => w.slice(0, i + 3))))));
+  async function askPosts(q) {
+    const [word] = S.words(q).sort((a, b) => b.length - a.length);
+    if (!word || word.length < 3) return [];
+    const got = await K.bank.postsWith(word.slice(0, 12));
+    return ofPosts(got.length || word.length < 5 ? got : await K.bank.postsWith(word.slice(0, 3)));
+  }
   const tables = async () => (await K.bank.account()).tables.map((t) => record('mesa', 'mesa:' + t.code, t.name, { src: 'Meus', table: t, tags: [t.code], facts: { papel: t.gm ? 'Mestra' : 'Joga' } }));
   // Todos os packs: os da pessoa, os iniciais e os publicados. initial marca os que ficam fora da busca padrão
   async function packs() {
@@ -168,35 +182,37 @@
 
   // Boneco para um espécime: o primeiro dos dois visuais dele. Sem desenho para o espécime, uma pessoa qualquer
   const lookOf = (species) => (Object.values(ART.FIGURES).find((f) => f.species && f.species === species) || ART.FIGURES['humano-jaqueta']).id;
-  const characters = async () => (await ctx.loadChars(ctx.profile().chars)).map((c) => {
+  function sheetItem(c) { // o token de uma ficha: o retrato dela ou o boneco que a pessoa escolheu
     const picture = c.image || c.thumb;
     const cat = c.type === 'criatura' ? 'Criatura' : 'Aliado';
-    const { look, dye } = (c.sheet && c.sheet.figure) || { look: picture ? '' : lookOf(c.species) }; // o que a pessoa escolheu para esta ficha
-    return record('personagem', 'personagem:' + c.id, c.name, {
-      src: 'Meus', char: c, tags: [c.species, c.origin], facts: { especime: c.species, origem: c.origin },
-      item: () => ({ k: 'token', name: c.name, cat, size: 1, color: B.TEAM[cat], img: picture ? 'char:' + c.id : '', char: c.id, species: c.species, look, dye: dye || {}, rot: 0 })
-    });
-  });
+    const { look, dye } = (c.sheet && c.sheet.figure) || { look: picture ? '' : lookOf(c.species) };
+    return { k: 'token', name: c.name, cat, size: 1, color: B.TEAM[cat], img: picture ? 'char:' + c.id : '', char: c.id, species: c.species, look, dye: dye || {}, rot: 0 };
+  }
+  const ofSheet = (c) => record('personagem', 'personagem:' + c.id, c.name, { src: 'Meus', char: c, tags: [c.species, c.origin], facts: { especime: c.species, origem: c.origin }, item: () => sheetItem(c) });
+  const characters = async () => (await ctx.loadChars(ctx.profile().chars)).map(ofSheet);
 
   // Criatura do bestiário: entra no mapa com atributos, perícias e barras
   const SKILLS = { luta: 'Luta', mira: 'Mira', operacoes: 'Operações', resistencia: 'Resistência', reflexos: 'Reflexos', fortitude: 'Fortitude', sentidos: 'Sentidos', iniciativa: 'Iniciativa', atletismo: 'Atletismo', tecnologia: 'Tecnologia', manha: 'Manha', pilotagem: 'Pilotagem', intelecto: 'Intelecto', oficio: 'Ofício', vontade: 'Vontade', intimidacao: 'Intimidação', furtividade: 'Furtividade', persuasao: 'Persuasão' };
-  function creatureItem(e, more) {
+  function creatureItem(e) {
     const v = e.values || {};
     const n = (key) => Math.round(Number(String(v[key] || 0).replace(',', '.'))) || 0;
     const picture = e.image || e.thumb;
     const species = speciesOf(e);
-    return Object.assign({
-      k: 'token', name: e.name, cat: 'Inimigo', size: 1, color: B.TEAM.Inimigo, img: picture ? 'item:' + e.id : '', creature: e.id, species, look: picture || !species ? '' : lookOf(species), dye: {}, rot: 0,
+    const own = Object.values(ART.FIGURES).find((f) => f.entry === e.id); // a criatura oficial tem um boneco só dela
+    return {
+      k: 'token', name: e.name, cat: 'Inimigo', size: own ? own.w : 1, color: B.TEAM.Inimigo, img: picture ? (e.fromChar ? 'char:' + e.fromChar : 'item:' + e.id) : '', creature: e.fromChar ? 'c:' + e.fromChar : e.id, species, look: picture ? '' : own ? own.id : species && lookOf(species), dye: {}, rot: 0,
       attrs: { corpo: n('corpo'), precisao: n('precisao'), essencia: n('essencia') },
       skills: Object.keys(SKILLS).filter((key) => n(key) > 0).map((key) => ({ name: SKILLS[key], val: n(key) })),
       bars: [['pv', 'Vida'], ['escudo', 'Escudo'], ['blindagem', 'Blindagem']].filter(([key]) => n(key) > 0).map(([key, name]) => ({ name, now: n(key), max: n(key) })),
       note: [v.descricao, S.meta(e)].filter(Boolean).join('\n').slice(0, 1000)
-    }, more);
+    };
   }
   const speciesOf = (e) => { const f = (e.values || {}).ficha; return (f && f.specimen && f.specimen.name) || ''; };
-  const creatures = async () => (await S.items(['npc'], '')).filter((e) => !e.oficial).map((e) => record('token', 'criatura:' + e.id, e.name, {
+  // O NPC feito de uma ficha (fromChar) só existe na campanha: a id dele é 'c:' com a da ficha
+  const ofCreature = (e) => record('token', 'criatura:' + (e.fromChar ? 'c:' + e.fromChar : e.id), e.name, {
     src: e.mine ? 'Meus' : 'Do banco', entry: e, item: () => creatureItem(e), tags: ['criatura', speciesOf(e), e.values.categoria], text: e.values.descricao || '', facts: { grupo: 'Criaturas', especime: speciesOf(e), casas: CELLS[0] }
-  }));
+  });
+  const creatures = async () => (await S.items(['npc'], '')).filter((e) => !e.oficial).map(ofCreature);
 
   // Item da Oficina caído no chão. A figura é buscada pela id, então o mapa não carrega a imagem
   const ofItem = (e) => record('item', 'item:' + e.id, e.name, {
@@ -210,6 +226,7 @@
   function thumbOf(x, room) {
     if (x.asset) return K.assetThumb(x.asset);
     if (x.card) return K.assetThumb(x.card);
+    if (x.post) return K.assetThumb({ kind: 'map', thumb: x.post.thumb });
     if (x.mat) return K.materialThumb(x.mat, room);
     const figure = (x.char || x.type === 'token') && x.item();
     if (figure && M.figureOf(figure)) return K.figureThumb(figure, room);
@@ -225,12 +242,26 @@
   }
   // O que um objeto faz no jogo, pelos dados dele: ["meia cobertura", "guarda itens"]
   const effects = (f) => [f.cobertura && f.cobertura !== COVER[0] && (f.cobertura === 'Meia' ? 'meia cobertura' : 'cobertura ' + f.cobertura.toLowerCase()), f.passo === 'Sim' && 'barra o passo', f.visao === 'Sim' && 'barra a visão', f.luz === 'Sim' && 'emite luz', f.itens === 'Sim' && 'guarda itens'].filter(Boolean);
-  function tells(it) { // a mesma coisa para uma peça que já está no mapa
+  const effectsOf = (it) => effects(objectFacts(it)); // de uma peça que já está no mapa
+  function tells(it) {
     const d = M.defOf(it);
     if (it.k === 'door') return d.block ? 'Fechada, barra ' + blocksOf(d.block).join(', ').toLowerCase().replace(/, ([^,]*)$/, ' e $1') + '.' : '';
-    const text = effects(objectFacts(it)).join(', ');
+    const text = effectsOf(it).join(', ');
     return text ? text[0].toUpperCase() + text.slice(1) + '.' : 'Não dá cobertura nem barra o passo.';
   }
+  function groundOf(ch) { // o que o piso faz: ["terreno difícil", "perigo: fogo"]
+    const f = ART.FLOORS[ch];
+    return f ? [f.hard && 'terreno difícil', f.harm && 'perigo: ' + f.harm.toLowerCase()].filter(Boolean) : [];
+  }
+  // Os nomes do livro que aparecem num texto viram botões: o toque abre a regra no Compêndio
+  const RULE = /((?:meia cobertura|cobertura parcial|cobertura completa|terreno difícil)[,.]?)/i;
+  const ruled = (text) => text.split(RULE).filter(Boolean).map((t) => {
+    if (!RULE.test(t)) return t;
+    const name = t.replace(/[,.]$/, '');
+    const b = button(name, 'mp-rule', () => { ctx.openTerm(name); });
+    return name === t ? b : h('span', 'mp-ruled', b, t.slice(name.length)); // a vírgula não cai sozinha na linha de baixo
+  });
+  const ruleIn = (list) => list.find((t) => RULE.test(t));
   // Uma linha que resume o registro
   function says(x) {
     const f = x.facts;
@@ -243,6 +274,7 @@
     if (x.type === 'porta') return [f.lugar, f.material, f.tranca === 'Sim' && 'tem tranca'].filter(Boolean).join(' · ');
     if (x.type === 'item' || (x.entry && x.type === 'token')) return S.meta(x.entry);
     if (x.type === 'exemplo' || x.type === 'gerador' || x.type === 'construcao') return [f.ambiente, f.tamanho, f.andares, list(f.cena)].filter(Boolean).join(' · ');
+    if (x.type === 'publicado') return [f.ambiente, f.tamanho, f.andares, 'por ' + f.autor].filter(Boolean).join(' · ');
     return [f.grupo, f.especime, f.origem, f.papel && (f.papel === 'Mestra' ? 'Você mestra' : 'Você joga'), f.tema, x.card && K.sizeOfCard(x.card.size), f.pasta, x.pack && x.type !== 'pack' && x.pack.name].filter(Boolean).join(' · ');
   }
   const favs = { has: (id) => K.bank.isFav(id), toggle: (id) => K.bank.toggleFav(id) };
@@ -262,8 +294,11 @@
 
   /* ---------- 4. PAINEL ----------
      Campo, botões de tipo, "Só favoritos", "Recentes", filtros e resultado. Fica na página ou na gaveta do editor. o:
-       sources  [{ when, get }]. when diz a hora de buscar: 'now' já; 'use' quando a pessoa começa a procurar; o nome de um
-                tipo, quando ele é escolhido. Pode ser uma lista
+       sources  [{ when, get }]. when diz a hora de buscar: 'now' já; 'use' quando a pessoa começa a procurar; 'marks' quando ela
+                pede os favoritos ou os recentes; 'text' a cada texto novo, com ele em get(texto); o nome de um tipo, quando
+                ele é escolhido. Pode ser uma lista
+       more()   quem busca a página seguinte da lista, ou null quando ela acabou
+       folded   os filtros começam fechados, para a lista aparecer logo
        types    tipos na ordem dos botões
        rest(x)  quem aparece enquanto ninguém procura (sem isso, todos)
        draw(x, act)  o elemento de um resultado; act(x) usa ou, escolhendo vários, marca
@@ -283,10 +318,12 @@
     let picking = false;
     let records = [];
     let busy = 0;
+    let typing = 0; // o texto novo espera a pessoa parar de escrever para ir ao banco
     let problem = ''; // por que uma fonte não abriu
     let shown = PAGE;
     const cells = new Map(); // resultados já desenhados
     const ran = new Set(); // fontes que já rodaram
+    const asked = new Set(); // textos que já foram ao banco
 
     const find = h('input', 'input');
     find.type = 'search';
@@ -300,7 +337,7 @@
     const types = h('div', 'mp-chips mp-chips--line');
     const line = h('div', 'mp-chips mp-chips--line');
     const facets = S.facetBox(() => { shown = PAGE; paint(); }, { defs: (kinds, site) => facetsFor(kinds, site, st.line) });
-    facets.box.open = o.compact || window.matchMedia('(min-width: 1024px)').matches;
+    facets.box.open = o.compact || (!o.folded && window.matchMedia('(min-width: 1024px)').matches);
     const out = h('div', 'mp-found');
     const note = h('p', 'visually-hidden');
     note.setAttribute('role', 'status');
@@ -312,15 +349,25 @@
     const node = h('div', 'mp-search', top, types, line, facets.box, hint, links, out, bar, note);
 
     const due = (s, when) => !ran.has(s) && [].concat(s.when).includes(when);
-    const loadAll = () => o.sources.forEach((s) => load([].concat(s.when)[0])); // favoritos e recentes podem ser de qualquer lugar
+    const loadAll = () => o.sources.filter((s) => s.when !== 'text').forEach((s) => load([].concat(s.when)[0])); // favoritos e recentes podem ser de qualquer lugar
+    const add = (list) => { const known = new Set(records.map((x) => x.id)); records = records.concat(list.filter((x) => !known.has(x.id))); }; // o mesmo pode vir de duas fontes
+    function wait(got, failed) {
+      busy++;
+      return got.then((list) => { problem = ''; add(list); }, (err) => { failed(err); problem = K.friendly(err); }).then(() => { busy--; paint(); });
+    }
     function load(when) {
       o.sources.filter((s) => due(s, when)).forEach((s) => {
         ran.add(s);
         const got = s.get();
-        if (Array.isArray(got)) { records = records.concat(got); return; }
-        busy++;
-        got.then((list) => { problem = ''; records = records.concat(list); }, (err) => { ran.delete(s); problem = K.friendly(err); }).then(() => { busy--; paint(); });
+        if (Array.isArray(got)) add(got); else wait(got, () => ran.delete(s));
       });
+    }
+    function ask() {
+      const q = find.value.trim();
+      const list = o.sources.filter((s) => s.when === 'text');
+      clearTimeout(typing);
+      typing = 0;
+      if (list.length && S.has(q) && !asked.has(q)) typing = setTimeout(() => { typing = 0; asked.add(q); list.forEach((s) => wait(s.get(q), () => asked.delete(q))); }, 350);
     }
     const act = (x) => { if (!picking) return o.act(x); if (picked.has(x.id)) picked.delete(x.id); else picked.set(x.id, x); paint(); return null; };
     const cell = (x) => {
@@ -341,7 +388,7 @@
       if (st.recent) { const at = new Map(K.bank.recents().map((id, i) => [id, i])); found = found.filter((x) => at.has(x.id)).sort((a, b) => at.get(a.id) - at.get(b.id)); }
       if (picking) found = found.filter(o.many.can);
       let instead = '';
-      if (S.has(q)) { const got = match(found, q); instead = got.instead; found = busy && instead ? [] : got.list; } else if (calm && o.order) found = o.order(found);
+      if (S.has(q)) { const got = match(found, q); instead = got.instead; found = (busy || typing) && instead ? [] : got.list; } else if (calm && o.order) found = o.order(found);
       // tipos
       const tabs = o.types.map((t) => [t, found.filter((x) => x.type === t).length]).filter(([t, n]) => n || t === st.type || ((!calm || !o.rest) && o.sources.some((s) => due(s, t))));
       if (st.type && !o.types.includes(st.type)) st.type = '';
@@ -380,27 +427,30 @@
       const groups = o.sections ? o.sections(some, calm) : [['', some]];
       const nodes = found.length ? groups.flatMap(([title, list, cls]) => [title && h('h2', 'mp-sub', title), h('ul', cls || 'mp-grid', ...list.map(cell))]).filter(Boolean) : [];
       if (!found.length) {
-        const waiting = busy > 0;
+        const waiting = busy > 0 || typing > 0;
         nodes.push(h('p', 'empty', waiting ? (calm ? 'Carregando...' : 'Procurando...') : problem || (records.length && (S.has(q) || st.favs || st.recent || st.type || Object.keys(facets.on).length) ? (st.favs ? 'Nenhum favorito aqui. A estrela de cada resultado guarda ele nesta lista.' : st.recent && !S.has(q) ? 'Nada usado há pouco.' : 'Nada encontrado.') : o.empty)));
         const other = st.type && all.length ? button('Ver ' + ctx.plural(all.length, 'resultado', 'resultados') + ' em tudo', 'link-btn', () => { st.type = st.line = ''; facets.reset(); paint(); }) : null;
         if (other) nodes.push(other);
         else if (o.elsewhere && S.has(q) && !waiting) nodes.push(button('Procurar em tudo', 'link-btn', () => o.elsewhere(q)));
       } else if (found.length > shown) nodes.push(button('Mostrar mais ' + Math.min(PAGE, found.length - shown), 'btn btn--ghost btn--sm mp-more', () => { shown += PAGE; paint(); }));
+      const next = o.more && !busy && !S.has(q) && !st.favs && !st.recent && found.length <= shown && o.more(); // o texto já procurou no banco todo
+      if (next) nodes.push(button(calm ? 'Mostrar mais' : 'Procurar em mais mapas', 'btn btn--ghost btn--sm mp-more', () => { shown += PAGE; const got = wait(next(), K.report); paint(); return got; }));
       if (instead && found.length) nodes.unshift(S.didYouMean(instead, (t) => { find.value = t; paint(); find.focus(); }));
       out.replaceChildren(...nodes);
       note.textContent = S.has(q) || st.favs || st.recent ? ctx.plural(found.length, 'resultado', 'resultados') : '';
       node.first = found[0];
     }
-    find.addEventListener('input', () => { shown = PAGE; load('use'); paint(); });
+    find.addEventListener('input', () => { shown = PAGE; load('use'); ask(); paint(); });
     find.addEventListener('keydown', (ev) => { if (ev.key === 'Enter' && S.has(find.value) && node.first && o.enter) { ev.preventDefault(); run(o.act)(node.first); } });
     load('now');
     if (st.favs || st.recent) loadAll(); else if (st.text) load('use');
+    ask();
     if (st.type) load(st.type);
     paint();
     return {
       node, top, find, paint,
       // troca os registros de uma fonte que mudou (um item guardado agora na biblioteca, por exemplo)
-      again() { records = []; ran.clear(); cells.clear(); load('now'); load('use'); if (st.type) load(st.type); paint(); }
+      again() { records = []; ran.clear(); asked.clear(); cells.clear(); load('now'); load('use'); ask(); if (st.type) load(st.type); paint(); }
     };
   }
 
@@ -507,5 +557,5 @@
     find.focus();
   }
 
-  Object.assign(K, { search: { TYPES, record, acervo, library, generators, examples, myMaps, tables, packs, characters, creatures, officialItems, bankItems, sceneOf, ofAsset, ofPlace, creatureItem, lookOf, thumbOf, says, tells, starOf, panel, pickFigure, quick } });
+  Object.assign(K, { search: { TYPES, record, acervo, library, generators, examples, myMaps, ofPosts, markedPosts, askPosts, startsOf, tables, packs, characters, sheetItem, ofSheet, ofCreature, creatures, officialItems, bankItems, sceneOf, ofAsset, ofPlace, creatureItem, effectsOf, groundOf, ruled, ruleIn, lookOf, thumbOf, says, tells, starOf, panel, pickFigure, quick } });
 })();

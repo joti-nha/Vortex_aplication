@@ -9,9 +9,11 @@
    profiles/{código}/mapBodies/{id}       { body } conteúdo do mapa, baixado só quando ele abre
    mapTables/{código da mesa}             ajustes da mesa; dentro dela:
      floors/{id}   piso, parede e móveis de um andar, num documento só
-     items/{id}    o que se mexe (token, porta, luz), desenhos e o que os jogadores puseram
+     items/{id}    o que se mexe (token, porta, luz, recipiente, item no chão), desenhos e o que os jogadores puseram
      rolls/{id}    rolagens
-   mapPacks/{id} + /assets/{id}           packs; public = aparece para todos
+     signals/{id}  o que um mostra aos outros na hora: apontar, régua, vista e traço
+   mapPacks/{id} + /assets/{id}           packs; public = aparece para todos. Com postedAt é um mapa publicado: a id é a do mapa
+                                            no perfil de quem publicou, e o conteúdo dele fica em assets/map
    mapImages/{id}                         { data } imagem reduzida, só criada, nunca trocada
 
    owner é um id sorteado por perfil. Mesas e packs são lidos por outras pessoas,
@@ -25,29 +27,50 @@
 
   /* ---------- 1. ARMAZENAMENTO ----------
      Os dois têm os mesmos métodos. Os caminhos são os do Firestore ("a/b/c/d").
-     opts da lista: { where: [campo, valor ou lista de valores], order: [campo, 'desc'], limit } */
+     opts da lista: { where: [campo, valor ou lista de valores], has: [campo que é lista, valor], order: [campo, 'desc'],
+     after: [valor do campo, id] do último da página anterior, limit }. Com order, só vem quem tem o campo.
+     Gravação de batch(): { path, data, merge }. data null apaga o documento; merge troca só os campos dados, e o campo que
+     vem undefined some.
+     change(path, fn) parte do que está gravado agora: fn(documento ou null) devolve a gravação { data, merge }, ou nada para
+     deixar como está. part(path) é o mesmo dentro da troca de uma ficha (db.changeSheet, no app.js). */
   function cloudStore(fs) {
     const query = (path, opts) => {
       let q = fs.collection(path);
       if (opts && opts.where) q = q.where(opts.where[0], Array.isArray(opts.where[1]) ? 'in' : '==', opts.where[1]);
+      if (opts && opts.has) q = q.where(opts.has[0], 'array-contains', opts.has[1]);
       if (opts && opts.order) q = q.orderBy(opts.order[0], opts.order[1]);
+      if (opts && opts.after) q = q.orderBy(window.firebase.firestore.FieldPath.documentId(), opts.order[1]).startAfter(...opts.after); // a id desempata: quem tem o mesmo valor não é pulado
       return opts && opts.limit ? q.limit(opts.limit) : q;
     };
     const toDoc = (s) => Object.assign(s.data(), { id: s.id });
+    const put = (to, path, w) => { // to: um lote ou uma transação
+      const ref = fs.doc(path);
+      if (!w.data) { to.delete(ref); return; }
+      const data = clone(w.data);
+      if (!w.merge) { to.set(ref, data); return; }
+      const fields = Object.keys(w.data);
+      fields.forEach((key) => { if (!(key in data)) data[key] = window.firebase.firestore.FieldValue.delete(); });
+      to.set(ref, data, { mergeFields: fields });
+    };
+    const part = (path) => ({
+      read: async (t) => { const s = await t.get(fs.doc(path)); return s.exists ? toDoc(s) : null; },
+      write: (t, w) => { if (w) put(t, path, w); }
+    });
     return {
       get: async (path) => { const s = await fs.doc(path).get(); return s.exists ? toDoc(s) : null; },
       list: async (path, opts) => (await query(path, opts).get()).docs.map(toDoc),
       set: (path, data) => fs.doc(path).set(clone(data)),
       merge: (path, data) => fs.doc(path).set(clone(data), { mergeFields: Object.keys(data) }),
       remove: (path) => fs.doc(path).delete(),
-      // writes: [{ path, data, merge }]; data null apaga, e merge troca só os campos dados
       async batch(writes) {
         for (let i = 0; i < writes.length; i += 400) { // o Firestore aceita até 500 por vez
           const b = fs.batch();
-          writes.slice(i, i + 400).forEach((w) => { if (w.merge) b.set(fs.doc(w.path), clone(w.data), { mergeFields: Object.keys(w.data) }); else if (w.data) b.set(fs.doc(w.path), clone(w.data)); else b.delete(fs.doc(w.path)); });
+          writes.slice(i, i + 400).forEach((w) => put(b, w.path, w));
           await b.commit();
         }
       },
+      part,
+      change: (path, fn) => fs.runTransaction(async (t) => { const p = part(path); p.write(t, fn(await p.read(t))); }),
       watch: (path, cb, fail) => fs.doc(path).onSnapshot((s) => {
         if (!s.exists && s.metadata.fromCache) return; // ainda não chegou do servidor
         cb(s.exists ? toDoc(s) : null);
@@ -68,7 +91,12 @@
         if (key.indexOf(PRE + path + '/') === 0 && key.indexOf('/', PRE.length + path.length + 1) < 0) out.push(read(key.slice(PRE.length)));
       }
       if (o.where) out = out.filter((d) => [].concat(o.where[1]).includes(d[o.where[0]]));
-      if (o.order) out.sort((a, b) => (a[o.order[0]] - b[o.order[0]]) * (o.order[1] === 'desc' ? -1 : 1));
+      if (o.has) out = out.filter((d) => (d[o.has[0]] || []).includes(o.has[1]));
+      if (o.order) {
+        const [key, way] = [o.order[0], o.order[1] === 'desc' ? -1 : 1];
+        const place = (value, id, d) => (d[key] - value || (d.id > id ? 1 : -1)) * way; // positivo: d vem depois
+        out = out.filter((d) => d[key] !== undefined && (!o.after || (d.id !== o.after[1] && place(o.after[0], o.after[1], d) > 0))).sort((a, b) => place(b[key], b.id, a));
+      }
       return o.limit ? out.slice(0, o.limit) : out;
     };
     const write = (path, data) => {
@@ -82,7 +110,9 @@
     const store = {
       get: async (path) => read(path),
       list: async (path, opts) => list(path, opts),
-      async batch(writes) { writes.forEach((w) => write(w.path, w.merge ? Object.assign({}, read(w.path), w.data) : w.data)); notify(writes.map((w) => w.path)); },
+      async batch(writes) { writes.forEach((w) => write(w.path, w.data && w.merge ? Object.assign({}, read(w.path), w.data) : w.data)); notify(writes.map((w) => w.path)); },
+      part: (path) => ({ read: () => read(path), write: (t, w) => { if (w) store.batch([Object.assign({ path }, w)]); } }),
+      async change(path, fn) { const w = fn(read(path)); if (w) await store.batch([Object.assign({ path }, w)]); },
       set: (path, data) => store.batch([{ path, data }]),
       merge: (path, data) => store.batch([{ path, data, merge: true }]),
       remove: (path) => store.batch([{ path, data: null }]),
@@ -96,7 +126,8 @@
   /* Um item da biblioteca: { id, kind, name, folder, thumb, body, updatedAt }
      kind: 'token' | 'obj' | 'set' (conjunto de peças) | 'build' (construção). body é o conteúdo em JSON:
      assim o Firestore não cria um índice para cada casa e cada traço.
-     De um mapa (kind 'map') fica aqui só o cartão, com size "largura x altura x andares" e body vazio.
+     De um mapa (kind 'map') fica aqui só o cartão, com size "largura x altura x andares" e body vazio. by é quem fez o mapa,
+     se ele veio dos publicados; no banco fica em tags.
      Os mapas salvos antes disso ainda têm o conteúdo no cartão, até alguém salvar de novo. */
   const MAX_BODY = 900000;
   const LIBRARY = ['token', 'obj', 'set', 'build'];
@@ -106,11 +137,21 @@
     if (body.length > MAX_BODY) throw tooBig();
     return { kind: a.kind, name: a.name, folder: a.folder || '', thumb: a.thumb || '', body, updatedAt: Date.now() };
   };
-  const openAsset = (d) => ({ id: d.id, kind: d.kind, name: d.name, folder: d.folder || '', thumb: d.thumb || '', size: d.size || '', updatedAt: d.updatedAt || 0, data: d.body ? JSON.parse(d.body) : null });
+  const openAsset = (d) => ({ id: d.id, kind: d.kind, name: d.name, folder: d.folder || '', thumb: d.thumb || '', size: d.size || '', by: (d.kind === 'map' && d.tags) || '', updatedAt: d.updatedAt || 0, data: d.body ? JSON.parse(d.body) : null });
+
+  /* Um mapa publicado: { id, name, desc, tags, place (tipo de lugar), size, thumb, author, owner, postedAt, updatedAt, uses }.
+     Foi outra pessoa que gravou: a imagem só vale se vier dentro do documento, nunca de um endereço de fora. */
+  const short = (v, max) => String(v || '').slice(0, max);
+  const openPost = (d) => (!d || !d.postedAt ? null : {
+    id: d.id, name: short(d.name, 60), desc: short(d.desc, 600), tags: [].concat(d.tags || []).slice(0, 8).map((t) => short(t, 24)), place: short(d.place, 40), size: short(d.size, 20),
+    thumb: /^data:image\//.test(d.thumb) ? d.thumb : '', author: short(d.author, 60) || 'Anônimo', owner: d.owner, postedAt: Number(d.postedAt) || 0, updatedAt: Number(d.updatedAt) || 0, uses: Number(d.uses) || 0
+  });
 
   const FAVS = 300; // o mesmo limite das regras do Firebase
   const RECENTS = 60;
   const KEEP = 60000; // por quanto tempo uma lista já lida vale, para a busca não gastar leituras à toa
+  const POSTS = 24; // mapas publicados lidos de cada vez
+  const FOUND = 60; // e quantos a procura por uma palavra traz
   function createBank(store, code) {
     const home = 'profiles/' + code + '/';
     const accountPath = home + 'mapData/account';
@@ -182,6 +223,7 @@
       /* Favoritos e usados há pouco, com os ids da Busca ("peca:caixa", "mapa:beco", "meu:ID"). Mudam na hora na tela e
          são gravados pouco depois, juntos. Pedem a conta já lida. */
       isFav: (id) => (waiting.favs.has(id) ? waiting.favs.get(id) : Boolean(account && (account.favs || []).includes(id))),
+      marked: (prefix) => Array.from(new Set(Array.from(waiting.favs.keys()).concat((account && account.favs) || []).filter(bank.isFav).concat(bank.recents()))).filter((id) => id.indexOf(prefix) === 0), // favoritos e recentes de um tipo
       toggleFav(id) { const on = !bank.isFav(id); waiting.favs.set(id, on); saveMarksSoon(1500); return on; },
       recents: () => waiting.used.concat(((account && account.recents) || []).filter((id) => !waiting.used.includes(id))),
       use(id) {
@@ -197,19 +239,20 @@
 
       // mapas: a lista lê só os cartões
       maps: () => kept('maps', async () => (await store.list(home + 'mapAssets', { where: ['kind', 'map'] })).map((d) => openAsset(Object.assign(d, { body: '' }))).sort((a, b) => b.updatedAt - a.updatedAt)),
+      hasMap: async (id) => Boolean(await store.get(home + 'mapAssets/' + id)),
       async map(id) { // cartão com o conteúdo em data, ou null
         const d = await store.get(home + 'mapAssets/' + id);
         if (!d || d.kind !== 'map') return null;
         if (!d.body) { const more = await store.get(home + 'mapBodies/' + id); if (!more) return null; d.body = more.body; }
         return openAsset(d);
       },
-      // card: { id, name, folder, thumb, size }; body: o texto do mapa
+      // card: { id, name, folder, thumb, size, by }; body: o texto do mapa
       async saveMap(card, body) {
         if (body.length > MAX_BODY) throw tooBig();
         const id = card.id || newId();
         await store.batch([
           { path: home + 'mapBodies/' + id, data: { body } },
-          { path: home + 'mapAssets/' + id, data: { kind: 'map', name: card.name, folder: card.folder || '', thumb: card.thumb || '', size: card.size, body: '', updatedAt: Date.now() } }
+          { path: home + 'mapAssets/' + id, data: { kind: 'map', name: card.name, folder: card.folder || '', thumb: card.thumb || '', size: card.size, tags: card.by || undefined, body: '', updatedAt: Date.now() } }
         ]);
         lists.delete('maps');
         return id;
@@ -225,13 +268,13 @@
         return images.get(id);
       },
 
-      myPacks: () => kept('packs/mine', async () => store.list('mapPacks', { where: ['owner', (await bank.account()).owner] })),
+      myPacks: async () => (await published()).filter((p) => !p.postedAt),
       publicPacks: () => kept('packs/public', () => store.list('mapPacks', { where: ['public', true], limit: 100 })),
       pack: async (id) => seedOf(id) || store.get('mapPacks/' + id),
       // os packs que entram na busca: os da pessoa e os que ela escolheu usar
       async usedPacks() {
         const { packs } = await bank.account();
-        const own = await bank.myPacks();
+        const own = (await bank.myPacks()).map((p) => Object.assign({ mine: true }, p));
         const more = await kept('packs/used/' + packs.join(), () => Promise.all(packs.filter((id) => !own.some((p) => p.id === id)).map((id) => bank.pack(id))));
         return own.concat(more).filter(Boolean);
       },
@@ -243,10 +286,36 @@
       },
       async removeTable(tableCode) {
         const base = 'mapTables/' + tableCode;
-        const parts = await Promise.all(['floors', 'items', 'rolls'].map(async (sub) => (await store.list(base + '/' + sub)).map((d) => ({ path: base + '/' + sub + '/' + d.id, data: null }))));
+        const parts = await Promise.all(['floors', 'items', 'rolls', 'signals', 'fog'].map(async (sub) => (await store.list(base + '/' + sub)).map((d) => ({ path: base + '/' + sub + '/' + d.id, data: null }))));
         await store.batch([].concat(...parts, { path: base, data: null }));
-      }
+      },
+
+      // Mapas publicados. A lista vem em páginas, do maior para o menor em by: 'postedAt' ou 'uses'. after é o último da página anterior
+      posts: (by, after) => kept('packs/posts/' + by + '/' + (after ? after.id : ''), async () => (await store.list('mapPacks', { order: [by, 'desc'], after: after && [after[by], after.id], limit: POSTS })).map(openPost)),
+      postsWith(start) { // os que têm uma palavra começada assim. Quem já leu todos os de "hos" não pergunta de novo por "hospital"
+        const whole = (word) => { const old = lists.get('packs/com/' + word); return old && Date.now() - old.at < KEEP && old.list.length < FOUND; };
+        const word = Array.from({ length: Math.max(0, start.length - 3) }, (_, i) => start.slice(0, i + 3)).find(whole) || start;
+        return kept('packs/com/' + word, async () => (await store.list('mapPacks', { has: ['words', word], limit: FOUND })).map(openPost).filter(Boolean));
+      },
+      myPosts: async () => (await published()).map(openPost).filter(Boolean),
+      post: async (id) => (await kept('packs/post/' + id, async () => [openPost(await store.get('mapPacks/' + id))]))[0],
+      async postBody(id) { const d = await store.get('mapPacks/' + id + '/assets/map'); return d && d.body ? JSON.parse(d.body) : null; },
+      // card: { name, desc, tags, place, size, thumb, author, words }. Na segunda vez, a data da publicação e as cópias ficam como estão
+      async savePost(id, card, body) {
+        if (body.length > MAX_BODY) throw tooBig();
+        const { owner } = await bank.account();
+        const at = Date.now();
+        const old = await store.get('mapPacks/' + id);
+        await store.batch([
+          { path: 'mapPacks/' + id, data: Object.assign({}, card, { owner, public: false, updatedAt: at }, !old && { postedAt: at, uses: 0 }), merge: true },
+          { path: 'mapPacks/' + id + '/assets/map', data: { kind: 'map', name: card.name, folder: '', thumb: '', size: card.size, body, updatedAt: at } }
+        ]);
+        forgetPacks();
+      },
+      async countUse(id) { await store.change('mapPacks/' + id, (d) => (d ? { data: { uses: (d.uses || 0) + 1 }, merge: true } : null)); lists.delete('packs/post/' + id); },
+      async removePost(id) { await store.batch([{ path: 'mapPacks/' + id + '/assets/map', data: null }, { path: 'mapPacks/' + id, data: null }]); forgetPacks(); }
     };
+    const published = () => kept('packs/mine', async () => store.list('mapPacks', { where: ['owner', (await bank.account()).owner] })); // packs e mapas que a pessoa pôs no banco
     const forgetPacks = () => Array.from(lists.keys()).forEach((key) => { if (key.indexOf('packs/') === 0) lists.delete(key); });
     return bank;
   }
@@ -319,5 +388,5 @@
   SEED_PACKS.forEach((p) => { p.seed = true; p.author = 'Vortex'; p.assets.forEach((a, i) => { a.id = p.id + '-' + i; }); });
   const seedOf = (id) => SEED_PACKS.find((p) => p.id === id) || null;
 
-  window.VORTEX_MAPAS_BANCO = { cloudStore, localStore, createBank, shrinkImage, newId, clone, TEAM, CATEGORIES, NICHES, SEED_PACKS };
+  window.VORTEX_MAPAS_BANCO = { cloudStore, localStore, createBank, shrinkImage, newId, clone, POSTS, TEAM, CATEGORIES, NICHES, SEED_PACKS };
 })();

@@ -369,7 +369,9 @@ const FIREBASE_CONFIG = {
       catch (e) { if (!quiet) throw new UserError('O armazenamento do navegador está cheio. Apague algo ou remova imagens.'); }
     }
 
-    const summarize = (c) => ({ id: c.id, name: c.name, isOwner: c.ownerUid === ME, passHash: c.passHash || '', public: Boolean(c.public), npcs: Array.isArray(c.npcs) ? clone(c.npcs) : [] });
+    const summarize = (c) => ({ id: c.id, name: c.name, isOwner: c.ownerUid === ME, passHash: c.passHash || '', public: Boolean(c.public), npcs: Array.isArray(c.npcs) ? clone(c.npcs) : [], map: c.map || '', apart: clone(c.apart || {}) });
+    const campListeners = {};
+    function notifyCamp(id) { const c = read().campaigns[id]; (campListeners[id] || new Set()).forEach((cb) => cb(c ? summarize(c) : null)); }
     const toChar = (c) => ({
       id: c.id, name: c.name, type: c.type, image: c.image || '', thumb: c.thumb || '',
       species: c.species || '', age: c.age || '', origin: c.origin || '',
@@ -392,6 +394,23 @@ const FIREBASE_CONFIG = {
     const colOf = (campaignId, col) => Object.values(((read().cols || {})[col] || {})[campaignId] || {}).map(clone).sort((a, b) => a.createdAt - b.createdAt);
     function notifyCol(campaignId, col) { (colListeners[col + ':' + campaignId] || new Set()).forEach((cb) => cb(colOf(campaignId, col))); }
     function colBox(d, campaignId, col) { d.cols = d.cols || {}; d.cols[col] = d.cols[col] || {}; return (d.cols[col][campaignId] = d.cols[col][campaignId] || {}); }
+    // fichas ao vivo: uma por uma, e as de quem está na campanha
+    const charListeners = {};
+    const memberListeners = {};
+    function membersOf(campaignId) {
+      const d = read();
+      const c = d.campaigns[campaignId];
+      if (!c) return [];
+      return Object.values(c.members)
+        .filter((m) => d.characters[m.characterId])
+        .sort((a, b) => a.joinedAt - b.joinedAt)
+        .map((m) => Object.assign(toChar(d.characters[m.characterId]), { characterId: m.characterId, ownerUid: m.ownerUid, mine: m.ownerUid === ME }));
+    }
+    function notifySheet(characterId, campaignIds) {
+      const c = read().characters[characterId];
+      (charListeners[characterId] || new Set()).forEach((cb) => cb(c ? toChar(c) : null));
+      (campaignIds || (c && c.campaignIds) || []).forEach((id) => (memberListeners[id] || new Set()).forEach((cb) => cb(membersOf(id))));
+    }
     function rollsOf(campaignId) {
       try { return JSON.parse(localStorage.getItem(ROLLS + campaignId)) || []; } catch (e) { return []; }
     }
@@ -401,6 +420,14 @@ const FIREBASE_CONFIG = {
     }
     window.addEventListener('storage', (ev) => { // outras abas do mesmo navegador
       if (ev.key && ev.key.indexOf(ROLLS) === 0) notify(ev.key.slice(ROLLS.length));
+      if (ev.key !== KEY) return;
+      Object.keys(charListeners).forEach((id) => notifySheet(id, []));
+      Object.keys(memberListeners).forEach((id) => memberListeners[id].forEach((cb) => cb(membersOf(id))));
+      Object.keys(campListeners).forEach(notifyCamp);
+      Object.keys(foeListeners).forEach(notifyFoes);
+      Object.keys(shopListeners).forEach(notifyShops);
+      Object.keys(colListeners).forEach((k) => notifyCol(k.slice(k.indexOf(':') + 1), k.slice(0, k.indexOf(':'))));
+      Object.keys(sceneListeners).forEach((id) => sceneListeners[id].forEach((cb) => cb(clone((read().scenes || {})[id] || null))));
     });
 
     function removeFromCampaign(d, campaignId, characterId) {
@@ -470,6 +497,23 @@ const FIREBASE_CONFIG = {
         if ('sheet' in patch) c.sheet = clone(patch.sheet);
         c.updatedAt = Date.now();
         write(d);
+        notifySheet(id);
+      },
+      // Muda a ficha a partir do que está gravado agora: change(ficha, outro) devolve { sheet: a ficha nova, write }.
+      // also: outro documento que muda junto, por write, ou então nenhum dos dois muda (part(), no mapas-banco.js)
+      async changeSheet(id, change, also) {
+        const c = read().characters[id];
+        if (!c) throw new UserError('Essa ficha não existe mais.');
+        const next = change(c.sheet ? clone(c.sheet) : null, also ? also.read() : null);
+        await this.saveCharacter(id, { sheet: next.sheet });
+        if (also) also.write(null, next.write);
+        return next.sheet;
+      },
+      watchCharacter(id, callback) {
+        (charListeners[id] = charListeners[id] || new Set()).add(callback);
+        const c = read().characters[id];
+        callback(c ? toChar(c) : null);
+        return () => charListeners[id].delete(callback);
       },
 
       async renameCharacter(id, name) {
@@ -482,6 +526,7 @@ const FIREBASE_CONFIG = {
         c.nameKey = key;
         c.updatedAt = Date.now();
         write(d);
+        notifySheet(id);
       },
 
       async setCharOwnerProfile(id, code) {
@@ -496,9 +541,11 @@ const FIREBASE_CONFIG = {
         const c = d.characters[id];
         if (!c) return;
         if (c.ownerUid !== ME && !(profileCode && c.ownerProfile === profileCode)) throw new UserError(OWNER_ONLY);
-        c.campaignIds.slice().forEach((cid) => removeFromCampaign(d, cid, id));
+        const camps = c.campaignIds.slice();
+        camps.forEach((cid) => removeFromCampaign(d, cid, id));
         delete d.characters[id];
         write(d);
+        notifySheet(id, camps);
       },
 
       async createCampaign(name) {
@@ -516,13 +563,20 @@ const FIREBASE_CONFIG = {
         const c = read().campaigns[id];
         return c ? summarize(c) : null;
       },
+      watchCampaign(id, callback) {
+        (campListeners[id] = campListeners[id] || new Set()).add(callback);
+        const c = read().campaigns[id];
+        callback(c ? summarize(c) : null);
+        return () => campListeners[id].delete(callback);
+      },
       // acesso: pública (aparece na lista) e senha (guardada só como hash)
       async updateCampaign(id, patch) {
         const d = read();
         const c = d.campaigns[id];
         if (!c || c.ownerUid !== ME) throw new UserError('Só quem criou a campanha muda isso.');
-        Object.assign(c, patch);
+        Object.assign(c, clone(patch));
         write(d);
+        notifyCamp(id);
       },
       async listPublicCampaigns() {
         return Object.values(read().campaigns).filter((c) => c.public).map(summarize).sort(byName);
@@ -534,6 +588,7 @@ const FIREBASE_CONFIG = {
         if (!c || c.ownerUid !== ME) throw new UserError('Só quem criou a campanha pode excluí-la.');
         Object.keys(c.members).forEach((characterId) => removeFromCampaign(d, id, characterId));
         delete d.campaigns[id];
+        if (d.cols && d.cols.maps) delete d.cols.maps[id];
         write(d);
         localStorage.removeItem(ROLLS + id);
       },
@@ -548,6 +603,7 @@ const FIREBASE_CONFIG = {
         camp.members[characterId] = { characterId, ownerUid: ME, joinedAt: Date.now() };
         ch.campaignIds.push(camp.id);
         write(d);
+        notifySheet(characterId);
         return summarize(camp);
       },
 
@@ -555,14 +611,11 @@ const FIREBASE_CONFIG = {
         const d = read();
         removeFromCampaign(d, campaignId, characterId);
         write(d);
+        notifySheet(characterId, [campaignId]);
       },
 
       // o mestre tira qualquer personagem da campanha
-      async removeMember(campaignId, characterId) {
-        const d = read();
-        removeFromCampaign(d, campaignId, characterId);
-        write(d);
-      },
+      async removeMember(campaignId, characterId) { await this.leaveCampaign(campaignId, characterId); },
 
       async listCharacterCampaigns(characterId) {
         const d = read();
@@ -578,14 +631,11 @@ const FIREBASE_CONFIG = {
       },
 
       // Candidatos: dados sempre atuais da ficha (quem edita a ficha, muda aqui também)
-      async listMembers(campaignId) {
-        const d = read();
-        const c = d.campaigns[campaignId];
-        if (!c) return [];
-        return Object.values(c.members)
-          .filter((m) => d.characters[m.characterId])
-          .sort((a, b) => a.joinedAt - b.joinedAt)
-          .map((m) => Object.assign(toChar(d.characters[m.characterId]), { characterId: m.characterId, ownerUid: m.ownerUid, mine: m.ownerUid === ME }));
+      // Avisa quando alguém entra, sai ou tem a ficha mudada
+      watchMembers(campaignId, callback) {
+        (memberListeners[campaignId] = memberListeners[campaignId] || new Set()).add(callback);
+        callback(membersOf(campaignId));
+        return () => memberListeners[campaignId].delete(callback);
       },
 
       // ---------- Banco de itens (público; só quem criou edita; qualquer um exclui o que não é oficial) ----------
@@ -649,11 +699,11 @@ const FIREBASE_CONFIG = {
       async canRunCampaign() { return true; },
 
       // ---------- Combate: inimigos que o mestre coloca na campanha ----------
-      async addFoe(campaignId, foe) {
+      async addFoe(campaignId, foe, wanted) {
         const d = read();
         d.foes = d.foes || {};
         const box = d.foes[campaignId] = d.foes[campaignId] || {};
-        const id = uid();
+        const id = wanted || uid();
         box[id] = Object.assign(clone(foe), { id, createdAt: Date.now() });
         write(d);
         notifyFoes(campaignId);
@@ -748,6 +798,7 @@ const FIREBASE_CONFIG = {
         write(d);
         notifyCol(campaignId, col);
       },
+      async listCol(campaignId, col) { return colOf(campaignId, col); },
       subscribeCol(campaignId, col, callback) {
         const k = col + ':' + campaignId;
         (colListeners[k] = colListeners[k] || new Set()).add(callback);
@@ -820,7 +871,7 @@ const FIREBASE_CONFIG = {
         updatedAt: d.updatedAt && d.updatedAt.toMillis ? d.updatedAt.toMillis() : 0
       };
     };
-    const toCamp = (snap) => ({ id: snap.id, name: snap.data().name, isOwner: snap.data().ownerUid === me, passHash: snap.data().passHash || '', public: Boolean(snap.data().public), npcs: Array.isArray(snap.data().npcs) ? snap.data().npcs : [] });
+    const toCamp = (snap) => ({ id: snap.id, name: snap.data().name, isOwner: snap.data().ownerUid === me, passHash: snap.data().passHash || '', public: Boolean(snap.data().public), npcs: Array.isArray(snap.data().npcs) ? snap.data().npcs : [], map: snap.data().map || '', apart: snap.data().apart || {} });
 
     // Fichas criadas antes da busca não têm searchKeys: completa em segundo plano
     function backfillKeys(snap) {
@@ -921,6 +972,27 @@ const FIREBASE_CONFIG = {
         }
         await ref.update(upd);
       },
+      // Muda a ficha a partir do que está gravado agora: change(ficha, outro) devolve { sheet: a ficha nova, write }.
+      // also: outro documento que muda junto, por write, ou então nenhum dos dois muda (part(), no mapas-banco.js).
+      // Numa transação, para o dano do mestre e a munição do jogador não apagarem um ao outro
+      async changeSheet(id, change, also) {
+        const ref = chars().doc(id);
+        return fs.runTransaction(async (t) => {
+          const s = await t.get(ref);
+          if (!s.exists) throw new UserError('Essa ficha não existe mais.');
+          const other = also ? await also.read(t) : null;
+          const next = change(s.data().sheet ? deep(s.data().sheet) : null, other);
+          t.update(ref, { sheet: deep(next.sheet), updatedAt: FV.serverTimestamp() });
+          if (also) also.write(t, next.write);
+          return next.sheet;
+        });
+      },
+      watchCharacter(id, callback, onError) {
+        return chars().doc(id).onSnapshot((s) => {
+          if (!s.exists && s.metadata.fromCache) return; // ainda não chegou do servidor
+          callback(s.exists ? toChar(s) : null);
+        }, (err) => { if (onError) onError(err); });
+      },
 
       async renameCharacter(id, name) {
         const ref = chars().doc(id);
@@ -987,6 +1059,9 @@ const FIREBASE_CONFIG = {
         const s = await camps().doc(id).get();
         return s.exists ? toCamp(s) : null;
       },
+      watchCampaign(id, callback, onError) {
+        return camps().doc(id).onSnapshot((s) => callback(s.exists ? toCamp(s) : null), (err) => { if (onError) onError(err); });
+      },
       async updateCampaign(id, patch) {
         await camps().doc(id).update(deep(patch));
       },
@@ -1002,7 +1077,7 @@ const FIREBASE_CONFIG = {
         if (s.data().ownerUid !== me) throw new UserError('Só quem criou a campanha pode excluí-la.');
         // apaga primeiro o que está dentro (as regras precisam da campanha existindo)
         await gmDoc(id).delete().catch((e) => console.warn(e)); // regras antigas não conhecem este documento
-        for (const sub of ['members', 'rolls']) {
+        for (const sub of ['members', 'rolls', 'maps']) {
           const snap = await cRef.collection(sub).get();
           for (let i = 0; i < snap.docs.length; i += 400) {
             const batch = fs.batch();
@@ -1090,18 +1165,38 @@ const FIREBASE_CONFIG = {
         return Array.from(map.values());
       },
 
-      // Candidatos: lê os dados atuais de cada ficha (quem edita a ficha, muda aqui também)
-      async listMembers(campaignId) {
-        const snap = await camps().doc(campaignId).collection('members').get();
-        const rows = await Promise.all(snap.docs.map(async (d) => {
-          const m = d.data({ serverTimestamps: 'estimate' });
-          const cs = await chars().doc(d.id).get();
+      // Candidatos: a ficha atual de cada um (quem edita a ficha, muda aqui também).
+      // Avisa quando alguém entra, sai ou tem a ficha mudada
+      watchMembers(campaignId, callback, onError) {
+        const rows = new Map(); // ficha → { link, found, at, who, stop }
+        const tell = () => {
+          const list = Array.from(rows.values());
+          if (list.every((r) => r.found)) callback(list.filter((r) => r.who).sort((x, y) => x.at - y.at).map((r) => Object.assign({}, r.who)));
+        };
+        const watchOne = (id, r) => chars().doc(id).onSnapshot((cs) => {
+          if (!cs.exists && cs.metadata.fromCache) return; // ainda não chegou do servidor
+          const here = cs.exists && (cs.data().campaignIds || []).indexOf(campaignId) >= 0;
           // ficha apagada, ou que já saiu desta campanha: não aparece e o vínculo é limpo
-          if (!cs.exists || (cs.data().campaignIds || []).indexOf(campaignId) < 0) { d.ref.delete().catch(() => {}); return null; }
-          const at = m.joinedAt && m.joinedAt.toMillis ? m.joinedAt.toMillis() : 0;
-          return Object.assign(toChar(cs), { characterId: d.id, ownerUid: m.ownerUid || '', mine: m.ownerUid === me, at });
-        }));
-        return rows.filter(Boolean).sort((x, y) => x.at - y.at);
+          if (!here && !cs.metadata.fromCache) r.link.ref.delete().catch(() => {});
+          r.found = true;
+          r.who = here ? Object.assign(toChar(cs), { characterId: id, ownerUid: r.link.data().ownerUid || '', mine: r.link.data().ownerUid === me }) : null;
+          tell();
+        }, (err) => { console.warn(err); r.found = true; tell(); });
+        const stop = camps().doc(campaignId).collection('members').onSnapshot((snap) => {
+          const now = new Set(snap.docs.map((d) => d.id));
+          rows.forEach((r, id) => { if (!now.has(id)) { r.stop(); rows.delete(id); } });
+          snap.docs.forEach((d) => {
+            const joined = d.data({ serverTimestamps: 'estimate' }).joinedAt;
+            const at = joined && joined.toMillis ? joined.toMillis() : 0;
+            const r = rows.get(d.id);
+            if (r) { r.link = d; r.at = at; return; }
+            const fresh = { link: d, at, found: false, who: null };
+            rows.set(d.id, fresh);
+            fresh.stop = watchOne(d.id, fresh);
+          });
+          tell();
+        }, (err) => { if (onError) onError(err); });
+        return () => { stop(); rows.forEach((r) => r.stop()); rows.clear(); };
       },
 
       // ---------- Banco de itens (público; só quem criou edita; qualquer um exclui o que não é oficial) ----------
@@ -1209,8 +1304,9 @@ const FIREBASE_CONFIG = {
       },
 
       // ---------- Combate: inimigos que o mestre coloca na campanha ----------
-      async addFoe(campaignId, foe) {
-        const ref = camps().doc(campaignId).collection('foes').doc();
+      async addFoe(campaignId, foe, wanted) { // wanted: id já escolhido, para o token do mapa nascer ligado
+        const foesCol = camps().doc(campaignId).collection('foes');
+        const ref = wanted ? foesCol.doc(wanted) : foesCol.doc();
         await ref.set(Object.assign(deep(foe), { createdAt: Date.now() }));
         return ref.id;
       },
@@ -1268,6 +1364,10 @@ const FIREBASE_CONFIG = {
       },
       async removeDoc(campaignId, col, id) {
         await camps().doc(campaignId).collection(col).doc(id).delete();
+      },
+      async listCol(campaignId, col) {
+        const snap = await camps().doc(campaignId).collection(col).get();
+        return snap.docs.map((d) => Object.assign({}, d.data(), { id: d.id }));
       },
       subscribeCol(campaignId, col, callback, onError) {
         return camps().doc(campaignId).collection(col).onSnapshot(
@@ -2279,24 +2379,34 @@ const FIREBASE_CONFIG = {
         if (next.team && next.team[id]) { next.team = Object.assign({}, next.team); delete next.team[id]; }
         await saveScene(next);
       }
-      toast(m.name + ' saiu da campanha.');
-      views.campaign(currentCamp.id);
+      toast(m.name + ' saiu da campanha.'); // a lista do grupo se atualiza sozinha
     } catch (err) { if (btn) btn.disabled = false; toast(errorMessage(err)); }
   }
 
   const memberAtk = {}; // escolhas de ataque de cada personagem, enquanto a página estiver aberta
   const fmtCronos = (n) => Math.round(n).toLocaleString('pt-BR');
 
-  // Altera a ficha de um candidato a partir da campanha: lê a versão atual antes de salvar
-  async function patchMemberSheet(m, fn) {
-    const fresh = await db.getCharacter(m.characterId);
-    if (!fresh) throw new UserError('Essa ficha não existe mais.');
-    const sheet = normSheet(fresh.sheet);
-    fn(sheet);
-    guideSync(sheet); // build guiada: o UP ganho na campanha já entra na ficha
-    await db.saveCharacter(m.characterId, { sheet });
-    m.sheet = sheet;
-    return sheet;
+  /* Altera a ficha de um candidato a partir da campanha. Parte da versão gravada agora, e neste aparelho uma mudança
+     espera a outra terminar. Se outra pessoa gravar no mesmo instante, fn roda de novo com a ficha nova.
+     also: outro documento que muda junto com ela (changeSheet, acima). fn recebe ele e devolve o que gravar nele */
+  const sheetQueue = new Map();
+  function patchMemberSheet(m, fn, also) {
+    const id = m.characterId;
+    const run = async () => {
+      const sheet = await db.changeSheet(id, (saved, other) => {
+        const s = normSheet(saved);
+        const write = fn(s, other);
+        guideSync(s); // build guiada: o UP ganho na campanha já entra na ficha
+        return { sheet: s, write };
+      }, also);
+      m.sheet = sheet;
+      return sheet;
+    };
+    const job = (sheetQueue.get(id) || Promise.resolve()).then(run, run);
+    sheetQueue.set(id, job);
+    const done = () => { if (sheetQueue.get(id) === job) sheetQueue.delete(id); };
+    job.then(done, done);
+    return job;
   }
 
   function moneyEditor(m, panel) {
@@ -2342,20 +2452,20 @@ const FIREBASE_CONFIG = {
   }
 
   // Candidato: toque no nome abre a ficha resumida, sem sair da campanha
-  function memberRow(m) {
+  function memberRow(m, opened) {
     const panelId = 'member-' + m.characterId;
     const toggle = h('button', 'row__open member__toggle',
       avatar(m.name, m.type, m.thumb),
       h('span', 'row__main', h('span', 'row__title', m.name), h('span', 'row__meta', m.mine ? 'Seu personagem' : m.species)),
       badge(m.type));
     toggle.type = 'button';
-    toggle.setAttribute('aria-expanded', 'false');
+    toggle.setAttribute('aria-expanded', String(Boolean(opened)));
     toggle.setAttribute('aria-controls', panelId);
 
     const panel = h('div', 'member__panel');
     fillMemberPanel(m, panel);
     panel.id = panelId;
-    panel.hidden = true;
+    panel.hidden = !opened;
 
     toggle.addEventListener('click', () => {
       const open = toggle.getAttribute('aria-expanded') === 'true';
@@ -2397,7 +2507,7 @@ const FIREBASE_CONFIG = {
   /* =====================================================================
      7. TELAS: navegação por endereço
         #/home  #/novo  #/personagens  #/bestiario  #/campanhas  #/itens
-        #/mapas  #/mapas/mapa/ID  #/mapas/pack/ID  #/mapas/CÓDIGO-DA-MESA
+        #/mapas  #/mapas/mapa/ID  #/mapas/publicado/ID  #/mapas/pack/ID  #/mapas/CÓDIGO-DA-MESA
         #/character/ID  #/campaign/ID  #/rules/TÓPICO
      ===================================================================== */
   const views = {};
@@ -2518,12 +2628,18 @@ const FIREBASE_CONFIG = {
   async function deleteCampaignFlow(c) {
     const ok = await askConfirm({
       title: 'Excluir ' + c.name + '?',
-      text: 'A campanha, a lista de candidatos e o histórico de dados serão apagados para todos. Não dá para desfazer.',
+      text: 'A campanha, a lista de candidatos, os mapas que estão nela e o histórico de dados serão apagados para todos. Não dá para desfazer.',
       ok: 'Excluir'
     });
     if (!ok) return false;
-    try { await db.deleteCampaign(c.id); profileSet('camps', c.id, false); toast('Campanha excluída.'); return true; }
-    catch (err) { toast(errorMessage(err)); return false; }
+    try {
+      const maps = profile ? await db.listCol(c.id, 'maps').catch((e) => { console.warn(e); return []; }) : [];
+      await db.deleteCampaign(c.id);
+      profileSet('camps', c.id, false);
+      toast('Campanha excluída.');
+      if (maps.length) window.VORTEX_MAPAS.removeTables(maps.map((m) => m.id)).catch((e) => console.warn(e)); // cada mapa dela é uma mesa
+      return true;
+    } catch (err) { toast(errorMessage(err)); return false; }
   }
 
   /* ---------- Personagens (acesso rápido + busca) ---------- */
@@ -2852,6 +2968,62 @@ const FIREBASE_CONFIG = {
   fitBar();
 
   /* ---------- Mapas (mapas.js) ---------- */
+  /* A ficha do jeito que os mapas usam: um token mostra as barras, a Defesa e o deslocamento dela, e o que muda nele é
+     gravado na ficha. open(c) recebe a ficha como vem do banco; as outras, o id dela */
+  const setLayers = (s, layers) => { const m = compute({ sheet: s }); layers.forEach((l) => { if (m.max[l.key]) setCur(s, l.key, l.cur, m.max[l.key]); }); };
+  const sheetHolder = (id) => members.find((m) => m.characterId === id) || { characterId: id }; // o que se grava já muda também na campanha aberta
+  const mapSheets = {
+    mine: (id) => isMyChar(id) || members.some((m) => m.mine && m.characterId === id),
+    watch: (id, callback, onError) => db.watchCharacter(id, callback, onError),
+    open(c) {
+      const full = sheetOf(c);
+      const m = compute(full);
+      return { id: c.id, name: c.name, species: c.species || '', img: c.image || c.thumb || '', sheet: full.sheet, layers: charLayers(full).filter((l) => l.max > 0), def: m.defMin, move: m.desloc, tests: () => testCatalog(full) };
+    },
+    // by: quanto somar ou tirar de cada camada, { pv: -3 }
+    bump: (id, by) => patchMemberSheet(sheetHolder(id), (s) => { const { max } = compute({ sheet: s }); Object.keys(by).forEach((key) => { if (max[key]) setCur(s, key, getCur(s, key, max[key]) + by[key], max[key]); }); }),
+    hurt: (id, n, type) => patchMemberSheet(sheetHolder(id), (s) => setLayers(s, applyLayeredDamage(n, splitTypes(type), charLayers({ sheet: s })).layers)),
+    types: () => ITEM_DATA.tiposDano || [],
+    layerName: (key) => LAYERS.find((l) => l.key === key).label,
+    state: lifeState,
+    tagsDef,
+    conditionText: (n) => conditionText(n),
+    openTags: (name, keep) => openTagDialog({ name }, keep)
+  };
+  /* Os itens do inventário do jeito que os mapas usam: um objeto do mapa guarda itens, e a troca com a mochila é uma
+     gravação só. No mapa, um item igual ao do catálogo vai apenas com a id dele (pack) e volta inteiro com open */
+  const inOrder = (o) => JSON.stringify(o, (k, v) => (v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.keys(v).sort().map((q) => [q, v[q]])) : v)); // o banco devolve os campos noutra ordem
+  const mapItems = {
+    from: (e) => invEntryFrom(e),
+    pack(x) {
+      if (!x.kind) return { id: x.id, uid: x.uid, qty: x.qty || 1 };
+      const own = x.id && BUILTINS.find((e) => e.id === x.id);
+      const plainOf = (y) => inOrder(Object.assign({}, y, { uid: 0, qty: 0, slot: 0, src: 0, slots: normSlots(y.slots), thumb: y.thumb || '' }));
+      if (own && plainOf(x) === plainOf(invEntryFrom(own))) return { id: x.id, uid: x.uid, qty: x.qty || 1 };
+      return Object.assign(deep(x), { slot: '' });
+    },
+    open(x, name) { // name: o que mostrar se ele não for do catálogo
+      if (x.kind) return x;
+      const own = BUILTINS.find((e) => e.id === x.id);
+      return Object.assign(own ? invEntryFrom(own) : { id: x.id, kind: 'item-geral', name: name || 'Item que saiu do catálogo', values: {}, bonus: {}, slots: normSlots(null), slot: '' }, { uid: x.uid, qty: x.qty || 1 });
+    },
+    alike: (a, b) => { const bare = (x) => inOrder(Object.assign(mapItems.pack(x), { uid: 0, qty: 0, src: 0 })); return bare(a) === bare(b); },
+    newId: () => uid(),
+    number: (n) => fmtNum(n),
+    weight: (items) => vaultCarga({ items }),
+    // aviso quando o item não cabe: box { name, slots, carga: 0 é sem limite, items }
+    fits: (box, x) => vaultFits(box, x),
+    grid: (items, slots, picked, onPick) => lootGrid(items, slots, picked, onPick),
+    about: (x, actions) => pickPanel(x, actions),
+    choose: (title) => openPickerMany({ title, kinds: INVENTORY_KINDS, chips: INV_CHIPS, filter: (x) => INVENTORY_KINDS.indexOf(x.kind) >= 0 }),
+    // a mochila de uma ficha: o que não está equipado, a carga dela e quantos espaços livres mostrar
+    bag(sheet) {
+      const m = compute({ sheet });
+      return { items: sheet.inventory.filter((x) => !x.slot), used: m.cargaUsed, max: m.cargaMax, over: m.over, free: clamp(Math.floor(m.cargaMax - m.cargaUsed + 1e-9), 0, 8) };
+    },
+    // fn(ficha, documento da peça) muda a ficha e devolve o que gravar na peça
+    trade: (id, fn, also) => patchMemberSheet({ characterId: id }, fn, also)
+  };
   views.mapas = async function showMapas(param) {
     onLeave = window.VORTEX_MAPAS.leave;
     await window.VORTEX_MAPAS.show(param);
@@ -2860,10 +3032,12 @@ const FIREBASE_CONFIG = {
     root: $('#mapas-raiz'), db: () => db, profile: () => profile,
     h, go, plural, toast, errorMessage, rollTest, loadChars, copyText, openLogin, openDialog, closeDialog, askConfirm, CODE_ALPHABET,
     fullScreen: (on) => { document.body.classList.toggle('is-cheio', on); fitBar(); },
+    sheets: mapSheets, items: mapItems, openTerm,
+    campaigns: async () => (await profileCamps([])).filter((c) => c.isOwner || isGmOf(c.id)).map(mapsOf), // as que a pessoa mestra
     saveFigure: (id, figure) => patchMemberSheet({ characterId: id }, (s) => { s.figure = figure; }), // como a ficha aparece nos mapas
     // a busca dos Mapas é esta mesma, da Oficina: o que melhorar aqui melhora lá
     search: {
-      rank: rankSearch, suggest: suggestQuery, has: (q) => hasQuery(q), didYouMean, facetBox, starButton,
+      rank: rankSearch, suggest: suggestQuery, has: (q) => hasQuery(q), words: ownWords, didYouMean, facetBox, starButton,
       items: libSearch, fields: entryFields, meta: entryMeta, open: openEntry, art: (e) => e.thumb || e.image || itemArt(e), secretOk: (e, q) => secretOk(e, q),
       official: () => BUILTINS, itemKinds: () => INVENTORY_KINDS,
       entry: async (id) => { const e = BUILTINS.find((x) => x.id === id) || await db.getLibrary(id); return e ? decorate(e) : null; } // um item ou criatura pela id
@@ -3513,6 +3687,18 @@ const FIREBASE_CONFIG = {
     if (!body.children.length) body.append(h('p', '', 'Veja a regra completa no Compêndio.'));
     $('#rule-link').href = ruleHref(sec.ch.id, sec.slug);
     openDialog(ruleDlg);
+  }
+  // Uma condição, um estado ou "terreno difícil", pelo nome: abre o trecho do Compêndio. Devolve false se ele não tem esse nome
+  function openTerm(name) {
+    const ch = window.VORTEX_REGRAS.chapters.find((c) => c.id === 'condicoes-e-estados');
+    const want = nameKey(/cobertura/i.test(name) ? 'Cobertura' : name === STUN_STEP ? 'Atordoado' : name);
+    let head = null;
+    const list = ch.blocks.find((b) => { if (/^h[234]$/.test(b[0])) head = b; return b[0] === 'dl' && b[1].some((row) => nameKey(row[0]) === want); });
+    if (!list) return false;
+    indexChapter(ch);
+    const row = list[1].find((r) => nameKey(r[0]) === want);
+    openRuleSummary(row[0], { ch, slug: ch._slugs.get(head), title: plainText(head[1]), blocks: [['dl', [row]]] });
+    return true;
   }
   $('#rule-close').addEventListener('click', () => closeDialog(ruleDlg));
   $('#rule-link').addEventListener('click', () => {
@@ -11754,6 +11940,7 @@ const FIREBASE_CONFIG = {
 
   async function renderSheetCampaigns() {
     const ch = sheetChar;
+    mapOpen.hidden = true;
     const list = await db.listCharacterCampaigns(ch.id);
     $('#sheet-camp-list').replaceChildren(...list.map((c) => campaignRow(c, {
       label: 'Sair',
@@ -11769,6 +11956,23 @@ const FIREBASE_CONFIG = {
       }
     })));
     $('#sheet-camp-empty').hidden = list.length > 0;
+    renderSheetMap(ch, list).catch((err) => console.warn(err)); // sem isso a ficha funciona igual
+  }
+  // "Ir para o mapa": só enquanto a ficha tem um token no mapa em que ela joga, numa das campanhas dela
+  const mapOpen = $('#map-open');
+  let sheetMap = ''; // o endereço dele
+  mapOpen.addEventListener('click', () => go('campaign', sheetMap));
+  async function renderSheetMap(ch, list) {
+    let found = null;
+    for (const c of profile ? list : []) {
+      const code = c.apart[ch.id] || c.map;
+      if (code && await window.VORTEX_MAPAS.tokenOn(code, ch.id)) { found = { c, code }; break; }
+    }
+    if (sheetChar !== ch) return; // outra ficha abriu enquanto isso
+    mapOpen.hidden = !found;
+    if (!found) return;
+    sheetMap = found.c.id + '/mapa/' + found.code + '/' + ch.id;
+    mapOpen.title = ch.name + ' está no mapa de ' + found.c.name;
   }
 
   // Nome: salva ao sair do campo (ou Enter) e bloqueia nome repetido
@@ -13106,14 +13310,15 @@ const FIREBASE_CONFIG = {
     log.replaceChildren(...list.map(rollRow));
     lastRolls = list;
     if (currentCamp) renderBattleLog();
+    tellMap('rolls');
     $('#roll-empty').hidden = list.length > 0;
     if (stick) log.scrollTop = log.scrollHeight;
     firstRolls = false;
   }
 
   // Abas da campanha; a última aberta fica guardada por campanha.
-  // Grupo, Combate, Lojas e Saque para todos; Bestiário e Itens só para o mestre.
-  const CAMP_TABS_ALL = ['grupo', 'combate', 'lojas', 'saque', 'bestiario', 'itens'];
+  // Grupo, Combate, Mapa, Lojas e Saque para todos; Bestiário e Itens só para o mestre.
+  const CAMP_TABS_ALL = ['grupo', 'combate', 'mapa', 'lojas', 'saque', 'bestiario', 'itens'];
   const CAMP_TABS_GM = ['bestiario', 'itens'];
   const campTabs = () => CAMP_TABS_ALL.filter((k) => (currentCamp && currentCamp.gm) || CAMP_TABS_GM.indexOf(k) < 0);
   const campTabKey = (id) => 'vortex.campTab.' + id;
@@ -13133,6 +13338,7 @@ const FIREBASE_CONFIG = {
     if (name === 'saque') renderLootTab();
     if (name === 'bestiario') { renderFallen(); renderNpcs(); runBeast(); }
     if (name === 'itens') renderItemsTab();
+    if (name === 'mapa') openCampMap(); else closeCampMap();
     if (currentCamp) { try { localStorage.setItem(campTabKey(currentCamp.id), name); } catch (e) { /* sem armazenamento: só agora */ } }
   }
   $$('.camp-tab').forEach((tab) => {
@@ -13165,7 +13371,7 @@ const FIREBASE_CONFIG = {
     });
     if (keep && $('option[value="' + CSS.escape(keep) + '"]', testPick)) testPick.value = keep;
   }
-  speakerEl.addEventListener('change', () => { lastCharacterId = speakerEl.value; renderTestPick(); renderDock(); renderShops(); renderLoot(); renderVaults(); });
+  speakerEl.addEventListener('change', () => { lastCharacterId = speakerEl.value; renderTestPick(); renderDock(); renderShops(); renderLoot(); renderVaults(); tellMap('map'); });
 
   /* ---------- Painel do personagem (estilo barra de ações de RPG) ----------
      O personagem escolhido fica no topo da campanha: retrato, barras de recurso
@@ -13355,6 +13561,7 @@ const FIREBASE_CONFIG = {
     lastCharacterId = id;
     renderTestPick();
     renderDock();
+    if (campMap.open) { campMap.open.act({ fight: true }); return; }
     setCampTab('combate');
     $('#dock').scrollIntoView({ behavior: 'smooth', block: 'start' });
   }
@@ -13710,6 +13917,7 @@ const FIREBASE_CONFIG = {
     renderBattleLog();
     renderDock();
     renderRest();
+    tellMap('people');
   }
 
   function fighterPic(x) {
@@ -13760,6 +13968,7 @@ const FIREBASE_CONFIG = {
     const acts = [];
     const act = (label, fn, cls) => { const b = h('button', 'fighter__act' + (cls ? ' ' + cls : ''), label); b.type = 'button'; b.setAttribute('aria-label', label + ': ' + x.name); b.addEventListener('click', async () => { b.disabled = true; try { await fn(); } catch (err) { toast(errorMessage(err)); } b.disabled = false; }); return b; };
     if (gm) acts.push(act('+ Condição', () => openTagDialog(x)));
+    if (currentCamp.map) acts.push(act('Ver no mapa', () => doOnMap({ show: x.id })));
     const own = x.foe ? gm : (x.member.mine || gm);
     if (on && own && !state && (gm || !x.defRolled)) acts.push(act(x.defRolled ? 'Rolar defesa de novo' : 'Rolar defesa', () => defenseFor(x), x.defRolled ? '' : 'fighter__act--go'));
     if (on && own && !state && x.member) defReactions(x).forEach((u) => {
@@ -13833,8 +14042,10 @@ const FIREBASE_CONFIG = {
     return lost;
   }
 
+  // keep: { list(), save(lista) }, para as condições de um token fora de campanha (mapas); sem ele, ficam na cena
   let tagDlg = null;
-  function openTagDialog(x) {
+  function openTagDialog(x, keep) {
+    const listNow = () => (keep ? keep.list() : tagsOf(x.id));
     if (!tagDlg) {
       tagDlg = h('dialog', 'dialog tagdlg');
       tagDlg.setAttribute('aria-labelledby', 'tagdlg-title');
@@ -13851,12 +14062,12 @@ const FIREBASE_CONFIG = {
     const put = async (name) => {
       const n = cleanName(name).slice(0, 30);
       if (!n) { custom.focus(); return; }
-      const got = withTag(sceneTags()[x.id] || [], n, Math.round(num(rounds.value)));
+      const got = withTag(listNow(), n, Math.round(num(rounds.value)));
       closeDialog(tagDlg);
-      await saveTags(x.id, got.list.slice(-8));
+      await (keep ? keep.save(got.list.slice(-8)) : saveTags(x.id, got.list.slice(-8)));
       toast(x.name + ': ' + got.n + (conditionText(n) ? ' (' + conditionText(n) + ')' : '') + '.');
     };
-    const have = (sceneTags()[x.id] || []).map((t) => nameKey(t.n));
+    const have = listNow().map((t) => nameKey(t.n));
     const grid = h('div', 'tagdlg__groups', ...CONDITION_GROUPS.map((g) => h('section', 'tagdlg__group', h('h3', 'tagdlg__head', g[0]),
       h('div', 'tagdlg__grid', ...g[1].map((c) => {
         const b = h('button', 'tagdlg__opt' + (have.indexOf(nameKey(c[0])) >= 0 ? ' is-on' : ''), c[0]);
@@ -13876,8 +14087,8 @@ const FIREBASE_CONFIG = {
     const lab = (el, t) => { const l = h('label', 'field__label', t); l.htmlFor = el.id; return l; };
     tagDlg.replaceChildren(h('div', 'tagdlg__body',
       h('h2', '', 'Condição em ', x.name),
-      h('p', 'field__hint', 'Toque numa condição ou escreva outra (passe o dedo ou o mouse para ver o efeito). A duração conta rodadas da cena. A arena aplica sozinha: atordoamento, defesa (Zonzo, Caído, Atordoado), vantagem contra Imóvel e Agarrado, cobertura, Cego e Ofuscado no ataque, No ar.'),
-      h('div', 'field', lab(rounds, 'Duração'), rounds),
+      h('p', 'field__hint', 'Toque numa condição ou escreva outra (passe o dedo ou o mouse para ver o efeito).' + (keep ? '' : ' A duração conta rodadas da cena. A arena aplica sozinha: atordoamento, defesa (Zonzo, Caído, Atordoado), vantagem contra Imóvel e Agarrado, cobertura, Cego e Ofuscado no ataque, No ar.')),
+      keep ? '' : h('div', 'field', lab(rounds, 'Duração'), rounds),
       grid,
       h('div', 'field', lab(custom, 'Outra'), h('div', 'tagdlg__row', custom, add)),
       h('div', 'dialog__actions', close)));
@@ -13943,12 +14154,7 @@ const FIREBASE_CONFIG = {
       list = list.filter((c) => !inCamp.has(c.id)).slice(0, 20);
       found.replaceChildren(...list.map((c) => banner(c, 'Trazer para a cena', 'Ainda não está na campanha', async () => {
         await db.joinCampaign(currentCamp.id, c.id);
-        members = await db.listMembers(currentCamp.id);
-        members.forEach((mb) => { if (isMyChar(mb.characterId)) mb.mine = true; });
-        $('#member-list').replaceChildren(...members.map(memberRow));
-        $('#member-empty').hidden = members.length > 0;
-        tabBadges();
-        renderCombat();
+        await memberHere(c.id);
         const mb = members.find((x) => x.characterId === c.id);
         if (mb && mb.sheet && mb.sheet.attrs) { await putInScene('chr:' + c.id); toast(c.name + ' entrou na campanha e na cena.'); }
         else toast(c.name + ' entrou na campanha, mas a ficha ainda não tem a distribuição inicial.');
@@ -14130,8 +14336,8 @@ const FIREBASE_CONFIG = {
   const NEG_TAGS = ['Zonzo', 'Atordoado', 'Sem movimento', 'Ofuscado', 'Cego', 'Imóvel', 'Envenenado', 'Necrose', 'Sangrando', 'Ferido', 'Em chamas', 'Agarrado', 'Inconsciente', 'Paralisado'];
   const tagsOf = (id) => sceneTags()[id] || [];
   const hasTag = (id, n) => tagsOf(id).some((t) => nameKey(t.n) === nameKey(n));
-  function tagDef(id, base, min) {
-    const tags = tagsOf(id);
+  const tagDef = (id, base, min) => tagsDef(tagsOf(id), base, min);
+  function tagsDef(tags, base, min) {
     if (tags.some((t) => nameKey(t.n) === nameKey('Atordoado'))) return { def: min, note: 'Atordoado: defesa mínima' };
     if (tags.some((t) => nameKey(t.n) === nameKey('Guarda aberta'))) return { def: min, note: 'Guarda aberta: defesa mínima' };
     let d = 0;
@@ -14282,6 +14488,7 @@ const FIREBASE_CONFIG = {
   function startAim(o) {
     battle.aim = Object.assign({ max: 1, shots: {} }, o);
     renderBattle();
+    if (campMap.open) return; // no mapa, os alvos acendem nele
     const arena = $('#arena');
     if (arena && arena.scrollIntoView) arena.scrollIntoView({ behavior: 'smooth', block: 'center' });
   }
@@ -14307,9 +14514,14 @@ const FIREBASE_CONFIG = {
     renderBattle();
   }
   function renderAimBar(list) {
-    const box = $('#battle-hint');
+    const bar = aimBar(list);
+    if (bar) $('#battle-hint').replaceChildren(bar);
+    return Boolean(bar);
+  }
+  // o que está sendo mirado, com Limpar, Confirmar e Cancelar; null sem mira. O mapa mostra uma igual
+  function aimBar(list) {
     const a = battle.aim;
-    if (!a) return false;
+    if (!a) return null;
     const total = Object.values(a.shots).reduce((t, n) => t + n, 0);
     const cancel = h('button', 'btn btn--ghost btn--sm', 'Cancelar');
     cancel.type = 'button';
@@ -14334,8 +14546,7 @@ const FIREBASE_CONFIG = {
       });
       kids.push(h('span', 'aimbar__btns', clear, ok, cancel));
     } else kids.push(h('span', 'aimbar__btns', cancel));
-    box.replaceChildren(h('div', 'aimbar', ...kids));
-    return true;
+    return h('div', 'aimbar', ...kids);
   }
   const living = (list, actor) => list.filter((x) => x.id !== actor.id && !lifeState(x.layers));
   const alliesOf = (list, actor) => list.filter((x) => x.side === actor.side);
@@ -14379,7 +14590,7 @@ const FIREBASE_CONFIG = {
       const cancel = h('button', 'btn btn--ghost btn--sm', 'Cancelar');
       cancel.type = 'button';
       cancel.addEventListener('click', () => { endAim(); renderBattle(); });
-      body = h('div', 'cmd__panel', h('p', 'cmd__aim', '🎯 ' + battle.aim.label + ': escolha o alvo na arena.'), cancel);
+      body = h('div', 'cmd__panel', h('p', 'cmd__aim', '🎯 ' + battle.aim.label + ': escolha o alvo.'), cancel);
     } else if (battle.view === 'slot') body = slotView(actor, list, gm);
     else if (battle.view === 'cfg') body = cfgView(actor, list, gm);
     else if (battle.view === 'itens' && !actor.foe) body = h('div', 'cmd__panel', backBtn(battle.slot ? 'slot' : 'main'), itemsPanel(actor, list));
@@ -14923,7 +15134,7 @@ const FIREBASE_CONFIG = {
         if (tgt.foe) { await addTag(tgt.id, 'Desarmado', 0); effect = tgt.name + ' fica Desarmado'; }
         else {
           let lost = [];
-          await patchMemberSheet(tgt.member, (s) => { s.inventory.forEach((i) => { if ((i.slot === 'mao-d' || i.slot === 'mao-e') && isWeapon(i.kind)) { lost.push(i.name); i.slot = ''; i.chao = true; } }); });
+          await patchMemberSheet(tgt.member, (s) => { lost.length = 0; s.inventory.forEach((i) => { if ((i.slot === 'mao-d' || i.slot === 'mao-e') && isWeapon(i.kind)) { lost.push(i.name); i.slot = ''; i.chao = true; } }); });
           effect = lost.length ? tgt.name + ' larga ' + lost.join(' e ') + ' no chão (pegar de volta: ação de movimento)' : tgt.name + ' não tinha arma nas mãos';
         }
       } else {
@@ -15448,11 +15659,17 @@ const FIREBASE_CONFIG = {
     } catch (err) { toast(errorMessage(err)); }
   }
 
+  // Um NPC do bestiário como lutador. Os iguais ganham número: Zumbi, Zumbi 2, Zumbi 3
+  function foeFrom(e) {
+    let n = 1;
+    const name = () => (e.name.slice(0, 56) + (n > 1 ? ' ' + n : ''));
+    while (foes.some((f) => f.name === name())) n++;
+    return { npcId: e.id, name: name(), values: deep(e.values || {}), thumb: e.thumb || '', cur: {}, def: null };
+  }
   // NPC do bestiário entra na arena no time que o mestre escolher
   async function addFoeEntry(e, teamId) {
-    const same = foes.filter((f) => f.npcId === e.id).length;
     try {
-      const foe = { npcId: e.id, name: (e.name + (same ? ' ' + (same + 1) : '')).slice(0, 60), values: deep(e.values || {}), thumb: e.thumb || '', cur: {}, def: null };
+      const foe = foeFrom(e);
       const id = await db.addFoe(currentCamp.id, foe);
       await setTeam('foe:' + id, teamId);
       play('ok');
@@ -15930,10 +16147,7 @@ const FIREBASE_CONFIG = {
       await db.updateFoe(currentCamp.id, x.foe.id, { cur });
       return;
     }
-    await patchMemberSheet(x.member, (s) => {
-      const m = compute(Object.assign({}, x.member, { sheet: s }));
-      layers.forEach((l) => { if (m.max[l.key]) setCur(s, l.key, l.cur, m.max[l.key]); });
-    });
+    await patchMemberSheet(x.member, (s) => setLayers(s, layers));
   }
   // ação de teste de resistência, sem teste ou pessoal: um registro com o resultado de cada alvo
   async function runNpcAct(actor, a, targets) {
@@ -16392,12 +16606,17 @@ const FIREBASE_CONFIG = {
     const touched = (y) => (y.sheet.inventory || []).some((i) => i.chao || (isGun(i) && num(i.heatLeft) > 0));
     for (const mb of members.filter((y) => y.sheet && y.sheet.attrs && ids.has('chr:' + y.characterId) && touched(y))) {
       try {
-        await patchMemberSheet(mb, (sh) => sh.inventory.forEach((i) => {
-          if (i.chao) delete i.chao;
-          if (!isGun(i) || !(num(i.heatLeft) > 0)) return;
-          i.heatLeft = num(i.heatLeft) - 1;
-          if (i.heatLeft <= 0) { i.ammo = 0; delete i.heatLeft; spent.push(mb.name + ': ' + i.name); }
-        }));
+        let cold = [];
+        await patchMemberSheet(mb, (sh) => {
+          cold = [];
+          sh.inventory.forEach((i) => {
+            if (i.chao) delete i.chao;
+            if (!isGun(i) || !(num(i.heatLeft) > 0)) return;
+            i.heatLeft = num(i.heatLeft) - 1;
+            if (i.heatLeft <= 0) { i.ammo = 0; delete i.heatLeft; cold.push(mb.name + ': ' + i.name); }
+          });
+        });
+        spent.push(...cold);
       } catch (err) { toast(errorMessage(err)); }
     }
     if (spent.length) await sceneLog('Carga de energia', 'A carga acabou (' + HEAT_SCENES + ' cenas): ' + spent.join(' · ') + '.', spent.length);
@@ -16707,6 +16926,7 @@ const FIREBASE_CONFIG = {
       const saved = isCampNpc(e);
       if (npcs) acts.push(btn('Tirar da campanha', 'btn--ghost', () => toggleCampNpc(e), 'Tirar ' + e.name + ' dos NPCs da campanha'));
       else acts.push(btn(saved ? 'Na campanha ✓' : 'Salvar na campanha', saved ? 'btn--ghost' : 'btn--ghost', () => toggleCampNpc(e), (saved ? 'Tirar ' : 'Salvar ') + e.name + (saved ? ' dos NPCs da campanha' : ' nos NPCs da campanha')));
+      if (currentCamp.gm) acts.push(btn('Pôr no mapa', 'btn--ghost', () => doOnMap({ place: deep(e) }), 'Pôr ' + e.name + ' no mapa'));
       acts.push(btn('Pôr na arena', 'btn--primary', () => placeFoe(deep(e)), 'Pôr ' + e.name + ' na arena'));
     } else {
       acts.push(btn('Usar de base', 'btn--ghost', () => openHostedForm(slot, 'npc', Object.assign(deep(e), { id: null, name: e.name + ' (cópia)' }), rerun), 'Usar ' + e.name + ' de base'));
@@ -16932,8 +17152,8 @@ const FIREBASE_CONFIG = {
       // caiu agonizando e depois morreu: o registro muda junto; um registro que o mestre apagou não volta
       if (rec) db.updateDoc(currentCamp.id, 'fallen', f.id, { state: st }).catch((err) => console.warn(err));
       else if (!was) {
-        db.addDoc(currentCamp.id, 'fallen', { foeId: f.id, npcId: f.npcId || '', name: f.name, values: deep(f.values || {}), thumb: f.thumb || '',
-          scene: (scene && scene.name) || '', state: st, lootId: '' }, f.id).catch((err) => console.warn(err));
+        const note = { foeId: f.id, npcId: f.npcId || '', name: f.name, values: deep(f.values || {}), thumb: f.thumb || '', scene: (scene && scene.name) || '', state: st, lootId: '' };
+        db.addDoc(currentCamp.id, 'fallen', note, f.id).then(() => (f.map && npcHasLoot(note.values) ? dropFallen(Object.assign({ id: f.id }, note), f.map) : null)).catch((err) => console.warn(err));
       }
     });
   }
@@ -16963,16 +17183,17 @@ const FIREBASE_CONFIG = {
         h('span', 'row__main', h('span', 'row__title', f.name, f.lootId ? h('span', 'tag tag--on', 'nos drops') : null), h('span', 'row__meta', when), h('span', 'row__meta', what))), btn, del);
     }));
   }
-  async function dropFallen(f) {
+  async function dropFallen(f, map) { // map: o mapa em que o corpo está. O saque fica nele, e não na aba
     const v = f.values || {};
     // do banco: o item com a ficha guardada; em texto: procura pelo nome no banco
     const items = npcInvLoot(v).concat(npcLootSave(v.saqueItens)).map((i) => Object.assign(invEntryFrom(i), { qty: i.qty, src: 'saque' }))
       .concat(await Promise.all(parseDrops(v.saque).map((d) => dropEntry(d, f.name))));
     try {
-      const id = await db.addDoc(currentCamp.id, 'loot', { name: 'Corpo de ' + f.name, src: { kind: 'npc', name: f.name, thumb: f.thumb || '' }, items, cronos: num(v.cronos), who: [], fallenId: f.id, log: [] });
+      const doc = { name: 'Corpo de ' + f.name, src: { kind: 'npc', name: f.name, thumb: f.thumb || '' }, items, cronos: num(v.cronos), who: [], fallenId: f.id, log: [] };
+      const id = await db.addDoc(currentCamp.id, 'loot', map ? Object.assign(doc, { place: map }) : doc, map ? 'corpo-' + f.id : ''); // id certa: dois aparelhos do mestre não deixam dois saques
       await db.updateDoc(currentCamp.id, 'fallen', f.id, { lootId: id });
       play('ok');
-      toast('O saque de ' + f.name + ' está nos drops do grupo.');
+      toast(map ? 'O saque de ' + f.name + ' ficou com o corpo, no mapa.' : 'O saque de ' + f.name + ' está nos drops do grupo.');
     } catch (err) { toast(errorMessage(err)); }
   }
   async function undropFallen(f) {
@@ -17035,8 +17256,18 @@ const FIREBASE_CONFIG = {
     $('#loot-hint').textContent = gm
       ? (loot.length ? 'Os jogadores veem estas listas na aba "Saque e armazém" e pegam o que é deles. "Quem pega" define se é o grupo todo ou só alguns.' : 'Nenhuma lista de saque. Crie uma ou deixe os drops de um monstro derrotado.')
       : (list.length ? 'Pegue com o personagem escolhido em "Jogando como"' + (me ? ' (' + me.name + ')' : '') + '. Dá também para guardar direto num armazém.' : 'Nada para pegar agora. Quando o mestre deixar um saque para vocês, ele aparece aqui.');
-    $('#loot-list').replaceChildren(...list.map((l) => lootCard(l, gm, me)));
+    $('#loot-list').replaceChildren(...list.map((l) => (!gm && lootOnMap(l) ? placedLootCard(l) : lootCard(l, gm, me))));
     tabBadges();
+    drawStall('loot');
+  }
+  // O saque está num mapa em que o grupo está agora: só se pega chegando perto dele
+  const lootOnMap = (l) => Boolean(l.place && currentCamp && [currentCamp.map].concat(Object.values(currentCamp.apart || {})).includes(l.place));
+  function placedLootCard(l) {
+    const see = h('button', 'btn btn--ghost btn--sm', 'Ver no mapa');
+    see.type = 'button';
+    see.addEventListener('click', () => doOnMap({ show: 'loot:' + l.id }));
+    return h('article', 'lootbox', h('header', 'lootbox__head', h('span', 'lootbox__art', (LOOT_SRC[(l.src && l.src.kind) || 'outro'] || LOOT_SRC.outro)[0]),
+      h('span', 'lootbox__title', h('strong', '', l.name), h('span', 'row__meta', 'Está no mapa: chegue ao lado e toque nele para pegar.')), see));
   }
   function lootCard(l, gm, me) {
     const items = l.items || [];
@@ -17060,6 +17291,10 @@ const FIREBASE_CONFIG = {
       btn('+ Item', 'btn--ghost', () => addLootItem(l), 'loot-add-' + l.id);
       btn('+ Cronos', 'btn--ghost', () => setLootCronos(l));
       btn('Quem pega', 'btn--ghost', async () => { const w = await askWho(l.who || [], 'Quem pode pegar: ' + l.name); if (w) saveCol('loot', l.id, { who: w }); }, 'loot-who-' + l.id);
+      if (!stall.drawing && lootOnMap(l)) {
+        btn('Ver no mapa', 'btn--ghost', () => doOnMap({ show: 'loot:' + l.id }));
+        btn('Liberar para todos', 'btn--ghost', () => saveCol('loot', l.id, { place: '' }));
+      } else if (!stall.drawing) btn('Pôr no mapa', 'btn--ghost', () => doOnMap({ stall: 'loot:' + l.id }));
       btn('Apagar lista', 'btn--ghost', () => removeLoot(l));
     } else {
       if (items.length && can) btn('Pegar tudo', 'btn--primary', () => takeAll(l, me), 'loot-all-' + l.id);
@@ -17316,6 +17551,7 @@ const FIREBASE_CONFIG = {
     $('#vault-list').replaceChildren(...list.map((v) => vaultCard(v, gm)));
     renderCampArmory();
     tabBadges();
+    drawStall('vault');
   }
   function vaultCard(v, gm) {
     const items = v.items || [];
@@ -17334,6 +17570,7 @@ const FIREBASE_CONFIG = {
       } else {
         btn(v.open ? 'Fechar acesso' : 'Liberar acesso', v.open ? 'btn--ghost' : 'btn--primary', () => saveCol('vaults', v.id, { open: !v.open }), 'vault-open-' + v.id);
         btn('+ Item', 'btn--ghost', () => vaultAddItem(v));
+        if (!stall.drawing) btn('Pôr no mapa', 'btn--ghost', () => doOnMap({ stall: 'vault:' + v.id }));
       }
       btn('Capacidade', 'btn--ghost', () => vaultForm(v));
       btn('Apagar', 'btn--ghost', async () => { if (await askConfirm({ title: 'Apagar ' + v.name, text: items.length ? 'Os ' + items.length + ' itens guardados somem junto.' : 'O armazém está vazio.', ok: 'Apagar' })) db.removeDoc(currentCamp.id, 'vaults', v.id).catch((err) => toast(errorMessage(err))); });
@@ -17922,13 +18159,19 @@ const FIREBASE_CONFIG = {
     const shown = manage ? stock : forSale;
     if (shown.length) body.append(h('ul', 'rows shop__items', ...shown.map((it) => shopItemRow(sh, it, manage && !it.virtual))));
     if (stock.some((it) => it.virtual)) body.append(h('p', 'field__hint', sh.company + ' é marca armamentista: vende todos os acessórios, sem limite de estoque.'));
-    else body.append(h('p', 'empty', manage ? 'Loja vazia. ' + (owner ? 'Abasteça com itens da mochila.' : 'Adicione itens do banco.') : 'Nada à venda agora.'));
+    else if (!shown.length) body.append(h('p', 'empty', manage ? 'Loja vazia. ' + (owner ? 'Abasteça com itens da mochila.' : 'Adicione itens do banco.') : 'Nada à venda agora.'));
     const acts = h('div', 'shop__acts');
     if (gm) {
       const add = h('button', 'btn btn--ghost btn--sm', 'Adicionar item do banco');
       add.type = 'button';
       add.addEventListener('click', () => addBankItem(sh));
       acts.append(add);
+      if (!stall.drawing) {
+        const put = h('button', 'btn btn--ghost btn--sm', 'Pôr no mapa');
+        put.type = 'button';
+        put.addEventListener('click', () => doOnMap({ stall: 'shop:' + sh.id }));
+        acts.append(put);
+      }
     }
     if (owner) {
       const stock = h('button', 'btn btn--primary btn--sm', 'Abastecer da mochila');
@@ -17980,6 +18223,7 @@ const FIREBASE_CONFIG = {
     $('#shop-wallet').textContent = me ? me.name + ' tem ' + fmtCronos(moneyOf(me)) + ' Cronos nesta campanha.' : gm ? 'Você é o mestre: crie lojas, ponha itens e preços, e descanse o grupo (aba Grupo) para os NPCs comprarem.' : '';
     $('#shop-list').replaceChildren(...shops.map(shopCard));
     $('#shop-empty').hidden = shops.length > 0;
+    drawStall('shop');
   }
 
   (function shopForm() {
@@ -18098,7 +18342,7 @@ const FIREBASE_CONFIG = {
         profileSet('camps', camp.id, true);
         close();
         toast(c.name + ' entrou no grupo.');
-        views.campaign(currentCamp.id);
+        if (campUi.shut) render(); // antes não dava para ler a campanha; agora dá
       } catch (err) { btn.disabled = false; toast(errorMessage(err)); }
     };
     const banner = (c) => {
@@ -18146,12 +18390,282 @@ const FIREBASE_CONFIG = {
     if (all.length > 3) q.focus();
   });
 
-  views.campaign = async function showCampaign(id) {
+  /* Candidatos ao vivo: a ficha de cada um chega sozinha, mude ela na própria ficha, na arena, no mapa ou em outro aparelho.
+     Cada candidato continua sendo o mesmo objeto, porque as telas já desenhadas guardam ele */
+  const campUi = { ready: false, shut: false, rows: new Map(), late: new Set(), changed: new Set(), timer: 0, waiting: [] }; // ready: já se sabe quem está nela · shut: ainda não participa desta campanha
+  function setMembers(list) {
+    const before = members;
+    members = list.map((m) => {
+      if (isMyChar(m.characterId)) m.mine = true; // personagens do perfil contam como seus
+      const old = before.find((x) => x.characterId === m.characterId);
+      if (old && JSON.stringify(old) === JSON.stringify(m)) return old;
+      campUi.changed.add(m.characterId);
+      return old ? Object.assign(old, m) : m;
+    });
+    before.forEach((m) => { if (members.indexOf(m) < 0) campUi.changed.add(m.characterId); });
+    campUi.waiting = campUi.waiting.filter((w) => { if (!members.some((m) => m.characterId === w.id)) return true; w.done(); return false; });
+  }
+  // espera a ficha que acabou de entrar na campanha chegar à lista
+  function memberHere(id) {
+    if (members.some((m) => m.characterId === id)) return Promise.resolve();
+    return new Promise((done) => { campUi.waiting.push({ id, done }); setTimeout(done, 8000); });
+  }
+  // a linha de cada candidato: só é refeita a de quem mudou, e nunca enquanto a pessoa digita nela
+  function drawMemberList(changed) {
+    const buttonsOf = (row) => Array.from(row.querySelectorAll('button, a'));
+    let focus = null; // o botão que estava com o foco, na linha nova
+    const rows = members.map((m) => {
+      const id = m.characterId;
+      const old = campUi.rows.get(id);
+      if (old && !changed.has(id)) return old;
+      const at = old && old.contains(document.activeElement) ? document.activeElement : null;
+      if (at && at.matches('input, select, textarea')) {
+        if (!campUi.late.has(id)) at.addEventListener('focusout', () => setTimeout(() => { campUi.late.delete(id); drawMemberList(new Set([id])); }), { once: true });
+        campUi.late.add(id);
+        return old;
+      }
+      const row = memberRow(m, Boolean(old && !$('.member__panel', old).hidden));
+      campUi.rows.set(id, row);
+      if (at) focus = buttonsOf(row)[buttonsOf(old).indexOf(at)] || $('button', row);
+      return row;
+    });
+    campUi.rows.forEach((row, id) => { if (rows.indexOf(row) < 0) campUi.rows.delete(id); });
+    const list = $('#member-list');
+    if (list.children.length !== rows.length || rows.some((row, i) => list.children[i] !== row)) list.replaceChildren(...rows);
+    if (focus) focus.focus({ preventScroll: true });
+    $('#member-empty').hidden = members.length > 0;
+  }
+  // quem você controla aqui: o seletor, a barra de testes e o aviso de quem ainda não tem ninguém no grupo
+  function drawSpeakers() {
+    const mine = members.filter((m) => m.mine);
+    const now = speakerEl.value;
+    speakerEl.replaceChildren(...mine.map((m) => {
+      const o = h('option', '', m.name);
+      o.value = m.characterId;
+      return o;
+    }));
+    const pick = [now, pinGet(currentCamp.id), lastCharacterId].find((x) => mine.some((m) => m.characterId === x));
+    if (pick) speakerEl.value = pick;
+    speakerEl.disabled = mine.length < 2;
+    $('#speaker-field').hidden = !mine.length;
+    const notice = $('#chat-notice');
+    notice.hidden = mine.length > 0;
+    notice.textContent = campUi.shut
+      ? 'Você ainda não participa desta campanha. Na aba Grupo, use "Pôr um personagem meu no grupo".'
+      : 'Para rolar dados, ponha um personagem seu no grupo (aba Grupo).';
+    $('#test-bar').hidden = !mine.length;
+    renderTestPick();
+  }
+  function membersChanged() {
+    clearTimeout(campUi.timer);
+    campUi.timer = setTimeout(() => {
+      if (!currentCamp) return;
+      const changed = new Set(campUi.changed);
+      campUi.changed.clear();
+      if (!changed.size) return;
+      const who = Array.from(speakerEl.options).map((o) => o.value + o.textContent).join();
+      const group = campUi.rows.size !== members.length || members.some((m) => !campUi.rows.has(m.characterId));
+      drawMemberList(changed);
+      if (group) { tabBadges(); renderXpForm(); }
+      if (who !== members.filter((m) => m.mine).map((m) => m.characterId + m.name).join()) drawSpeakers();
+      else if (changed.has(speakerEl.value)) renderTestPick();
+      renderCombat();
+      if (changed.has(speakerEl.value)) { renderShops(); renderLoot(); renderVaults(); }
+    }, 60);
+  }
+
+  /* ---------- Aba Mapa (mapas-campanha.js) ----------
+     O mapa é mais uma vista da cena: cada token é um personagem da campanha ou alguém da arena. Tudo o que ele lê e
+     muda passa por mapBridge(). Em troca, tellMap avisa o mapa aberto do que mudou aqui. */
+  const NPC_MOVE = 9; // metros por turno: o Bestiário não tem outro deslocamento
+  const campMap = { open: null, turn: 0, job: null, people: null }; // open: { changed(o que), act(o que fazer), destroy() }
+  const onMapTab = () => !$('#cpanel-mapa').hidden;
+  function tellMap(what) {
+    if (what === 'people') campMap.people = null;
+    if (campMap.open) campMap.open.changed(what);
+  }
+  // Faz algo no mapa em cena, abrindo a aba se for preciso: { show: id do lutador }, { place: ficha do Bestiário } ou { map: o código do mapa a abrir, show }
+  function doOnMap(job) {
+    if (campMap.open) { campMap.open.act(job); return; }
+    campMap.job = job;
+    setCampTab('mapa');
+  }
+  async function openCampMap() {
+    if (campMap.open || !currentCamp || !campUi.ready) return;
+    const camp = currentCamp;
+    const turn = ++campMap.turn;
+    const box = $('#camp-map');
+    if (campUi.shut && !camp.gm) { box.replaceChildren(h('p', 'empty', 'O mapa aparece para quem participa. Entre na campanha com um personagem, na aba Grupo.')); return; }
+    box.replaceChildren(h('p', 'empty', 'Carregando...'));
+    try {
+      const kit = await window.VORTEX_MAPAS.ready();
+      if (turn !== campMap.turn || currentCamp !== camp) return;
+      campMap.open = kit.openCampaign(mapBridge(), box, campMap.job);
+      campMap.job = null;
+    } catch (err) { if (turn === campMap.turn) box.replaceChildren(h('p', 'empty', errorMessage(err))); }
+  }
+  function closeCampMap() {
+    const { open } = campMap;
+    campMap.turn++;
+    campMap.open = null;
+    if (!open) return;
+    open.destroy();
+  }
+  /* Loja, armazém ou saque aberto por uma peça do mapa: o mesmo cartão da aba, numa janela. ref: 'shop:ID', 'vault:ID' ou 'loot:ID' */
+  const STALLS = {
+    shop: { list: () => shops, mark: () => 'shop', card: (x) => { shopUi.open.add(x.id); return shopCard(x); } },
+    vault: { list: () => vaults, mark: (x) => (vaultUsable(x) ? 'box' : 'lock'), card: (x) => vaultCard(x, Boolean(currentCamp.gm)) },
+    loot: { list: () => loot, mark: (x) => (!lootEmpty(x) && (currentCamp.gm || members.some((m) => m.mine && lootFor(x, m.characterId))) ? 'take' : ''), card: (x) => lootCard(x, Boolean(currentCamp.gm), playing()) }
+  };
+  const stall = { ref: '', dlg: null, box: null, drawing: false }; // drawing: o cartão está sendo feito para a janela
+  function stallOf(ref) {
+    const [kind, id] = ref.split(':');
+    const x = STALLS[kind] && STALLS[kind].list().find((y) => y.id === id);
+    return x ? { kind, x } : null;
+  }
+  function drawStall(kind) { // kind: o que mudou
+    tellMap('stalls');
+    if (!stall.ref || !stall.ref.startsWith(kind + ':')) return;
+    const found = stallOf(stall.ref);
+    if (!found) { closeDialog(stall.dlg); return; }
+    const { fid } = (stall.box.contains(document.activeElement) && document.activeElement.dataset) || {};
+    const top = stall.dlg.scrollTop;
+    stall.drawing = true;
+    try { stall.box.replaceChildren(STALLS[kind].card(found.x)); } finally { stall.drawing = false; }
+    stall.dlg.scrollTop = top;
+    const again = fid && $('[data-fid="' + fid + '"]', stall.box);
+    if (again) again.focus({ preventScroll: true });
+  }
+  function openStall(ref, charId) { // charId: o personagem que chegou nela
+    const found = stallOf(ref);
+    if (!found) { toast('Isso já não está na campanha.'); return; }
+    if (charId && charId !== speakerEl.value && members.some((m) => m.mine && m.characterId === charId)) { speakerEl.value = charId; speakerEl.dispatchEvent(new Event('change')); }
+    if (!stall.dlg) {
+      const close = h('button', 'btn btn--ghost btn--sm', 'Fechar');
+      close.type = 'button';
+      close.addEventListener('click', () => closeDialog(stall.dlg));
+      stall.box = h('div', 'stalldlg__box');
+      stall.dlg = h('dialog', 'dialog stalldlg', stall.box, h('div', 'dialog__actions', close));
+      stall.dlg.addEventListener('close', (ev) => { if (ev.target === stall.dlg) { stall.ref = ''; stall.box.replaceChildren(); } });
+      document.body.append(stall.dlg);
+    }
+    stall.ref = ref;
+    stall.dlg.setAttribute('aria-label', found.x.name);
+    drawStall(found.kind);
+    openDialog(stall.dlg);
+  }
+  // Quem está na campanha, no formato dos mapas: 'chr:ID' é um personagem e 'foe:ID', alguém que o mestre pôs na arena
+  function mapPeople() {
+    if (campMap.people) return campMap.people;
+    const all = campMap.people = new Map();
+    const arena = new Map(combatants().map((x) => [x.id, x]));
+    const teams = sceneTeams();
+    const cur = sceneCurrent();
+    const put = (id, view) => {
+      const x = arena.get(id);
+      const at = x ? teams.findIndex((t) => t.id === x.side) : -1; // sem time: o mestre deixou de fora do combate
+      all.set(id, Object.assign(view, { id, tags: tagsOf(id), state: lifeState(view.layers), turn: Boolean(cur && cur.id === id), team: at < 0 ? null : Object.assign({ at }, teams[at]) }, x && { def: x.def, note: x.defNote }));
+    };
+    members.forEach((mb) => {
+      if (!mb.sheet || !mb.sheet.attrs) return;
+      try { put('chr:' + mb.characterId, Object.assign(mapSheets.open(mb), { char: mb.characterId, mine: Boolean(mb.mine), type: mb.type })); } catch (err) { console.warn(err); }
+    });
+    foes.forEach((f) => put('foe:' + f.id, { name: f.name, img: f.thumb || '', npc: f.npcId || '', layers: foeLayers(f).filter((l) => l.max > 0), def: foeDef(f), move: NPC_MOVE, tests: () => foeTests(f) }));
+    return all;
+  }
+  // Os mapas de uma campanha. map: o que está em cena · apart: quem joga em outro, { id da ficha: código do mapa } · cards: os cartões, que só o mestre abre
+  function mapsOf(camp) {
+    return {
+      id: camp.id, name: camp.name,
+      now: () => ({ map: camp.map || '', apart: camp.apart || {} }),
+      point: (patch) => db.updateCampaign(camp.id, patch),
+      cards: {
+        watch: (fn, fail) => db.subscribeCol(camp.id, 'maps', fn, fail),
+        add: (code, card) => db.addDoc(camp.id, 'maps', card, code),
+        save: (code, patch) => db.updateDoc(camp.id, 'maps', code, patch),
+        remove: (code) => db.removeDoc(camp.id, 'maps', code)
+      }
+    };
+  }
+  function mapBridge() {
+    const camp = currentCamp;
+    const foeOf = (id) => foes.find((f) => 'foe:' + f.id === id);
+    const memberOf = (id) => members.find((m) => 'chr:' + m.characterId === id);
+    const fighter = (id) => combatants().find((x) => x.id === id);
+    let line = Promise.resolve(); // um NPC de cada vez, para os números dos iguais saírem em ordem
+    return Object.assign(mapsOf(camp), {
+      gm: Boolean(camp.gm),
+      people: mapPeople,
+      async bump(id, by) { // { pv: -3 }
+        const f = foeOf(id);
+        if (f) await saveLayers({ foe: f }, foeLayers(f).map((l) => Object.assign(l, { cur: clamp(l.cur + (by[l.key] || 0), l.key === 'pv' ? -l.max : 0, l.max) })));
+        else await mapSheets.bump(id.slice(4), by);
+        renderCombat();
+      },
+      async hurt(id, n, type) {
+        const f = foeOf(id);
+        if (f) await saveLayers({ foe: f }, applyLayeredDamage(n, splitTypes(type), foeLayers(f)).layers);
+        else await mapSheets.hurt(id.slice(4), n, type);
+        renderCombat();
+      },
+      openTags(id) { const who = mapPeople().get(id); if (who) openTagDialog({ id, name: who.name }); },
+      saveTags,
+      teams: sceneTeams,
+      setTeam,
+      // o turno: a ordem, quem está na vez e os passos do mestre
+      turn: () => (sceneOn() ? { round: scene.round, name: scene.name || '', list: scene.order.map((o, i) => ({ id: o.id, name: o.name, init: o.init, now: i === scene.turn })), mine: isMineId(sceneCurrent().id) } : null),
+      next: stepTurn,
+      // os alvos de quem está atacando
+      aim: () => (battle.aim ? { label: battle.aim.label, valid: battle.aim.valid, shots: battle.aim.shots } : null),
+      aimBar: () => aimBar(combatants()),
+      dropAim() { if (!battle.aim) return false; endAim(); renderBattle(); return true; },
+      pick(id) { const x = fighter(id); if (x) aimPick(x); },
+      // o Combate da campanha dentro do mapa: os mesmos painéis, noutro lugar da tela
+      battle: (box) => box.append($('#dock'), $('#battle')),
+      battleHome: () => $('#cpanel-combate').prepend($('#dock'), $('#battle')),
+      playing() { const m = playing(); return m ? m.characterId : ''; },
+      // Bestiário e NPCs da campanha. A id de um NPC feito de ficha começa com c:
+      npcs: () => campNpcs().map((x) => x.snap),
+      entry: async (id) => (/^c:/.test(id) ? (campNpcs().find((x) => x.id === id) || {}).snap || null : window.VORTEX_MAPAS.kit.ctx.search.entry(id)),
+      // NPCs da arena. id: já escolhida, para o token nascer ligado · make: monta o NPC quando chega a vez dele
+      foe: (id) => deep(foes.find((f) => f.id === id) || null),
+      foeFrom, named: (name) => foes.some((f) => f.name === name),
+      addFoe: (id, make) => (line = line.catch(() => {}).then(() => db.addFoe(camp.id, make(), id))),
+      removeFoe: (id) => db.removeFoe(camp.id, id),
+      async markFoe(id, map) { const f = foes.find((x) => x.id === id); if (f && f.map !== map) await db.updateFoe(camp.id, id, { map }); }, // em que mapa ele está: é onde o saque dele fica
+      // lojas, armazéns e saques que uma peça do mapa abre
+      stalls: () => shops.map((x) => 'shop:' + x.id).concat(vaults.filter((x) => x.approved).map((x) => 'vault:' + x.id), loot.filter((x) => !x.fallenId).map((x) => 'loot:' + x.id)),
+      stall(ref) { const found = stallOf(ref); return found ? { name: found.x.name, mark: STALLS[found.kind].mark(found.x) } : null; },
+      bodyOf(foeId) { const l = loot.find((x) => x.fallenId === foeId); return l && l.place ? 'loot:' + l.id : ''; },
+      async leaveLoot(ref, map) { const found = stallOf(ref); if (found && (found.x.place || '') !== map) await db.updateDoc(camp.id, 'loot', found.x.id, { place: map }); },
+      openStall,
+      // as rolagens são as da campanha, da mais nova para a mais antiga
+      rolls: () => lastRolls.slice().reverse().map((r) => ({ id: r.id, by: r.characterName, label: r.label || r.expr, detail: r.detail, total: r.total, flag: r.flag, act: r.expr === 'ação' || r.expr === 'cena', at: r.createdAt })),
+      roll(r, id) { // id: de quem é o token; sem ele, de quem a pessoa está jogando
+        const f = foeOf(id);
+        const m = memberOf(id) || playing();
+        if (f) return postCombatRoll({ foe: f }, r);
+        if (m && (id || !camp.gm)) return campaignRoll(m, r);
+        play('dice');
+        return db.addRoll(camp.id, { characterId: 'scene', characterName: 'Mestre', characterType: 'criatura', expr: r.expr, label: r.label, detail: r.detail, total: r.total, flag: r.flag || '' });
+      }
+    });
+  }
+
+  views.campaign = async function showCampaign(param) {
+    const [id, tab, map, who] = param.split('/'); // CÓDIGO, CÓDIGO/aba, CÓDIGO/mapa/CÓDIGO DO MAPA e, no fim, a ficha que o mapa mostra
+    if (tab) { history.replaceState(null, '', '#/campaign/' + encodeURIComponent(id)); routeHash = location.hash; }
+    const stops = []; // o que esta tela ouve, para parar quando ela sai
+    let left = false;
+    campUi.ready = false;
+    campMap.job = map ? { map, show: who && 'chr:' + who } : null;
+    onLeave = () => { left = true; closeCampMap(); clearTimeout(campUi.timer); stops.forEach((stop) => { if (typeof stop === 'function') stop(); }); };
     const camp = await db.getCampaign(id);
+    if (left) return;
     if (!camp) { toast('Não encontramos essa campanha.'); go('campanhas'); return; }
     // campanha só com perfil: é ele que guarda quem joga e quem mestra
     if (!profile) { toast('Para abrir uma campanha, entre ou crie um perfil.'); go('campanhas'); openLogin(['campaign', id]); return; }
-    if (!(await passGate(camp))) { go('campanhas'); return; }
+    if (!(await passGate(camp))) { if (!left) go('campanhas'); return; }
     profileSet('camps', camp.id, true);
     if (camp.isOwner) profileSet('gm', camp.id, true);
     await db.touchCampaign(camp.id).catch((e) => console.warn(e)); // outro aparelho: passa a ler e rolar
@@ -18162,6 +18676,7 @@ const FIREBASE_CONFIG = {
       if (camp.isOwner) db.claimCampaign(camp.id, profile.code).catch((e) => console.warn(e));
       else gmReady = await db.canRunCampaign(camp.id).catch((e) => { console.warn(e); return true; });
     }
+    if (left) return;
     $('#gm-notice').hidden = gmReady;
     currentCamp = camp;
     firstRolls = true;
@@ -18170,41 +18685,39 @@ const FIREBASE_CONFIG = {
     $('#camp-danger').hidden = !camp.isOwner;
     let tabNow = 'combate';
     try { tabNow = localStorage.getItem(campTabKey(camp.id)) || 'combate'; } catch (e) { /* sem armazenamento */ }
-    setCampTab(tabNow);
+    setCampTab(tab || tabNow);
     document.title = camp.name + ' | Vortex';
 
-    let noAccess = false;
-    try { members = await db.listMembers(id); }
-    catch (err) { console.warn(err); members = []; noAccess = true; }
-    members.forEach((m) => { if (isMyChar(m.characterId)) m.mine = true; }); // personagens do perfil contam como seus
-    members.forEach((m) => { if (m.mine && !isMyChar(m.characterId)) profileSet('chars', m.characterId, true); }); // e os seus entram no perfil
+    members = [];
+    campUi.shut = false;
+    campUi.rows.clear();
+    campUi.late.clear();
+    let opened = false; // a primeira lista de candidatos já chegou
+    await new Promise((ready) => {
+      const open = () => { opened = true; ready(); };
+      stops.push(db.watchMembers(id, (list) => {
+        if (left) return;
+        setMembers(list);
+        if (opened) membersChanged(); else open();
+      }, (err) => { // quem não participa não lê a lista; quem deixou de participar recomeça a tela
+        console.warn(err);
+        if (left) return;
+        if (opened) { render(); return; }
+        campUi.shut = true;
+        open();
+      }));
+    });
+    if (left) return;
+    const noAccess = campUi.shut;
+    campUi.changed.clear();
+    members.forEach((m) => { if (m.mine && !isMyChar(m.characterId)) profileSet('chars', m.characterId, true); }); // os seus entram no perfil
     renderAccess();
 
-    $('#member-list').replaceChildren(...members.map(memberRow));
+    drawMemberList(new Set());
     tabBadges();
     renderXpForm();
-    $('#member-empty').hidden = members.length > 0;
-
-    const mine = members.filter((m) => m.mine);
-    const canRoll = mine.length > 0;
-    speakerEl.replaceChildren(...mine.map((m) => {
-      const o = h('option', '', m.name);
-      o.value = m.characterId;
-      return o;
-    }));
-    const pinned = pinGet(camp.id);
-    if (mine.some((m) => m.characterId === pinned)) speakerEl.value = pinned;
-    else if (mine.some((m) => m.characterId === lastCharacterId)) speakerEl.value = lastCharacterId;
-    speakerEl.disabled = mine.length < 2;
-    $('#speaker-field').hidden = !canRoll;
-
-    const notice = $('#chat-notice');
-    notice.hidden = canRoll;
-    notice.textContent = noAccess
-      ? 'Você ainda não participa desta campanha. Na aba Grupo, use "Pôr um personagem meu no grupo".'
-      : 'Para rolar dados, ponha um personagem seu no grupo (aba Grupo).';
-    $('#test-bar').hidden = !canRoll;
-    renderTestPick();
+    speakerEl.replaceChildren();
+    drawSpeakers();
     renderDock();
 
     foes = [];
@@ -18215,7 +18728,8 @@ const FIREBASE_CONFIG = {
     battle.name = '';
     $('#shop-block').hidden = noAccess && !camp.gm;
     $('#shop-new').hidden = true;
-    if (noAccess && !camp.gm) { renderRolls([]); return; }
+    const openMap = () => { campUi.ready = true; if (onMapTab()) openCampMap(); }; // só depois de saber quem está na campanha
+    if (noAccess && !camp.gm) { renderRolls([]); openMap(); return; }
     renderShops();
     renderCombat();
     loot = [];
@@ -18224,17 +18738,19 @@ const FIREBASE_CONFIG = {
     fallenSeen.clear();
     fallenReady = false;
     renderLootTab();
-    const stopFoes = db.subscribeFoes(id, (list) => { foes = list; trackFallen(list); renderCombat(); }, (err) => console.warn(err));
     const here = (fn) => (list) => { if (currentCamp && currentCamp.id === id) fn(list); };
-    const stopLoot = db.subscribeCol(id, 'loot', here((list) => { loot = list; renderLoot(); }), (err) => console.warn(err));
-    const stopVaults = db.subscribeCol(id, 'vaults', here((list) => { vaults = list; renderVaults(); renderLoot(); }), (err) => console.warn(err));
-    const stopFallen = camp.gm ? db.subscribeCol(id, 'fallen', here((list) => { fallen = list; if (!fallenReady) { fallenReady = true; trackFallen(foes); } renderFallen(); if (!$('#cpanel-bestiario').hidden) runBeast(); }), (err) => console.warn(err)) : null;
-    const stopScene = db.subscribeScene(id, (sc) => { if (currentCamp && currentCamp.id === id) { scene = sc; renderScene(); renderDock(); } }, (err) => console.warn(err));
-    const stopShops = db.subscribeShops(id, (list) => { if (currentCamp && currentCamp.id === id) { shops = list; renderShops(); } }, (err) => console.warn(err));
-    const stopAll = (more) => () => { [stopFoes, stopScene, stopShops, stopLoot, stopVaults, stopFallen].concat(more || []).forEach((fn) => { if (typeof fn === 'function') fn(); }); };
-    if (noAccess) { renderRolls([]); onLeave = stopAll(); return; }
-    const stop = db.subscribeRolls(id, renderRolls, (err) => toast(errorMessage(err)));
-    onLeave = stopAll([stop]);
+    const warn = (err) => console.warn(err);
+    stops.push(
+      db.subscribeFoes(id, here((list) => { foes = list; trackFallen(list); renderCombat(); if (!campUi.ready) openMap(); }), warn),
+      db.subscribeCol(id, 'loot', here((list) => { loot = list; renderLoot(); }), warn),
+      db.subscribeCol(id, 'vaults', here((list) => { vaults = list; renderVaults(); renderLoot(); }), warn),
+      camp.gm ? db.subscribeCol(id, 'fallen', here((list) => { fallen = list; if (!fallenReady) { fallenReady = true; trackFallen(foes); } renderFallen(); if (!$('#cpanel-bestiario').hidden) runBeast(); }), warn) : null,
+      db.subscribeScene(id, here((sc) => { scene = sc; renderScene(); renderDock(); }), warn),
+      db.subscribeShops(id, here((list) => { shops = list; renderShops(); }), warn),
+      db.watchCampaign(id, here((now) => { if (!now) return; camp.map = now.map; camp.apart = now.apart; tellMap('map'); }), warn)
+    );
+    if (noAccess) { renderRolls([]); return; }
+    stops.push(db.subscribeRolls(id, renderRolls, (err) => toast(errorMessage(err))));
   };
 
   /* ---------- Regras: livro em abas, no estilo de tutorial ----------

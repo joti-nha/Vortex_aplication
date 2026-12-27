@@ -30,8 +30,10 @@
      Cada ícone da barra tem um painel (PANEL, seção 11); ícone com abas (tabs) tem um painel para cada aba.
      As ferramentas moram dentro de um painel, e pegar uma delas abre o painel dela. Painel sem ferramenta própria
      deixa a mão livre para selecionar.
-     loose: abrir o ícone não pega a ferramenta · needs: só serve com uma estrutura escolhida na lista de andares */
+     loose: abrir o ícone não pega a ferramenta · needs: só serve com uma estrutura escolhida na lista de andares · camp: só no mapa de uma campanha ·
+     live: só numa mesa ao vivo · once: age na hora, e a ferramenta que estava na mão continua */
   const MAINS = [
+    { id: 'fight', look: 'fight', name: 'Combate', title: 'Combate', key: 'J', set: 0, camp: true },
     { id: 'move', look: 'select', name: 'Mover', title: 'Selecionar e mover', set: 0 },
     { id: 'make', look: 'make', name: 'Construir', title: 'Chão, paredes e portas', set: 1, gm: true, tabs: [
       { id: 'ground', look: 'paint', name: 'Chão', title: 'Chão' },
@@ -46,7 +48,7 @@
     { id: 'build', look: 'build', name: 'Prontos', title: 'Lugares prontos', key: 'K', set: 2, gm: true },
     { id: 'draw', look: 'pen', name: 'Desenho', title: 'Desenho', set: 2 },
     { id: 'floors', look: 'floors', name: 'Andares', title: 'Andares', key: 'A', set: 3, gm: true },
-    { id: 'size', look: 'size', name: 'Tamanho', title: 'Tamanho do mapa', set: 3, gm: true },
+    { id: 'size', look: 'size', name: 'Blocos', title: 'Blocos e tamanho', set: 3, gm: true },
     { id: 'layers', look: 'layers', name: 'Camadas', title: 'Camadas', set: 3, gm: true },
     { id: 'map', look: 'map', name: 'Mapa', title: 'Ajustes do mapa', set: 3, gm: true },
     { id: 'dice', look: 'dice', name: 'Dados', title: 'Dados', set: 3, table: true }
@@ -56,6 +58,8 @@
     { id: 'pan', key: 'H', in: 'move', short: 'Mover vista', name: 'Mover a vista' },
     { id: 'measure', key: 'M', in: 'move', short: 'Medir', name: 'Medir distância' },
     { id: 'pick', key: 'I', in: 'move', short: 'Copiar', name: 'Conta-gotas: copiar do mapa', gm: true },
+    { id: 'point', key: 'S', in: 'move', short: 'Apontar', name: 'Apontar um lugar para todos', live: true },
+    { id: 'gather', key: 'U', in: 'move', short: 'Reunir a vista', name: 'Reunir a vista: leva a tela de todos para cá', gm: true, live: true, once: true },
     { id: 'paint', key: 'B', in: 'ground', short: 'Pincel', name: 'Pintar o chão', gm: true },
     { id: 'room', key: 'R', in: 'ground', short: 'Retângulo', name: 'Pintar um retângulo de chão', gm: true, look: 'room' },
     { id: 'fill', key: 'G', in: 'ground', short: 'Balde', name: 'Balde: preencher uma área', gm: true },
@@ -67,32 +71,43 @@
     { id: 'pen', key: 'P', in: 'draw', short: 'Traço', name: 'Desenhar traço, estrada ou rio' },
     { id: 'rect', key: 'Q', in: 'draw', short: 'Retângulo', name: 'Desenhar retângulo' },
     { id: 'circle', key: 'C', in: 'draw', short: 'Círculo', name: 'Desenhar círculo' },
+    { id: 'flash', key: 'Y', in: 'draw', short: 'Traço rápido', name: 'Traço rápido: todos veem, e some em 5 segundos', live: true },
     { id: 'struct', key: 'N', in: 'floors', name: 'Contornar uma estrutura', gm: true, look: 'outline', loose: true },
     { id: 'grow', key: '', in: 'floors', name: 'Somar ao contorno', gm: true, look: 'plus', loose: true, needs: true },
     { id: 'shrink', key: '', in: 'floors', name: 'Tirar do contorno', gm: true, look: 'minus', loose: true, needs: true },
     { id: 'haul', key: '', in: 'floors', name: 'Mover a estrutura', gm: true, look: 'pan', loose: true, needs: true },
-    { id: 'size', key: 'T', in: 'size', name: 'Mudar o tamanho do mapa', gm: true }
+    { id: 'size', key: 'T', in: 'size', name: 'Mudar o tamanho de um bloco', gm: true },
+    { id: 'block', key: '', in: 'size', name: 'Novo bloco', gm: true, look: 'plus', loose: true },
+    { id: 'shift', key: '', in: 'size', name: 'Mover um bloco', gm: true, look: 'pan', loose: true }
   ];
   const LIGHTS = { Quente: R.COLORS.quente, Fria: R.COLORS.fria, Fogo: R.COLORS.fogo, Vermelha: R.COLORS.vermelha, Rosa: R.COLORS.rosa, Roxa: R.COLORS.roxa, Ciano: R.COLORS.ciano, Verde: R.COLORS.verde };
   const SHAPES = { Ciano: '#63d6e8', Verde: '#5fd38a', Amarelo: '#f0b85a', Vermelho: '#ff5c4e', Roxo: '#b57bff', Branco: '#ffffff', Preto: '#17131c' }; // cores dos retângulos e círculos
   const LIVE = ['move', 'light', 'floors', 'size', 'layers', 'map', 'dice']; // painéis que mostram algo do mapa: mudam junto com ele
-  const CORNERS = [[0, 0.5], [1, 0.5], [0.5, 0], [0.5, 1], [0, 0], [1, 0], [0, 1], [1, 1]]; // alças em volta do mapa, no ícone Tamanho
   const PENS = [
     { name: 'Traço', color: '#f0b85a', width: 0.1 }, { name: 'Trilha', color: '#9a7b4f', width: 0.35 }, { name: 'Estrada', color: '#a58a63', width: 1 },
     { name: 'Rio', color: '#3b7fc4', width: 1.2 }, { name: 'Lava', color: '#d9482b', width: 1 }, { name: 'Muro', color: '#17131c', width: 0.3 }
   ];
-  const STEPS = [0.125, 0.1875, 0.25, 0.375, 0.5, 0.75, 1, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10, 12, 14, 18]; // degraus do zoom: pixels da tela para cada pixel do desenho
+  const STEPS = [0.03125, 0.0625, 0.09375, 0.125, 0.1875, 0.25, 0.375, 0.5, 0.75, 1, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10, 12, 14, 18]; // degraus do zoom: pixels da tela para cada pixel do desenho
   const OPTIONS = 60; // altura da barra em cima do mapa, no celular
   const FOUND_FOR = 1800; // ms do anel em volta da peça achada pela busca
+  const FACT_FOR = 6000; // ms da plaquinha que diz o que o lugar tocado faz no jogo
   const HOLD = 500; // ms do dedo parado numa peça até abrir as ações rápidas
+  const EDGE = 28; // a esta distância da borda da tela, em pixels, um arrasto leva a vista junto
+  const RUSH = 480; // e, encostado nela, a vista anda tantos pixels por segundo
+  const PAUSE = 180; // mas só depois de ficar ali por tantos ms: quem solta perto da borda não quer que ela ande
+  const DRAGS = ['paint', 'room', 'crop', 'trace', 'pen', 'rect', 'circle', 'measure', 'box', 'move', 'stamp', 'pile', 'block'];
+  const FINGER = 18; // o dedo pega um token a esta distância do meio dele, em pixels, por menor que ele apareça
   const ITEM_NAME = { token: 'Token', obj: 'Objeto', door: 'Porta', wall: 'Parede traçada', light: 'Luz', entry: 'Ponto de entrada', line: 'Traço', rect: 'Retângulo', circle: 'Círculo' };
   const nameOf = (it) => it.name || ITEM_NAME[it.k];
+  let sharing = true; // o grupo vê as medidas que a pessoa faz
   const matName = (ch) => (ch === EMPTY ? 'Apagar' : (ART.FLOORS[ch] || ART.WALLS[ch]).name);
   const matThumb = (ch) => (ch === EMPTY ? h('span', 'mp-thumb', icon('trash')) : K.materialThumb(ch, 40));
   const matTiles = (all) => [{ id: EMPTY, name: 'Apagar', thumb: () => matThumb(EMPTY) }].concat(Object.keys(all).map((ch) => ({ id: ch, name: all[ch].name, thumb: () => matThumb(ch) })));
 
-  /* s: { kind: 'map' | 'table', id, gm, scene, me, persist(ops, cena), close(), flush?, roll? }
-     Toda mudança é uma lista de operações { t: 'item' | 'floor' | 'set', id, before, after }:
+  /* s: { kind: 'map' | 'table', id, gm, scene, me, persist(ops, cena), close(), flush?, roll?, refuse? }
+     Na aba Mapa de uma campanha, mais: { camp: quem está nela (createCast, em mapas-campanha.js), battle(caixa): põe ali o painel Combate, mapsButton?, mount: onde o mapa aparece }.
+     A cena vem no espaço de trabalho (M.SPACE casas de lado, com os blocos em scene.blocks): em volta do mapa não há borda.
+     refuse(ops) devolve um aviso quando não dá para guardar a mudança. Toda mudança é uma lista de operações { t: 'item' | 'floor' | 'set', id, before, after }:
      a mesma lista grava, desfaz e refaz. before ou after null = não existe. */
   function createEditor(s) {
     const { bank } = K;
@@ -117,13 +132,15 @@
     let stamp = null; // o que o ponteiro carrega: { items, w, h } ou { build }
     let lastTap = { id: '', at: 0 };
     let found = null; // peça que a busca acabou de achar no mapa: { it, until }. Fica com um anel em volta por um instante
+    let tapped = false; // o toque que está terminando usou uma peça
     const lift = new Map(); // itens mostrados fora do lugar enquanto são arrastados ou ajustados
     const pointers = new Map();
     // as escolhas de cada painel. at: a parte do desenho que fica parada ao mudar a medida · step: casas por clique · spread: o espaço novo continua o chão da borda
+    // newSize e newGround: a medida e o chão de um bloco novo
     // birth: como nasce um andar · trace: o que um clique contorna · solo: só o andar escolhido aparece · fit: as peças novas se encaixam sozinhas
     const opt = {
       mat: 'a', around: '', brush: 1, recent: ['n', 'i', 'o'], wall: 'A', shown: true, door: 'porta', doorTurn: 0, doorWide: 0, doorState: '',
-      pen: Object.assign({}, PENS[0]), shape: '#63d6e8', light: R.COLORS.quente, radius: 5, at: 0, step: 5, spread: true, birth: 'shell', trace: 'building', solo: false, fit: true
+      pen: Object.assign({}, PENS[0]), shape: '#63d6e8', light: R.COLORS.quente, radius: 5, at: 0, step: 5, spread: true, newSize: { cols: 20, rows: 15 }, newGround: '', birth: 'shell', trace: 'building', solo: false, fit: true
     };
     const off = new AbortController();
     const on = (el, type, fn, o) => el.addEventListener(type, fn, Object.assign({ signal: off.signal }, o));
@@ -139,7 +156,7 @@
     const levelName = () => M.heights(scene).find((q) => q.order === floor().order).name;
     const layer = (id) => scene.layers.find((l) => l.id === id);
     const free = (l) => l && !l.locked && (s.gm || !l.hidden);
-    const canEdit = (it) => s.gm || it.by === s.me || (it.k === 'token' && it.cat === 'Aliado'); // jogador mexe nos aliados e no que ele mesmo pôs
+    const canEdit = (it) => s.gm || K.playable(it, s.me);
     const pinned = (it) => it.k !== 'token' && Boolean((floorBy(it.f) || {}).locked); // a trava do andar prende as peças, e não os tokens
     const reachable = (it) => canEdit(it) && (s.gm || !it.hidden) && (!layer(it.l) || free(layer(it.l))) && !pinned(it);
     // O que aparece de onde se olha, sem estar todo embaixo de outro andar. Devolve o teste
@@ -162,7 +179,8 @@
       return (it) => (deep || it.k === 'token' || near.has(it.f)) && reachable(it) && seenB(it);
     }
     const chosen = () => scene.items.filter((it) => selected.has(it.id));
-    const toolsOf = (id) => TOOLS.filter((t) => t.in === id && (s.gm || !t.gm));
+    const offered = (t) => (s.gm || !t.gm) && (!t.live || s.live);
+    const toolsOf = (id) => TOOLS.filter((t) => t.in === id && offered(t));
     const onLevel = (list) => { const ids = new Set(peers().map((f) => f.id)); return list.filter((it) => ids.has(it.f)); }; // só o que está nos andares desta altura
     const lampsOf = () => onLevel(scene.items).filter((it) => canEdit(it) && (it.k === 'light' || (M.defOf(it) || {}).light)); // luzes e luminárias
     const layerFor = (kind) => {
@@ -185,30 +203,25 @@
       settle();
     }
     // Depois de qualquer mudança, daqui ou de outra pessoa
-    let seen = null; // o mapa como estava na última vez: { ox, oy, order, cols, rows }
+    let height = floor().order; // a altura em que se estava na última vez
     let missing = ''; // o andar em que a pessoa estava e que saiu, ou que ainda está chegando
     function settle() {
-      const before = floorId;
       if (!s.gm) floorId = K.mainFloor(scene).id; // jogadores acompanham o andar que o mestre mostra
       else if (missing && floorBy(missing)) { floorId = missing; missing = ''; }
       if (!floorBy(floorId)) {
         missing = floorId;
-        floorId = scene.floors.slice().sort((a, b) => Math.abs(a.order - seen.order) - Math.abs(b.order - seen.order) || Boolean(a.g) - Boolean(b.g))[0].id;
+        floorId = scene.floors.slice().sort((a, b) => Math.abs(a.order - height) - Math.abs(b.order - height) || Boolean(a.g) - Boolean(b.g))[0].id;
       }
+      height = floor().order;
       const had = selected.size;
       if (had) { const here = atHand(); selected = new Set(chosen().filter(here).map((it) => it.id)); }
+      links.follow(scene.items);
+      if (s.camp) s.camp.moved();
+      bags.refresh();
       renderHead();
       if (LIVE.includes(main)) renderPanel();
       if (had !== selected.size) renderOptions();
-      const f = floor();
-      const now = Object.assign({ ox: f.ox || 0, oy: f.oy || 0, order: f.order }, M.sizeOf(f));
-      if (seen) { // entraram casas à esquerda ou em cima: o desenho fica no mesmo ponto da tela
-        view.x += (now.ox - seen.ox) * view.s;
-        view.y += (now.oy - seen.oy) * view.s;
-      }
-      const grew = seen && (seen.cols !== now.cols || seen.rows !== now.rows);
-      seen = now;
-      if (grew && (before !== floorId || (tool === 'size' && !framed()))) fit(); else draw();
+      draw();
     }
     // Aviso quando a mudança passa do limite. Um mapa que já veio maior continua editável: só não cresce mais
     function overLimit(ops) {
@@ -228,23 +241,32 @@
       });
       return lost ? onlyIn(floorBy(lost.after.f)) : '';
     }
+    // Um andar é grande demais para comparar como texto: as linhas vão uma a uma, e quase todas são as mesmas
+    const bare = (f) => Object.assign({}, f, { rows: 0 });
+    const equal = ({ t, before: a, after: b }) => (t === 'floor' && a && b ? M.sameRows(a.rows, b.rows) && same(bare(a), bare(b)) : same(a, b));
     function commit(ops) {
-      const real = ops.filter((op) => !same(op.before, op.after));
-      const warning = overLimit(real) || strayed(real);
+      const real = (s.camp ? ops.map(s.camp.adjust) : ops).filter((op) => !equal(op));
+      const warning = overLimit(real) || strayed(real) || (s.refuse && s.refuse(real)) || '';
       if (warning) ctx.toast(warning);
       if (warning || !real.length) { draw(); return; }
       undo = undo.slice(-99).concat([real]);
       redo = [];
       apply(real, 'after');
-      Promise.resolve(s.persist(real, scene)).catch(report);
+      send(real);
+      if (s.camp) s.camp.after(real);
     }
+    let sent = Promise.resolve(); // termina quando tudo o que mudou até agora está gravado
+    function send(ops) { sent = Promise.all([sent, Promise.resolve(s.persist(ops, scene)).catch(report)]); }
+    // Numa mesa, o que um recipiente guarda muda fora daqui: desfazer não traz de volta o que alguém já pegou
+    const keepBag = (it) => { const now = it && s.live && itemNow(it); return now && now.bag && now.bag.items.length ? Object.assign({}, it, { bag: now.bag }) : it; };
     function travel(from, to, key) {
       const ops = from.pop();
       if (!ops) return;
-      const list = key === 'before' ? ops.slice().reverse() : ops;
       to.push(ops);
-      apply(list, key);
-      Promise.resolve(s.persist(list.map((op) => Object.assign({}, op, { before: key === 'before' ? op.after : op.before, after: op[key] })), scene)).catch(report);
+      const list = (key === 'before' ? ops.slice().reverse() : ops).map((op) => Object.assign({}, op, { before: key === 'before' ? op.after : op.before, after: op.t === 'item' ? keepBag(op[key]) : op[key] }));
+      apply(list, 'after');
+      send(list);
+      if (s.camp) s.camp.after(list);
     }
     const back = () => travel(undo, redo, 'before');
     const forth = () => travel(redo, undo, 'after');
@@ -266,6 +288,19 @@
     }
     const itemNow = (it) => scene.items.find((x) => x.id === it.id); // versão atual: o painel pode ter sido montado antes de outra mudança
     const change = (items, patch) => { lift.clear(); commit(items.map(itemNow).filter(Boolean).map((it) => itemOp(it, typeof patch === 'function' ? patch(it) : patch))); };
+    // Os tokens ligados a fichas, no mapas-fichas.js, e os objetos que guardam itens, no mapas-recipientes.js
+    const links = K.createLinks({ camp: s.camp, change, changed: () => { draw(); bags.refresh(); if (main === 'move') renderPanel(); } });
+    const bags = K.createBags({
+      gm: s.gm, me: s.me, live: s.live, camp: s.camp, links, scene: () => scene, order: (id) => (floorBy(id) || {}).order, change, sent: () => sent, refresh: () => renderPanel(true),
+      show(id, patch) { scene.items = scene.items.map((it) => (it.id === id ? Object.assign({}, it, patch) : it)); settle(); },
+      place: (it, near) => Object.assign({}, it, { l: free(layer('cena')) ? 'cena' : near.l, z: topZ(), by: s.me })
+    });
+    // Uma ficha fica num token só de cada mapa: o que estava com ela é desligado
+    function link(it, patch) {
+      lift.clear();
+      const old = scene.items.filter((q) => q.id !== it.id && q.char === patch.char);
+      commit([itemOp(itemNow(it), patch)].concat(old.map((q) => itemOp(q, K.loosened(q, links.who(q))))));
+    }
     const topZ = () => scene.items.reduce((z, it) => Math.max(z, it.z || 0), 0) + 1;
     /* O andar em que algo fica, conforme o lugar: token e ponto de entrada, no chão que aparece ali; o resto continua no andar em que
        estava (own) ou entra no escolhido e, onde ele não existe, vai para o que existe. Sem nenhum ali, strayed() recusa a mudança */
@@ -276,7 +311,10 @@
       const stays = alone() || (!loose && !M.isHidden(scene, f) && M.inScope(scene, f, ...at));
       return (stays ? f : M.landing(scene, ...at, floor().order, loose) || f).id;
     }
-    const fresh = (it, z) => Object.assign({}, it, { id: B.newId(), f: floorFor(it), l: it.l && free(layer(it.l)) ? it.l : layerFor(it.k), z, by: s.me });
+    const fresh = (it, z) => Object.assign({}, it, { id: B.newId(), f: floorFor(it), l: it.l && free(layer(it.l)) ? it.l : layerFor(it.k), z, by: s.me },
+      it.char && scene.items.some((q) => q.char === it.char) && K.loosened(it, links.who(it)), // cópia de um token ligado
+      s.camp && s.camp.fresh(it), // criatura: entra na arena
+      it.bag && !s.gm && { bag: undefined }); // e a de quem joga não multiplica o que o recipiente guarda
     function usable(f) {
       if (M.isHidden(scene, f)) throw fail(f.name + ' está escondido. Mostre ele na lista de Andares para mexer nele.');
       if (f.locked) throw fail(f.name + ' está travado. Destrave na lista de Andares para mexer nele.');
@@ -352,7 +390,17 @@
       redraw: () => draw(), refresh: () => refresh(), openPanel: () => showDrawer(true)
     });
 
+    const blocks = K.createBlocks({ // os blocos do espaço de trabalho, no mapas-blocos.js
+      opt, kind: s.kind, me: s.me, scene: () => scene, floor, save, tool: () => tool, setTool: (id) => setTool(id, true), planOf: (f, area, spot) => planNow(f, area, spot), levelName: () => (M.heights(scene).length > 1 ? levelName() : ''),
+      fit: (area) => fit(area), framed: (area) => framed(area), mid: () => cellAt(center()), label: (...a) => label(...a), redraw: () => draw(), refresh: () => refresh(),
+      keep: (area) => keepBuilding(area), toMap: (b) => saveAsMap(b), toTable: (b) => openAsTable(b), markPart: (says, done) => markPart(says, done), release: () => release(), floorsFor(b) { openMain('floors', true); storeys.wrap(b); }
+    });
     const pile = K.createStack({ gm: s.gm, scene: () => scene, free, nameOf, change, reorder }); // em cima ou embaixo de quê, no mapas-camadas.js
+    const signals = s.live && K.createSignals({ // apontar, régua, traço rápido e reunir a vista, no mapas-sinais.js
+      live: s.live, me: s.me, gm: s.gm, name: () => (s.camp && s.camp.self()) || ctx.profile().name || (s.gm ? 'Mestre' : 'Alguém'), measure,
+      order: () => floor().order, floorName: (order) => (M.heights(scene).find((q) => q.order === order) || { name: 'outro andar' }).name,
+      edges, look: lookAt, gather: gathered
+    });
 
     /* ---------- 3. VISTA E DESENHO ---------- */
     const calm = window.matchMedia('(prefers-reduced-motion: reduce)');
@@ -371,24 +419,26 @@
       const next = dir > 0 ? STEPS.find((z) => z > now * 1.02) : STEPS.slice().reverse().find((z) => z < now * 0.98);
       if (next) setZoom(next, px === undefined ? canvas.clientWidth / 2 : px, py === undefined ? canvas.clientHeight / 2 : py);
     }
-    // Pixels livres em volta do mapa. As alças do Tamanho precisam de lugar, longe dos botões de zoom e de andar
+    // Pixels livres em volta do que se enquadra. As alças de um bloco precisam de lugar, longe dos botões de zoom e de andar
     function margins() {
-      const top = wide.matches || box.classList.contains('is-open') ? 0 : OPTIONS; // a barra do celular não pode cobrir o mapa
-      return tool === 'size' ? { l: 30, t: top + 30, r: 30 + levels.node.offsetWidth, b: 30 + zoom.offsetHeight } : { l: 6, t: top + 6, r: 6, b: 6 };
+      const top = (wide.matches || box.classList.contains('is-open') ? 0 : OPTIONS) + (s.camp ? s.camp.top.node.offsetHeight : 0); // a barra do celular e a ordem do combate não podem cobrir o mapa
+      return main === 'size' ? { l: 30, t: top + 30, r: 30 + levels.node.offsetWidth, b: 30 + zoom.offsetHeight } : { l: 6, t: top + 6, r: 6, b: 6 };
     }
-    function fit() {
-      const { cols, rows } = M.sizeOf(floor());
+    function edges() { return Object.assign(margins(), { b: zoom.offsetHeight + 12 }); } // o que os botões cobrem de cada lado do mapa
+    // Enquadra uma caixa, { x, y, w, h } em casas. Sem ela, tudo o que há no mapa
+    function fit(area) {
+      const q = area && area.w ? area : M.reachOf(scene);
       const edge = margins();
       const [w, hh] = [canvas.clientWidth - edge.l - edge.r, canvas.clientHeight - edge.t - edge.b];
       if (w <= 0 || hh <= 0) return;
-      const side = clamp(M.fitSide(Math.min(w / cols, hh / rows) * ratioNow(), ratioNow()), STEPS[0] * ART.SIDE, 6 * ART.SIDE) / ratioNow();
-      view = { x: edge.l + (w - cols * side) / 2, y: edge.t + (hh - rows * side) / 2, s: side };
+      const side = clamp(M.fitSide(Math.min(w / q.w, hh / q.h) * ratioNow(), ratioNow()), STEPS[0] * ART.SIDE, 6 * ART.SIDE) / ratioNow();
+      view = { x: edge.l + (w - q.w * side) / 2 - q.x * side, y: edge.t + (hh - q.h * side) / 2 - q.y * side, s: side };
       draw();
     }
-    function framed() { // a moldura inteira está à vista
-      const { cols, rows } = M.sizeOf(floor());
+    function framed(q) { // a caixa inteira está à vista
       const edge = margins();
-      return view.x > edge.l - 12 && view.y > edge.t - 12 && view.x + cols * view.s < canvas.clientWidth - edge.r + 12 && view.y + rows * view.s < canvas.clientHeight - edge.b + 12;
+      const [x, y] = [view.x + q.x * view.s, view.y + q.y * view.s];
+      return x > edge.l - 12 && y > edge.t - 12 && x + q.w * view.s < canvas.clientWidth - edge.r + 12 && y + q.h * view.s < canvas.clientHeight - edge.b + 12;
     }
     function draw() {
       if (queued) return;
@@ -416,6 +466,8 @@
       const w = canvas.clientWidth;
       const hh = canvas.clientHeight;
       if (canvas.width !== Math.round(w * ratio) || canvas.height !== Math.round(hh * ratio)) { canvas.width = Math.round(w * ratio); canvas.height = Math.round(hh * ratio); }
+      view.x = clamp(view.x, w / 2 - M.SPACE * view.s, w / 2); // o meio da tela não sai do espaço de trabalho
+      view.y = clamp(view.y, hh / 2 - M.SPACE * view.s, hh / 2);
       const c = canvas.getContext('2d');
       const g = gesture;
       // o que ainda não foi posto aparece no lugar, já com luz e sombra
@@ -427,7 +479,7 @@
         floors: rows ? scene.floors.map((f) => (f.id === at ? Object.assign({}, f, { rows }) : f)) : scene.floors,
         items: ghosts.length ? scene.items.concat(ghosts.map((it, i) => Object.assign({ z: 1e9 + i, l: scene.layers[0].id }, it, { id: 'ghost' + i, f: spot ? at : floorFor(it) }))) : scene.items
       }) : scene;
-      const next = paintScene(c, shown, { view, ratio, floorId, only: s.gm && opt.solo, gm: s.gm, dimDark: true, lift, t: K.motion.on() ? instant : undefined });
+      const next = paintScene(c, shown, { view, ratio, floorId, only: s.gm && opt.solo, gm: s.gm, dimDark: true, lift, who: links.who, badge: bags.badge, t: K.motion.on() ? instant : undefined });
       c.setTransform(ratio * view.s, 0, 0, ratio * view.s, ratio * view.x, ratio * view.y);
       const px = 1 / view.s;
       const [accent, good, bad] = [css('--ambar', '#f0b85a'), '#5fd38a', '#ff6b57'];
@@ -448,7 +500,7 @@
       if (g && g.line) label(c, px, ctx.plural(Math.round(g.line.reduce((n, it) => n + it.w, 0)), 'casa', 'casas'), hover.x, hover.y);
       if (stamp && stamp.build && stamp.at) drawBuild(c, px, good, bad, accent);
       if (g && g.draft) M.drawItem(c, g.draft, getImage, { gm: s.gm });
-      if (tool === 'size') drawEdges(c, px, accent);
+      if (main === 'size') blocks.draw(c, px, accent, wide.matches, hover && cellAt(hover), g);
       if (g && g.box) { c.strokeStyle = accent; c.setLineDash([5 * px, 4 * px]); c.strokeRect(g.box.x, g.box.y, g.box.w, g.box.h); c.setLineDash([]); if (g.tag) label(c, px, g.tag, g.box.x + g.box.w / 2, g.box.y); }
       if (hover && !g && !spot) {
         const p = cellAt(hover);
@@ -460,56 +512,28 @@
       if (found) {
         const left = (found.until - performance.now()) / FOUND_FOR;
         if (left > 0) {
-          const b = M.boundsOf(found.it);
+          const b = M.boundsOf(lift.get(found.it.id) || itemNow(found.it) || found.it); // ela pode ter andado
           c.strokeStyle = accent;
           c.lineWidth = 3 * px;
           c.beginPath(); c.arc(b.x + b.w / 2, b.y + b.h / 2, Math.hypot(b.w, b.h) / 2 + (calm.matches ? 8 : 6 + 40 * ((left * 3) % 1)) * px, 0, 7); c.stroke();
           draw();
         } else found = null;
       }
+      if (s.camp) s.camp.top.paint(c, px, label, lift);
       // até 4 quadros por segundo. Num aparelho lento a espera cresce, para a animação nunca passar de um décimo do tempo dele
       if (next && !waiting) waiting = setTimeout(() => { waiting = 0; instant += next; draw(); }, Math.max(250 * next, (performance.now() - start) * 10));
       if (g && g.type === 'measure') {
         const { a, b } = g;
         c.strokeStyle = accent;
         c.beginPath(); c.moveTo(a.x, a.y); c.lineTo(b.x, b.y); c.stroke();
-        const cells = scene.grid.type === 'hex' ? Math.round(Math.hypot(b.x - a.x, b.y - a.y)) : Math.max(Math.abs(Math.floor(b.x) - Math.floor(a.x)), Math.abs(Math.floor(b.y) - Math.floor(a.y)));
-        label(c, px, ctx.plural(cells, 'casa', 'casas') + ' · ' + K.metres(cells, scene.grid.unit) + ' m', b.x, b.y);
+        label(c, px, measure(a, b), b.x, b.y);
       }
+      if (signals) signals.place(view, w, hh);
+      if (fact) placeFact(w, hh);
     }
-    // Tamanho: a moldura do mapa com oito alças. Arrastar uma leva a borda; um toque nela põe opt.step casas daquele lado
-    const edgesOf = () => { // [{ x, y, fx, fy }], com fx e fy de 0 a 1
-      const { cols, rows } = M.sizeOf(floor());
-      const { l, t, r, b } = (gesture && gesture.grow) || { l: 0, t: 0, r: 0, b: 0 };
-      return CORNERS.map(([fx, fy]) => ({ x: -l + fx * (cols + l + r), y: -t + fy * (rows + t + b), fx, fy }));
-    };
-    const grownBy = ({ fx, fy }, dx, dy) => { // quantas casas entram em cada lado quando a alça anda dx, dy
-      const { cols, rows } = M.sizeOf(floor());
-      const within = (n, side) => clamp(n, M.MIN_SIDE - side, M.MAX_SIDE - side);
-      return { l: fx === 0 ? within(-dx, cols) : 0, r: fx === 1 ? within(dx, cols) : 0, t: fy === 0 ? within(-dy, rows) : 0, b: fy === 1 ? within(dy, rows) : 0 };
-    };
-    function drawEdges(c, px, accent) {
-      const { cols, rows } = M.sizeOf(floor());
-      const edges = edgesOf();
-      const [x0, y0, x1, y1] = [edges[4].x, edges[4].y, edges[7].x, edges[7].y];
-      const grow = gesture && gesture.grow;
-      if (grow) { // o que entra fica claro; o que sai, vermelho
-        [[x0, y0, x1, 0, grow.t], [x0, rows, x1, y1, grow.b], [x0, y0, 0, y1, grow.l], [cols, y0, x1, y1, grow.r]].forEach(([a, b, d, e, n]) => {
-          if (!n) return;
-          c.fillStyle = n > 0 ? 'rgba(240, 184, 90, 0.16)' : 'rgba(255, 92, 78, 0.34)';
-          c.fillRect(Math.min(a, d), Math.min(b, e), Math.abs(d - a), Math.abs(e - b));
-        });
-      }
-      c.strokeStyle = accent;
-      c.strokeRect(x0, y0, x1 - x0, y1 - y0);
-      edges.forEach((q) => {
-        c.fillStyle = accent;
-        c.beginPath(); c.arc(q.x, q.y, (wide.matches ? 10 : 13) * px, 0, 7); c.fill();
-        c.strokeStyle = '#101820';
-        c.beginPath(); c.moveTo(q.x - 5 * px, q.y); c.lineTo(q.x + 5 * px, q.y); c.moveTo(q.x, q.y - 5 * px); c.lineTo(q.x, q.y + 5 * px); c.stroke();
-        c.strokeStyle = accent;
-      });
-      if (grow) label(c, px, (x1 - x0) + ' × ' + (y1 - y0), (x0 + x1) / 2, (y0 + y1) / 2);
+    function measure(a, b) {
+      const cells = M.cellsBetween(a, b, scene.grid);
+      return ctx.plural(cells, 'casa', 'casas') + ' · ' + K.metres(cells, scene.grid.unit) + ' m';
     }
     function label(c, px, text, x, y) {
       c.save();
@@ -559,9 +583,11 @@
       const old = scene.items.filter((it) => it.f === f.id && M.doorCells(it).some((q) => taken.has(String(q))));
       commit((spot.rows ? [floorOp(f, { rows: spot.rows })] : []).concat(old.map((it) => itemOp(it, null)), newOp(Object.assign(fresh(spot.it, topZ()), { f: f.id }))));
     }
-    // Porta: aberta e fechada. Luz: acesa e apagada. É o que o toque duplo faz
+    // Porta: aberta e fechada. Luz: acesa e apagada. Recipiente, loja, armazém e saque: a janela dele. É o que o toque duplo faz
     function flick(it) {
       const d = M.defOf(it);
+      const [act] = it.k === 'obj' || (s.camp && s.camp.opens(it)) ? bags.acts(it) : [];
+      if (act) { run(act[1])(); return true; }
       if (it.k === 'door' && d.states) { const keys = Object.keys(d.states); change([it], { state: it.state === 'open' || it.state === keys[1] ? keys[0] : keys[1] }); return true; }
       if (it.k === 'light' || (d && d.light)) { change([it], { off: !it.off }); return true; }
       return false;
@@ -635,11 +661,30 @@
       const { cols, rows } = M.sizeOf(M.ground(inTow()));
       return { x: Math.round(stamp.at.x - cols / 2), y: Math.round(stamp.at.y - rows / 2), cols, rows, here: target(Math.floor(stamp.at.x), Math.floor(stamp.at.y), true) };
     }
-    const busyCells = (id) => { // casas do andar com alguma peça em cima
+    const busyCells = (id, except) => { // casas do andar com alguma peça em cima
       const set = new Set();
-      scene.items.forEach((it) => { if (it.f !== id || it.k === 'light' || it.k === 'entry' || it.pts) return; const b = M.boundsOf(it); for (let y = Math.floor(b.y + 0.05); y < b.y + b.h - 0.05; y++) for (let x = Math.floor(b.x + 0.05); x < b.x + b.w - 0.05; x++) set.add(x + ',' + y); });
+      scene.items.forEach((it) => { if (it.f !== id || it.k === 'light' || it.k === 'entry' || it.pts || (except && except.has(it.id))) return; const b = M.boundsOf(it); for (let y = Math.floor(b.y + 0.05); y < b.y + b.h - 0.05; y++) for (let x = Math.floor(b.x + 0.05); x < b.x + b.w - 0.05; x++) set.add(x + ',' + y); });
       return set;
     };
+    // As n casas livres mais perto de um ponto, sem atravessar parede: é onde entram os tokens que chegam juntos
+    function freeCells(p, n) {
+      const start = cellAt(p);
+      const f = target(start.x, start.y, true);
+      const flat = new Set(scene.items.filter((it) => it.f === f.id && it.k !== 'token' && !(M.defOf(it) || {}).block).map((it) => it.id));
+      const busy = busyCells(f.id, flat);
+      const ground = M.cellAt(f.rows, start.x, start.y);
+      const open = (x, y) => { const ch = M.cellAt(f.rows, x, y); return ch !== '' && !M.isWall(ch) && (M.isFloor(ch) || !M.isFloor(ground)); };
+      const seenC = new Set([start.x + ',' + start.y]);
+      const line = [start];
+      const got = [];
+      for (let i = 0; i < line.length && got.length < n && i < 4000; i++) {
+        const { x, y } = line[i];
+        if (!busy.has(x + ',' + y) && open(x, y)) got.push({ x: x + 0.5, y: y + 0.5 });
+        [[1, 0], [0, 1], [-1, 0], [0, -1]].forEach(([dx, dy]) => { const key = (x + dx) + ',' + (y + dy); if (!seenC.has(key) && open(x + dx, y + dy)) { seenC.add(key); line.push({ x: x + dx, y: y + dy }); } });
+      }
+      while (got.length < n) got.push({ x: start.x + 0.5 + got.length, y: start.y + 0.5 }); // sem lugar: entram em fila, mesmo por cima
+      return got;
+    }
     function drawBuild(c, px, good, bad, accent) {
       const at = buildSpot();
       const f = M.ground(inTow());
@@ -679,7 +724,7 @@
       c.restore();
       c.strokeStyle = accent;
       c.strokeRect(at.x, at.y, at.cols, at.rows);
-      const lines = [over && ctx.plural(over, 'casa', 'casas') + ' por cima de paredes ou peças', out && ctx.plural(out, 'casa', 'casas') + (at.here.g ? ' fora do contorno' : ' fora do mapa')].filter(Boolean);
+      const lines = [over && ctx.plural(over, 'casa', 'casas') + ' por cima de paredes ou peças', out && ctx.plural(out, 'casa', 'casas') + (at.here.g ? ' fora do contorno' : ' fora do espaço de trabalho')].filter(Boolean);
       if (!lines.length) lines.push('Cabe aqui');
       const [a, b] = [toCell(145, (wide.matches ? 0 : OPTIONS) + 50), toCell(canvas.clientWidth - 145, canvas.clientHeight - 60)]; // o aviso fica à vista mesmo quando a construção passa da tela
       const [x, y] = [a.x < b.x ? clamp(at.x + at.cols / 2, a.x, b.x) : center().x, clamp(at.y, a.y, b.y)];
@@ -710,11 +755,12 @@
       const low = lay(entry);
       const takes = (x, y) => inside(x, y) && M.covers(sc, entry, x - at.x, y - at.y); // aqui ele fica no lugar do que havia
       const enters = low.items.filter((it) => inside(...cell(it))).map((it) => Object.assign(it, { f: here.id }));
-      if (!enters.length && !low.f.rows.some((line, y) => Array.from(line).some((ch, x) => takes(x, y)))) throw fail(here.g ? onlyIn(here) : 'Ali o lugar fica todo fora do mapa.');
+      const lands = () => { for (let y = at.y; y < at.y + at.rows; y++) for (let x = at.x; x < at.x + at.cols; x++) if (takes(x, y)) return true; return false; };
+      if (!enters.length && !lands()) throw fail(here.g ? onlyIn(here) : 'Ali o lugar fica todo fora do espaço de trabalho.');
       let st = {
         floors: scene.floors.map((f) => (f === here ? Object.assign({}, f, { rows: M.within(f.rows, low.f.rows, takes) }, f.bg ? null : picture(entry)) : f)),
         items: scene.items.filter((it) => it.f !== here.id || it.k === 'token' || !takes(...cell(it))).concat(enters),
-        groups: scene.groups, shown: scene.shown
+        groups: scene.groups, shown: scene.shown, sources: M.sourcesOf(scene.sources, sc.sources)
       };
       const whole = sc.floors.filter((f) => !f.g && f !== entry);
       const piles = (whole.length ? [{ name: stamp.build.name, area: M.footprint([entry].concat(whole)), base: 0, floors: whole }] : [])
@@ -727,6 +773,8 @@
         if (fit2.length && area) st = storeys.build(st, q.name, area, here.order + q.base, fit2.map(lay));
       });
       if (st.floors.length > M.MAX_FLOORS) throw fail('Um mapa vai até ' + M.MAX_FLOORS + ' andares, somando os das estruturas.');
+      const own = sc.blocks || [{ name: stamp.build.name, x: 0, y: 0, w: at.cols, h: at.rows }];
+      if (!here.g) st = Object.assign({}, st, { blocks: blocks.welcome(own.map((b) => M.shiftBox(b, at.x, at.y))) });
       release();
       if (here.order === floor().order) goFloor(here.id);
       save(st);
@@ -736,41 +784,106 @@
 
     /* ---------- 6. MOUSE E TOQUE ---------- */
     const slack = () => 6 / view.s;
+    function groundAt(p) { // o piso ou a parede que aparece ali
+      const { x, y } = cellAt(p);
+      return M.cellAt((M.landing(scene, x, y, floor().order, true) || floor()).rows, x, y);
+    }
+    /* Um toque no chão, ou numa peça que a pessoa não pode escolher, mostra ali mesmo o que aquilo faz no jogo. O nome que é do
+       livro abre a regra */
+    let fact = null; // a plaquinha: { node, at, timer }
+    function hideFact() { if (!fact) return; clearTimeout(fact.timer); fact.node.remove(); fact = null; }
+    function factAt(p) { // [nome, o que faz]
+      const seenB = inSight();
+      const it = pick(p, false, 0, (q) => q.k === 'obj' && (s.gm || !q.hidden) && seenB(q));
+      if (it) return [nameOf(it), F.effectsOf(it)];
+      const ch = groundAt(p);
+      return [ch ? matName(ch) : '', F.groundOf(ch)];
+    }
+    function showFact(p) {
+      hideFact();
+      const [name, does] = factAt(p);
+      if (!does.length) return;
+      const node = h('div', 'mp-fact', h('strong', '', name), h('span', '', ...F.ruled(does.join(' · '))));
+      node.setAttribute('role', 'status');
+      fact = { node, at: p, timer: setTimeout(hideFact, FACT_FOR) };
+      stage.append(node);
+      draw();
+    }
+    function placeFact(w, hh) { // em cima do lugar tocado, sem passar da borda do mapa
+      const { node, at } = fact;
+      const e = edges();
+      const [x, y] = [view.x + at.x * view.s - node.offsetWidth / 2, view.y + at.y * view.s - node.offsetHeight - 16];
+      node.style.transform = 'translate(' + clamp(x, e.l + 8, Math.max(e.l + 8, w - e.r - node.offsetWidth - 8)) + 'px, ' + clamp(y, e.t + 8, hh - e.b - node.offsetHeight) + 'px)';
+    }
     // O que está embaixo do ponteiro: o do andar mais alto e, nele, o que está mais à frente
-    function pick(p, deep) {
+    function pick(p, deep, reach = slack(), fits = atHand(deep)) {
       const level = new Map(stack().map((f) => [f.id, f.order]));
-      return M.sortedItems(scene, Array.from(level.keys())).reverse().filter((it) => M.hits(it, p.x, p.y, slack())).sort((a, b) => level.get(b.f) - level.get(a.f)).find(atHand(deep));
+      return M.sortedItems(scene, Array.from(level.keys())).reverse().filter((it) => M.hits(it, p.x, p.y, reach)).sort((a, b) => level.get(b.f) - level.get(a.f)).find(fits);
+    }
+    function nearToken(p) { // para o dedo, com o mapa visto de longe
+      const seen = new Set(stack().map((f) => f.id));
+      const far = (it) => Math.hypot(it.x - p.x, it.y - p.y) * view.s;
+      const here = atHand();
+      return scene.items.filter((it) => it.k === 'token' && seen.has(it.f) && far(it) <= FINGER && here(it)).sort((a, b) => far(a) - far(b))[0];
+    }
+    // Quem joga também usa o que não é dele: porta, recipiente e item no chão
+    function usableAt(p, reach) {
+      const seenB = inSight();
+      return M.sortedItems(scene, peers().map((f) => f.id)).reverse().find((it) => bags.usable(it) && M.hits(it, p.x, p.y, reach / view.s) && seenB(it));
+    }
+    // Qualquer token à vista, de quem for: o alvo de um ataque
+    function tokenAt(p, reach) {
+      const far = (it) => Math.hypot(it.x - p.x, it.y - p.y) - M.tokenRadius(it);
+      const seenB = inSight();
+      return scene.items.filter((it) => it.k === 'token' && far(it) * view.s <= reach && (s.gm || !it.hidden) && seenB(it)).sort((a, b) => far(a) - far(b))[0];
     }
     const screenPoint = (ev) => { const r = canvas.getBoundingClientRect(); return { x: ev.clientX - r.left, y: ev.clientY - r.top }; };
     const boxOf = (a, b) => ({ x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), w: Math.abs(a.x - b.x), h: Math.abs(a.y - b.y) });
     const cellsBox = (a, b) => { const q = boxOf(a, b); return { x: q.x, y: q.y, w: q.w + 1, h: q.h + 1 }; };
     const boxTag = (q) => q.w + ' × ' + q.h;
-    const cancelGesture = () => { gesture = null; lift.clear(); draw(); };
+    const cancelGesture = () => { if (signals && gesture && gesture.type === 'measure') signals.unrule(); gesture = null; lift.clear(); draw(); };
+    const shareRule = (g, done) => { if (signals && sharing && Math.hypot(g.b.x - g.a.x, g.b.y - g.a.y) > 0.3) signals.rule(g.a, g.b, done); };
+    // Faz algo se o ponteiro ficar parado onde apertou
+    function whenHeld(ev, sp, fn) {
+      const g = gesture;
+      hold = setTimeout(() => {
+        const now = pointers.get(ev.pointerId);
+        if (gesture !== g || lift.size || !now || Math.hypot(now.x - sp.x, now.y - sp.y) > 8) return;
+        cancelGesture();
+        fn();
+      }, HOLD);
+    }
     // canto de um desenho: encaixa no cruzamento mais perto quando o encaixe está ligado
     const corner = (p) => (scene.grid.snap && scene.grid.type !== 'hex' ? { x: Math.round(p.x), y: Math.round(p.y) } : p);
     const straight = (a, b) => (Math.abs(b.x - a.x) >= Math.abs(b.y - a.y) ? { x: b.x, y: a.y } : { x: a.x, y: b.y }); // Shift: só na horizontal ou na vertical
     // O que muda depois de pintar: a parede em volta do chão novo, ou o chão que aparece onde a parede foi apagada
-    let outside = { rows: null, cells: null }; // o lado de fora do andar, como estava antes desta pintura
+    let outside = { rows: null, has: null }; // o lado de fora do andar, como estava antes desta pintura
     function painted(rows) {
       const f = floor();
       const old = f.rows;
       const inside = (now) => (mask ? M.within(old, now, mask) : now); // numa estrutura, a pintura não passa do contorno
       if (main === 'walls') return inside(opt.wall === EMPTY ? M.unwall(old, rows) : rows);
       if (!opt.around || !M.isFloor(opt.mat)) return inside(rows);
-      if (outside.rows !== old) outside = { rows: old, cells: M.outsideOf(old) };
-      return inside(M.wallAround(old, inside(rows), opt.around, outside.cells, f.g && ((x, y) => M.inScope(scene, f, x, y))));
+      if (outside.rows !== old) outside = { rows: old, has: M.outsideOf(old, M.blocksOf(scene)) };
+      return inside(M.wallAround(old, inside(rows), opt.around, outside.has, f.g && ((x, y) => M.inScope(scene, f, x, y))));
     }
-    // Balde: a área termina no contorno
+    // Balde: a área termina no contorno da estrutura e, no vazio, na moldura do bloco. Fora das molduras ele só enche lugar fechado
     function pour(at) {
       aim(at.x, at.y);
       const { rows } = floor();
-      const shut = mask ? rows.map((line, y) => { let out = ''; for (let x = 0; x < line.length; x++) out += mask(x, y) ? line[x] : ' '; return out; }) : rows;
-      const got = M.flood(shut, at.x, at.y, opt.mat);
-      finishPaint(mask ? M.within(rows, got, mask) : got, at);
+      const fill = (can) => M.flood(rows, at.x, at.y, opt.mat, can);
+      if (M.cellAt(rows, at.x, at.y) !== EMPTY || floor().g) { finishPaint(fill(mask), at); return; }
+      const b = M.blockAt(scene, at.x, at.y);
+      const free = (x, y) => !mask || mask(x, y);
+      let leaks = !b;
+      let got = b && fill((x, y) => { if (!free(x, y)) return false; const here = M.inBox(b, x, y); if (!here) leaks = true; return here; });
+      if (leaks && b && b.frame && M.inBox(b.frame, at.x, at.y)) { leaks = false; got = fill((x, y) => free(x, y) && M.inBox(b.frame, x, y)); }
+      if (leaks) throw fail('No espaço livre o balde só enche lugar fechado por paredes. Para um chão inteiro, crie um bloco no ícone Blocos.');
+      finishPaint(got, at);
     }
     function finishPaint(rows, at) {
       const f = floor();
-      if (!same(rows, f.rows)) commit(paintOps(rows));
+      if (!M.sameRows(rows, f.rows)) commit(paintOps(rows));
       else if (f.g && !mask(at.x, at.y)) ctx.toast(onlyIn(f));
     }
 
@@ -778,20 +891,55 @@
       const [a, b] = Array.from(pointers.values());
       return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, d: Math.hypot(a.x - b.x, a.y - b.y) || 1 };
     }
+    /* Arrasto que chega à borda da tela leva a vista junto: dá para pintar, marcar e carregar uma peça até onde ainda não se vê.
+       start: onde o ponteiro desceu; last: o último movimento, que vale de novo a cada quadro enquanto a vista anda; since: há quanto tempo
+       ele está na borda; frame: o quadro pedido, com a hora do anterior em at */
+    const drag = { start: null, last: null, since: 0, frame: 0, at: 0 };
+    function pullAt(ev) { // para onde a vista anda, de -1 a 1 em cada direção
+      const sp = screenPoint(ev);
+      if (!drag.start || Math.hypot(sp.x - drag.start.x, sp.y - drag.start.y) < EDGE) return [0, 0]; // quem começou na borda ainda não saiu do lugar
+      return [[sp.x, canvas.clientWidth], [sp.y, canvas.clientHeight]].map(([at, side]) => clamp(at < EDGE ? EDGE - at : at > side - EDGE ? side - EDGE - at : 0, -EDGE, EDGE) / EDGE);
+    }
+    function follow(ev) {
+      drag.last = ev;
+      if (drag.frame) return;
+      if (!gesture || !DRAGS.includes(gesture.type) || !pullAt(ev).some(Boolean)) { drag.since = 0; return; }
+      const now = performance.now();
+      drag.since = drag.since || now;
+      drag.at = now;
+      drag.frame = requestAnimationFrame(() => {
+        drag.frame = 0;
+        if (!gesture || !drag.last || !canvas.isConnected) return;
+        const time = performance.now();
+        const step = time - drag.since < PAUSE ? 0 : (Math.min(time - drag.at, 50) / 1000) * RUSH;
+        const [dx, dy] = pullAt(drag.last);
+        view.x += dx * step;
+        view.y += dy * step;
+        move(drag.last);
+        if (step) draw();
+      });
+    }
     let hold = 0; // espera do dedo parado numa peça
     function down(ev) {
       closeMenu();
+      hideFact();
       clearTimeout(hold);
       if (document.activeElement && document.activeElement !== document.body && document.activeElement !== canvas) document.activeElement.blur(); // termina o campo que estava em edição
       canvas.setPointerCapture(ev.pointerId);
       const sp = screenPoint(ev);
       pointers.set(ev.pointerId, sp);
+      Object.assign(drag, { start: sp, last: null, since: 0 });
       if (pointers.size === 2) { cancelGesture(); gesture = { type: 'pinch', last: pinch() }; return; }
       if (pointers.size > 2) return;
       const p = toCell(sp.x, sp.y);
       const cell = cellAt(p);
       hover = p;
-      if (ev.button === 1 || ev.button === 2 || space || tool === 'pan') { gesture = { type: 'pan', last: sp, still: true, menu: ev.button === 2 }; return; }
+      if (ev.button === 1 || ev.button === 2 || space || tool === 'pan') {
+        gesture = { type: 'pan', last: sp, still: true, menu: ev.button === 2 };
+        if (signals && !ev.button) whenHeld(ev, sp, () => signals.ping(p));
+        return;
+      }
+      if (tool === 'point') { gesture = { type: 'point' }; signals.ping(p); return; }
       if (tool === 'select') { downSelect(ev, sp, p); return; }
       if (tool === 'stamp') { downStamp(ev, sp, p); return; }
       if (storeys.tracing()) { gesture = storeys.begin(cell); draw(); return; }
@@ -805,21 +953,22 @@
         return;
       }
       if (tool === 'trace') { gesture = { type: 'trace', a: corner(p) }; return; }
-      if (tool === 'size') {
-        const reach = (ev.pointerType === 'mouse' ? 14 : 24) / view.s;
-        const edge = edgesOf().find((q) => Math.hypot(q.x - p.x, q.y - p.y) <= reach);
-        gesture = edge ? { type: 'size', a: p, edge, grow: grownBy(edge, 0, 0) } : { type: 'pan', last: sp, still: true };
+      if (['size', 'block', 'shift'].includes(tool)) { // sem alça embaixo do ponteiro, a vista anda, e um toque escolhe o bloco
+        gesture = blocks.begin(p, cell, (ev.pointerType === 'mouse' ? 14 : 24) / view.s, 1 / view.s, wide.matches);
+        if (gesture) Object.assign(gesture, { from: sp, still: true }); else gesture = { type: 'pan', last: sp, still: true, block: true };
         draw();
         return;
       }
       if (tool === 'room' || tool === 'outline') { gesture = { type: 'room', a: cell }; move(ev); return; }
       if (tool === 'crop') { gesture = { type: 'crop', a: cell }; move(ev); return; }
       if (tool === 'fill' || tool === 'pick' || tool === 'door' || tool === 'light') { gesture = { type: tool }; draw(); return; }
-      if (tool === 'pen') { gesture = { type: 'pen', pts: [p.x, p.y] }; return; }
+      if (tool === 'pen' || tool === 'flash') { gesture = { type: 'pen', pts: [p.x, p.y], quick: tool === 'flash' }; return; }
       if (tool === 'measure') { gesture = { type: 'measure', a: p, b: p }; draw(); return; }
       if (tool === 'rect' || tool === 'circle') gesture = { type: tool, a: tool === 'circle' && scene.grid.snap ? M.snap(scene.grid, p.x, p.y, 1, 1) : corner(p) };
     }
     function downSelect(ev, sp, p) {
+      const mark = s.camp && s.camp.aiming() && tokenAt(p, ev.pointerType === 'mouse' ? 4 : FINGER);
+      if (mark && s.camp.pick(mark)) { gesture = { type: 'aim' }; return; }
       const only = selected.size === 1 && chosen()[0];
       if (only) {
         const reach = ev.pointerType === 'mouse' ? 9 : 18;
@@ -827,27 +976,30 @@
         const near = Object.keys(handles).find((k) => Math.hypot(handles[k].x - p.x, handles[k].y - p.y) <= reach / view.s);
         if (near) { gesture = { type: 'handle', handle: near, item: only }; return; }
       }
-      const hit = pick(p);
+      const right = !s.gm && !pick(p, false, 0) && usableAt(p, 0); // o que está bem embaixo do dedo ganha de um token que só está perto
+      const hit = !right && (pick(p) || (ev.pointerType !== 'mouse' && nearToken(p)));
       if (!hit) {
-        if (ev.pointerType !== 'mouse') { gesture = { type: 'pan', last: sp, still: true, tap: true }; return; }
-        gesture = { type: 'box', a: p, keep: ev.shiftKey ? new Set(selected) : new Set() };
-        selected = gesture.keep;
-        draw();
+        const use = s.gm ? null : right || usableAt(p, ev.pointerType === 'mouse' ? 6 : 12);
+        if (use || ev.pointerType !== 'mouse') gesture = { type: 'pan', last: sp, still: true, tap: true, use };
+        else {
+          gesture = { type: 'box', a: p, keep: ev.shiftKey ? new Set(selected) : new Set() };
+          selected = gesture.keep;
+          draw();
+        }
+        if (signals) whenHeld(ev, sp, () => signals.ping(p)); // parado no chão: aponta para todos
         return;
       }
       if (ev.shiftKey) { if (selected.has(hit.id)) selected.delete(hit.id); else selected.add(hit.id); } else if (!selected.has(hit.id)) selected = new Set([hit.id]);
       gesture = { type: 'move', a: p, main: hit, items: chosen() };
       showSelected();
-      if (ev.pointerType !== 'mouse') hold = setTimeout(() => { // o dedo parado faz o papel do botão direito
-        const now = pointers.get(ev.pointerId);
-        if (!gesture || gesture.type !== 'move' || lift.size || !now || Math.hypot(now.x - sp.x, now.y - sp.y) > 8) return;
-        cancelGesture();
+      if (ev.pointerType !== 'mouse') whenHeld(ev, sp, () => { // o dedo parado faz o papel do botão direito
         openMenu({ x: sp.x + 12, y: sp.y + 12 }, p);
         if (menu) menu.node.classList.add('is-held'); // o dedo ainda está na tela: soltar não pode valer como toque numa opção
-      }, HOLD);
+      });
     }
     function showSelected() { // escolher algo no mapa abre o ícone Mover, que mostra os ajustes do que foi escolhido
-      if (selected.size) main = 'move';
+      const fighters = main === 'fight' && chosen().every((it) => s.camp.has(it)); // no combate, mexer num lutador não tira os comandos da tela
+      if (selected.size && !fighters) main = 'move';
       refresh();
     }
     // Mouse: põe onde está. Dedo: a peça vai para onde ele tocou; a construção é arrastada e só um toque em cima dela confirma
@@ -872,6 +1024,7 @@
         if (!['select', 'pan', 'measure', 'pen', 'rect', 'circle', 'light', 'size'].includes(tool)) draw();
         return;
       }
+      follow(ev);
       const cell = cellAt(p);
       if (g.type === 'pinch') {
         if (pointers.size < 2) return;
@@ -910,7 +1063,7 @@
         const n = g.pts.length;
         if (Math.hypot(p.x - g.pts[n - 2], p.y - g.pts[n - 1]) < 0.12 || n > 3000) return;
         g.pts.push(p.x, p.y);
-        g.draft = Object.assign({ k: 'line', color: opt.pen.color, width: opt.pen.width }, M.lineFrom(g.pts));
+        g.draft = Object.assign({ k: 'line', color: g.quick ? signals.color : opt.pen.color, width: g.quick ? 4 / view.s : opt.pen.width }, M.lineFrom(g.pts));
       } else if (g.type === 'rect') {
         const q = boxOf(g.a, corner(p));
         g.draft = q.w > 0.1 && q.h > 0.1 ? { k: 'rect', x: q.x + q.w / 2, y: q.y + q.h / 2, w: q.w, h: q.h, color: opt.shape, width: 0.08 } : null;
@@ -918,8 +1071,12 @@
         const r = Math.hypot(p.x - g.a.x, p.y - g.a.y);
         g.draft = r > 0.2 ? { k: 'circle', x: g.a.x, y: g.a.y, r: scene.grid.snap ? Math.max(0.5, round(r, 0.5)) : r, color: opt.shape, width: 0.08 } : null;
       } else if (g.type === 'pile') storeys.follow(g, cell);
-      else if (g.type === 'size') g.grow = grownBy(g.edge, Math.round(p.x - g.a.x), Math.round(p.y - g.a.y));
-      else if (g.type === 'measure') g.b = p;
+      else if (g.type === 'block') {
+        if (g.still && Math.hypot(sp.x - g.from.x, sp.y - g.from.y) <= 6) return;
+        g.still = false;
+        blocks.follow(g, p, cell);
+      }
+      else if (g.type === 'measure') { g.b = p; shareRule(g); }
       else if (g.type === 'box') {
         g.box = boxOf(g.a, p);
         const inside = (it) => { const b = M.boundsOf(it); return b.x < g.box.x + g.box.w && b.x + b.w > g.box.x && b.y < g.box.y + g.box.h && b.y + b.h > g.box.y; };
@@ -937,6 +1094,8 @@
       if (near) g.across = undefined; else if (g.across === undefined) g.across = dx >= dy;
       g.line = near ? null : FIT.pull(Object.assign({}, single(), !stamp.turned && { rot: stampItems(g.pull)[0].rot }), g.pull, keep ? (dx >= dy ? { x: to.x, y: g.pull.y } : { x: g.pull.x, y: to.y }) : to, g.across, around(g.pull));
     }
+    // Numa campanha, o mestre pode deixar cada um andar só na própria vez
+    const halted = (items) => (!s.gm && s.camp && (scene.play || {}).turn && items.some((it) => it.k === 'token') ? s.camp.halted() : '');
     // Leva o item; um boneco também vira para o lado em que andou
     function walk(it, dx, dy) {
       const to = Object.assign({}, it, { x: it.x + dx, y: it.y + dy }, it.look && Math.hypot(dx, dy) > 0.3 && { rot: M.facing(dx, dy) });
@@ -944,6 +1103,8 @@
     }
     function moveItems(g, p) {
       if (!lift.size && Math.hypot(p.x - g.a.x, p.y - g.a.y) * view.s < 4) return; // toque tremido não é arrasto
+      const why = !lift.size && halted(g.items);
+      if (why) { cancelGesture(); ctx.toast(why); return; }
       const m = g.main;
       const to = { x: m.x + p.x - g.a.x, y: m.y + p.y - g.a.y };
       if (g.items.length === 1 && M.doorCells(m).length) { // porta: procura a parede embaixo do ponteiro e vira para ela
@@ -991,7 +1152,8 @@
       else if (g.type === 'pile') run(storeys.finish)(g);
       else if (g.type === 'door') run(putDoor)(p);
       else if (g.type === 'pick') run(takeSample)(p);
-      else if (g.type === 'light') { const q = scene.grid.snap ? M.snap(scene.grid, p.x, p.y, 1, 1) : p; run(() => addItems([{ k: 'light', x: q.x, y: q.y, r: opt.radius, color: opt.light, power: 1 }], true))(); } else if (g.type === 'crop') { if (g.box) run(keepBuilding)(g.box); } else if (g.type === 'size') run(resizeBy)(Object.values(g.grow).some(Boolean) || Math.hypot(p.x - g.a.x, p.y - g.a.y) * view.s > 6 ? g.grow : sideStep(g.edge)); else if (g.type === 'stamp') { if (!stamp.build || !touch || (g.sure && g.still)) run(drop)(null, g.line); else renderOptions(); } else if (g.draft) run(() => addItems([g.draft], true))();
+      else if (g.type === 'light') { const q = scene.grid.snap ? M.snap(scene.grid, p.x, p.y, 1, 1) : p; run(() => addItems([{ k: 'light', x: q.x, y: q.y, r: opt.radius, color: opt.light, power: 1 }], true))(); } else if (g.type === 'crop') { if (g.box) run(part.done)(g.box); } else if (g.type === 'block') run(blocks.finish)(g, g.still); else if (g.type === 'stamp') { if (!stamp.build || !touch || (g.sure && g.still)) run(drop)(null, g.line); else renderOptions(); } else if (g.type === 'measure') shareRule(g, true);
+      else if (g.quick) { if (g.draft) signals.trace(g.pts); } else if (g.draft) run(() => addItems([g.draft], true))();
       else if (g.type === 'move' || g.type === 'handle') {
         const moved = new Map(lift);
         lift.clear();
@@ -1004,13 +1166,21 @@
           return itemOp(itemNow(it), patch);
         })));
       } else if (g.type === 'pan' && g.still && g.menu) openMenu(screenPoint(ev), p);
-      else if (g.type === 'pan' && g.still && g.tap && selected.size) { selected = new Set(); showSelected(); } else if (g.type === 'box') showSelected();
+      else if (g.type === 'pan' && g.still && g.block) blocks.tap(at);
+      else if (g.type === 'pan' && g.still && g.use) { const it = itemNow(g.use); tapped = true; if (it) run(bags.use)(it); }
+      else if (g.type === 'pan' && g.still && g.tap) {
+        if (selected.size) { selected = new Set(); showSelected(); }
+        showFact(p);
+      } else if (g.type === 'box') {
+        showSelected();
+        if (!selected.size && Math.hypot(p.x - g.a.x, p.y - g.a.y) * view.s < 4) showFact(p);
+      }
       if (touch) { hover = null; if (stamp && !stamp.build) stamp.at = null; }
       draw();
     }
     function tapItem(it) { // dois toques seguidos no mesmo item
       const now = Date.now();
-      if (s.gm && lastTap.id === it.id && now - lastTap.at < 400 && itemNow(it) && flick(itemNow(it))) lastTap = { id: '', at: 0 }; else lastTap = { id: it.id, at: now };
+      if ((s.gm || it.bag) && lastTap.id === it.id && now - lastTap.at < 400 && itemNow(it) && flick(itemNow(it))) lastTap = { id: '', at: 0 }; else lastTap = { id: it.id, at: now };
     }
     // Conta-gotas: o que está embaixo vira a ferramenta certa, já regulada
     function takeSample(p) {
@@ -1019,8 +1189,7 @@
         if (it.k === 'door') { Object.assign(opt, { door: it.a, doorWide: it.w, doorTurn: Math.round((it.rot || 0) / 90) % 4 }); setTool('door'); } else if (it.k === 'light') { Object.assign(opt, { light: it.color, radius: it.r }); setTool('light'); } else if (it.k === 'wall') { Object.assign(opt, { wall: it.mat, shown: it.show }); setTool('trace'); } else if (it.k === 'line') { opt.pen = { name: '', color: it.color, width: it.width }; setTool('pen'); } else if (it.k === 'rect' || it.k === 'circle') { opt.shape = it.color; setTool(it.k); } else carryItems([it]);
         return;
       }
-      const c = cellAt(p);
-      const ch = M.cellAt((M.landing(scene, c.x, c.y, floor().order, true) || floor()).rows, c.x, c.y); // o chão que aparece ali
+      const ch = groundAt(p);
       if (!ch) return;
       if (M.isWall(ch)) { opt.wall = ch; setTool('wall'); } else { useMat(ch); setTool('paint'); }
     }
@@ -1028,7 +1197,7 @@
     /* ---------- 7. TECLADO ---------- */
     function keydown(ev) {
       const t = ev.target;
-      if (!t.closest || t.closest('dialog') || t.matches('textarea, input:not([type="checkbox"], [type="range"], [type="color"])')) return; // escrevendo
+      if (!t.closest || document.querySelector('dialog[open]') || t.matches('textarea, input:not([type="checkbox"], [type="range"], [type="color"])')) return; // escrevendo
       if (!ev.ctrlKey && !ev.metaKey && t.matches('input, select')) return; // setas e letras mexem no próprio campo
       const key = ev.key.toLowerCase();
       const act = (fn) => { ev.preventDefault(); run(fn)(); };
@@ -1046,7 +1215,7 @@
       if (key === '/') { act(() => openQuick('tudo')); return; }
       if (ev.altKey) return;
       if (key === ' ' && !t.matches('button, a')) { ev.preventDefault(); space = true; stage.classList.add('is-pan'); return; }
-      if (key === 'escape') { act(() => { if (closeMenu()) return; cancelGesture(); if (stamp || tool === 'crop' || storeys.tracing()) { release(); return; } selected = new Set(); setTool('select'); }); return; }
+      if (key === 'escape') { act(() => { if (closeMenu() || (s.camp && s.camp.dropAim())) return; cancelGesture(); if (tool === 'block' || tool === 'shift') { setTool('size', true); return; } if (stamp || tool === 'crop' || storeys.tracing()) { release(); return; } selected = new Set(); setTool('select'); }); return; }
       if (key === 'x') { if (stamp) act(() => turnStamp(ev.shiftKey)); else if (tool === 'door') act(() => { opt.doorTurn = (opt.doorTurn + 1) % 4; draw(); }); else if (selected.size) act(() => turnSelected(ev.shiftKey ? 0 : 1, ev.shiftKey)); return; }
       if ((key === 'delete' || key === 'backspace') && selected.size) { act(removeSelected); return; }
       const arrow = { arrowleft: [-1, 0], arrowright: [1, 0], arrowup: [0, -1], arrowdown: [0, 1] }[key];
@@ -1059,14 +1228,14 @@
         });
         return;
       }
-      if (arrow && selected.size) { act(() => change(chosen(), (it) => walk(it, arrow[0], arrow[1]))); return; }
+      if (arrow && selected.size) { act(() => { const why = halted(chosen()); if (why) throw fail(why); change(chosen(), (it) => walk(it, arrow[0], arrow[1])); }); return; }
       if (key === '+' || key === '=') { act(() => stepZoom(1)); return; }
       if (key === '-') { act(() => stepZoom(-1)); return; }
-      if (key === '0') { act(fit); return; }
+      if (key === '0') { act(() => fit()); return; }
       if (s.gm && (key === 'pageup' || key === 'pagedown')) { act(() => stepFloor(key === 'pageup' ? 1 : -1)); return; }
       if (key === 'e' && s.gm) { act(() => { opt.mat = EMPTY; setTool('paint'); }); return; }
-      const next = TOOLS.find((x) => x.key.toLowerCase() === key && (s.gm || !x.gm));
-      const icon2 = MAINS.find((x) => x.key && x.key.toLowerCase() === key && (s.gm || !x.gm));
+      const next = TOOLS.find((x) => x.key.toLowerCase() === key && offered(x));
+      const icon2 = mains.find((x) => x.key && x.key.toLowerCase() === key);
       if (next) act(() => setTool(next.id)); else if (icon2) act(() => openMain(icon2.id));
     }
     const copySelected = () => { clipboard = B.clone(chosen()); ctx.toast(ctx.plural(clipboard.length, 'item copiado.', 'itens copiados.') + ' Ctrl+V cola.'); };
@@ -1075,7 +1244,7 @@
     const canvas = h('canvas', 'mp-canvas');
     canvas.setAttribute('role', 'img');
     canvas.tabIndex = -1;
-    const stage = h('div', 'mp-stage', canvas);
+    const stage = h('div', 'mp-stage', canvas, signals ? signals.node : '');
     const head = h('div', 'mp-head');
     const bar = h('nav', 'mp-mains');
     const options = h('div', 'mp-opts'); // no celular: o que está na mão
@@ -1091,14 +1260,16 @@
     const title = h('h1', 'visually-hidden', 'Editor de mapas');
     title.tabIndex = -1;
     const quickB = () => iconButton('search', 'Busca rápida (/)', () => openQuick('tudo')); // no PC fica no cabeçalho; no celular, junto do zoom
-    const zoom = h('div', 'mp-zoom', quickB(), iconButton('minus', 'Afastar', () => stepZoom(-1)), iconButton('fit', 'Ver o mapa todo (0)', fit), iconButton('plus', 'Aproximar', () => stepZoom(1)));
+    const zoom = h('div', 'mp-zoom', quickB(), iconButton('minus', 'Afastar', () => stepZoom(-1)), iconButton('fit', 'Ver o mapa todo (0)', () => fit()), iconButton('plus', 'Aproximar', () => stepZoom(1)));
     stage.append(options, feed, levels.node, zoom);
     const grip = button('', 'mp-side__grip', () => showDrawer(false));
     grip.setAttribute('aria-label', 'Fechar a gaveta');
-    const box = h('div', 'mp-editor', title, head, bar, stage, h('aside', 'mp-side', grip, sideTitle, sideTabs, body, hand));
+    const combat = s.camp ? h('div', 'mp-combat') : null; // os painéis da aba Combate: quem desenha é ela
+    const box = h('div', 'mp-editor' + (s.camp ? ' mp-editor--camp' : ''), title, head, bar, stage, h('aside', 'mp-side', grip, sideTitle, sideTabs, body, combat, hand));
+    if (s.camp) { stage.append(s.camp.top.node); s.battle(combat); }
 
     // A barra: os ícones são sempre os mesmos, só muda qual está aberto
-    const mains = MAINS.filter((m) => (s.gm || !m.gm) && (!m.table || s.kind === 'table'));
+    const mains = MAINS.filter((m) => (s.gm || !m.gm) && (!m.table || s.kind === 'table') && (!m.camp || s.camp));
     const iconOf = (id) => mains.find((m) => m.id === id || (m.tabs || []).some((t) => t.id === id)); // o ícone em que um painel mora
     const titleOf = (m) => { const { key } = m.key ? m : toolsOf((m.tabs || [m])[0].id)[0] || m; return m.title + (key ? ' (' + key + ')' : ''); };
     const mainB = new Map(mains.map((m) => {
@@ -1115,6 +1286,7 @@
       if (!wide.matches) mainB.get(at.id).scrollIntoView({ block: 'nearest', inline: 'nearest' });
       sideTitle.textContent = at.title;
       renderTabs(at);
+      if (combat) { combat.hidden = main !== 'fight'; body.hidden = !combat.hidden; }
       box.dataset.main = main;
       stage.dataset.tool = tool;
     }
@@ -1155,10 +1327,13 @@
       stamp = null;
       if (tool !== 'select') selected = new Set();
       refresh();
-      if (tool === 'size') fit();
+      if (tool === 'size') lookAtBlocks();
     }
+    const lookAtBlocks = () => { resized(); blocks.open(); fit(); renderPanel(true); }; // a gaveta do celular acabou de mudar a área do mapa
     function setTool(id, inPanel) { // inPanel: escolhida no próprio painel, que continua aberto no celular
+      if (id === 'gather') { gather(); return; }
       const t = TOOLS.find((x) => x.id === id);
+      const came = main !== 'size';
       if (t) { main = t.in; lastTool[main] = id; }
       if (id === 'trace' && (opt.wall === EMPTY || ART.WALLS[opt.wall].leaves)) opt.wall = 'A'; // linha fina não apaga nem é de mata
       tool = id;
@@ -1166,14 +1341,14 @@
       if (id !== 'select') selected = new Set();
       if (!wide.matches && !inPanel) box.classList.remove('is-open');
       refresh();
-      if (id === 'size') fit();
+      if (main === 'size' && came) lookAtBlocks();
     }
     function showDrawer(open) { // só no celular: no PC o painel está sempre à vista
       box.classList.toggle('is-open', open);
       refresh();
-      if (tool === 'size') { resized(); if (!framed()) fit(); } // as alças das bordas ficam à vista
+      resized(); // quem mexer na vista logo em seguida já conta com o tamanho novo
+      if (tool === 'size' && !framed(blocks.now())) fit(blocks.now()); // as alças ficam à vista
       if (!open || !selected.size) return;
-      resized();
       const b = M.boundsOf(chosen()[0]); // a gaveta não pode esconder a peça que está sendo ajustada
       const [x, y] = [view.x + (b.x + b.w / 2) * view.s, view.y + (b.y + b.h / 2) * view.s];
       if (x < 20 || y < 20 || x > canvas.clientWidth - 20 || y > canvas.clientHeight - 20) { view.x += canvas.clientWidth / 2 - x; view.y += canvas.clientHeight / 2 - y; }
@@ -1185,12 +1360,12 @@
     const undoB = iconButton('undo', 'Desfazer (Ctrl+Z)', back);
     const redoB = iconButton('redo', 'Refazer (Ctrl+Y)', forth);
     const showB = ghost('Mostrar aos jogadores', () => setScene({ shown: floorId }));
-    const invite = s.kind === 'table' && button(s.id, 'mp-code', async () => {
+    const invite = s.kind === 'table' && !s.camp && button(s.id, 'mp-code', async () => {
       const link = location.href.split('#')[0] + '#/mapas/' + s.id;
       ctx.toast(await ctx.copyText(link) ? 'Convite copiado. Mande o link para o grupo.' : 'Código da mesa: ' + s.id);
     });
     if (invite) invite.title = 'Copiar o convite da mesa';
-    head.append(...[iconButton('back', 'Voltar', () => ctx.go('mapas', s.kind === 'table' ? 'mesas' : '')), mapName, s.kind === 'map' && state, invite, h('span', 'mp-gap'), showB, quickB(), undoB, redoB].filter(Boolean));
+    head.append(...[!s.camp && iconButton('back', 'Voltar', () => ctx.go('mapas', s.kind === 'table' ? 'mesas' : '')), mapName, s.kind === 'map' && state, invite, s.mapsButton && s.mapsButton(), h('span', 'mp-gap'), showB, quickB(), undoB, redoB].filter(Boolean));
     function renderHead() {
       canvas.setAttribute('aria-label', 'Mapa ' + scene.name + ', andar ' + levelName());
       mapName.textContent = scene.name;
@@ -1243,20 +1418,23 @@
     };
     // A peça ou o lugar que segue o ponteiro: nome, posição e cores
     function inHand() {
-      if (tool === 'crop') return [h('span', 'mp-opt', 'Arraste em volta da parte que você quer guardar.'), ghost('Cancelar', release)];
+      if (tool === 'crop') return [h('span', 'mp-opt', part.says), ghost('Cancelar', release)];
       const one = stamp.items && stamp.items.length === 1 && M.defOf(stamp.items[0]);
       const small = !wide.matches && stamp.build; // no celular, a planta tem mais botões e o nome dela não cabe
+      const hides = s.gm && s.live && stamp.items && stamp.items.every((it) => it.k === 'token'); // um token pode entrar já escondido
       return [!small && h('strong', 'mp-opt', stamp.name), wide.matches && pullable() && h('span', 'mp-opt', 'Arraste para puxar em linha'), iconButton('rotate', 'Girar (X)', () => turnStamp(false)), iconButton('flip', 'Espelhar (Shift+X)', () => turnStamp(true)),
         one && one.tints && stamp.items[0].k === 'obj' && swatches(one.tints, stamp.items[0].tint, (i) => { stamp.items[0] = Object.assign({}, stamp.items[0], { tint: i }); draw(); }),
+        hides && check(wide.matches ? 'Escondido dos jogadores' : 'Escondido', Boolean(stamp.items[0].hidden), (v) => { stamp.items = stamp.items.map((it) => Object.assign({}, it, { hidden: v || undefined })); draw(); }),
         small && places && places.now() && ghost('Opções', () => showDrawer(true)),
         small && primary('Pôr aqui', () => drop()),
-        small ? iconButton('close', 'Soltar', release) : ghost('Soltar', release)].filter(Boolean);
+        small || (hides && !wide.matches) ? iconButton('close', 'Soltar', release) : ghost('Soltar', release)].filter(Boolean);
     }
     // Celular, com a gaveta fechada: as ferramentas do ícone, o que está escolhido (um toque abre as opções) e o que mais se usa
     function summary() {
       const now = (thumb, name) => { const b = button(thumb, 'mp-mat', () => showDrawer(true)); b.append(h('span', '', name), icon('up')); b.setAttribute('aria-label', name + '. Ver as opções'); return b; };
       const again = (fn) => () => { fn(); renderOptions(); draw(); };
       const one = selected.size === 1 && chosen()[0];
+      if (main === 'fight' && chosen().every((it) => s.camp.has(it))) return s.camp.top.summary(() => showDrawer(true));
       if (selected.size) {
         return [h('strong', 'mp-opt', one ? nameOf(one) : ctx.plural(selected.size, 'item', 'itens')), chosen().some(turns) && iconButton('rotate', 'Girar', () => turnSelected(1, false)), chosen().some(turns) && iconButton('flip', 'Espelhar', () => turnSelected(0, true)),
           iconButton('copy', 'Duplicar', () => copies(chosen(), 1)), iconButton('trash', 'Apagar', removeSelected), ghost('Ajustar', () => { main = 'move'; showDrawer(true); })].filter(Boolean);
@@ -1273,7 +1451,7 @@
       else if (main === 'floors') {
         const g = M.groupOf(scene, floor());
         list.push(now(planNow(floor(), g && M.areaOf(g.area).box), floor().name + (g ? ' · ' + g.name : '')), ghost('Contornar', () => setTool('struct')));
-      } else if (main === 'size') list.push(h('span', 'mp-opt', 'Arraste as bordas do mapa'), ghost('Opções', () => showDrawer(true)));
+      } else if (main === 'size') list.push(h('span', 'mp-opt', blocks.hint()), tool === 'size' ? ghost('Opções', () => showDrawer(true)) : ghost('Cancelar', () => setTool('size', true)));
       return list;
     }
     function renderOptions() {
@@ -1290,15 +1468,22 @@
     function openMenu(sp, p) {
       const hit = pick(p);
       if (hit && !selected.has(hit.id)) { selected = new Set([hit.id]); tool = 'select'; main = 'move'; refresh(); }
-      if (!hit && !clipboard.length) return;
+      const ground = [
+        signals && menuItem('Apontar para todos', () => signals.ping(p)),
+        signals && s.gm && menuItem('Reunir a vista aqui', () => { lookAt(p); gather(p); }),
+        clipboard.length > 0 && menuItem('Colar aqui', () => { carryItems(clipboard, { once: true, turned: true }); drop(p); }),
+        !hit && ruleItem(factAt(p)[1])
+      ].filter(Boolean);
+      if (!hit && !ground.length) return;
       const node = h('div', 'mp-menu');
       node.setAttribute('role', 'group');
       node.setAttribute('aria-label', 'Ações rápidas');
       menu = { node, x: sp.x, y: sp.y };
       stage.append(node);
-      fillMenu(hit ? quickActs(hit.id) : [menuItem('Colar aqui', () => { carryItems(clipboard, { once: true, turned: true }); drop(p); })]);
+      fillMenu(hit ? quickActs(hit.id) : ground);
       on(node, 'keydown', (e) => { const step = { ArrowDown: 1, ArrowUp: -1 }[e.key]; if (!step) return; e.preventDefault(); e.stopPropagation(); const all = menuKeys(); all[(all.indexOf(document.activeElement) + step + all.length) % all.length].focus(); });
     }
+    const ruleItem = (does) => { const name = F.ruleIn(does); return name && menuItem('Regra: ' + name, () => { ctx.openTerm(name); }); }; // a regra do livro do que está ali
     const menuItem = (text, fn, red) => button(text, 'mp-menu__item' + (red ? ' mp-menu__item--danger' : ''), () => { closeMenu(); return fn(); });
     function quickActs(id) { // id: a peça em que a pessoa abriu o menu
       const hit = scene.items.find((it) => it.id === id);
@@ -1312,8 +1497,10 @@
       const layers = button('Camadas', 'mp-menu__item mp-menu__item--more', () => openLayers(again));
       layers.append(icon('right'));
       return [
+        ...(one ? bags.acts(hit).map(([text, fn]) => menuItem(text, fn)) : []),
         items.every((it) => it.k === 'token') && sizeRow(items, again),
         ...states.map(([state, text]) => menuItem('Deixar ' + text.toLowerCase(), () => change([hit], { state }))),
+        one && signals && menuItem('Apontar para todos', () => signals.ping(middle(hit))),
         one && (hit.k === 'light' || (d && d.light)) && menuItem(hit.off ? 'Acender' : 'Apagar a luz', () => flick(itemNow(hit))),
         items.some(turns) && menuItem(hit.k === 'token' && one ? 'Virar' : 'Girar 90°', () => turnSelected(1, false)),
         items.some(turns) && menuItem('Espelhar', () => turnSelected(0, true)),
@@ -1322,6 +1509,7 @@
         layerActs(again).length > 1 && layers,
         s.gm && menuItem(hidden ? 'Mostrar aos jogadores' : 'Esconder dos jogadores', () => change(chosen(), { hidden: !hidden })),
         menuItem('Guardar na biblioteca', saveToLibrary),
+        one && hit.k === 'obj' && ruleItem(F.effectsOf(hit)),
         !items.every((it) => ['light', 'entry', 'wall'].includes(it.k)) && menuItem('Baixar imagem', () => K.savePieces(chosen(), one ? nameOf(hit) : scene.name)),
         menuItem('Apagar', removeSelected, true)
       ].filter(Boolean);
@@ -1370,6 +1558,8 @@
       if (x.type === 'comando') return x.act();
       bank.use(x.id);
       if (x.act) return x.act();
+      const there = x.type === 'personagem' && scene.items.find((it) => it.char === x.char.id);
+      if (there) { ctx.toast(x.name + ' já está no mapa.'); return showItem(there.id); }
       if (x.card) return ctx.go('mapas', 'mapa/' + x.card.id);
       if (PLACES.includes(x.type)) { openMain('build', true); return places.pick(x.asset ? 'minha:' + x.asset.id : x.def.id); }
       if (x.door) { useDoor(x.door); return setTool('door'); }
@@ -1400,17 +1590,26 @@
     // Os painéis Objetos e Tokens. Cada um nasce na primeira vez que a pessoa abre a aba
     const shelves = {};
     const SHELF = {
-      lib: { hint: 'Buscar objeto', first: 'objeto', types: ['objeto', 'luz', 'item', 'conjunto'], names: ['Usados há pouco', 'Biblioteca e packs', 'Acervo'],
+      lib: { hint: 'Buscar objeto', first: 'objeto', types: ['objeto', 'luz', 'item', 'conjunto'], names: ['Usados há pouco', 'Da campanha', 'Biblioteca e packs', 'Acervo'],
         sources: [{ when: ['item', 'use'], get: F.officialItems }, { when: ['item', 'use'], get: F.bankItems }] },
-      people: { hint: 'Buscar token', first: '', extra: s.gm && [button('Ponto de entrada', 'link-btn', () => carryItems([entryPoint()], { once: true }))], types: ['personagem', 'token'], names: ['Usados há pouco', 'Seus', 'Tokens do Vortex'],
-        sources: [{ when: 'now', get: F.characters }, { when: ['token', 'use'], get: F.creatures }] }
+      people: { hint: 'Buscar token', first: '', extra: s.gm && [button('Ponto de entrada', 'link-btn', () => carryItems([entryPoint()], { once: true }))], types: ['personagem', 'token'], names: ['Usados há pouco', 'Da campanha', 'Seus', 'Tokens do Vortex'],
+        sources: [{ when: 'now', get: people }, { when: ['token', 'use'], get: F.creatures }] }
     };
+    // Os personagens: numa campanha, primeiro os dela, que para o mestre são os de todos
+    async function people() {
+      const own = await F.characters();
+      if (!s.camp) return own;
+      const group = s.camp.records();
+      groupNow = group.map((x) => x.id).join();
+      return group.concat(own.filter((x) => !group.some((q) => q.id === x.id)));
+    }
+    let groupNow = ''; // de quem são os personagens que a lista já mostra
     function shelf(id) {
       if (shelves[id]) return shelves[id];
       const { hint, first, extra, types, names, sources } = SHELF[id];
       const used = new Map(); // o que já foi usado sobe para o começo da lista, mas só na próxima vez que o mapa abrir
       bank.recents().slice(0, 12).forEach((x, i) => used.set(x, i));
-      const place = (x) => (used.has(x.id) ? 0 : x.src === 'Oficial' ? 2 : 1);
+      const place = (x) => (x.camp ? 1 : used.has(x.id) ? 0 : x.src === 'Oficial' ? 3 : 2);
       const mine = (list) => list.filter((x) => types.includes(x.type));
       shelves[id] = F.panel({
         compact: true, hint, extra, empty: 'Nada aqui ainda.', types, memory: { type: first },
@@ -1439,7 +1638,7 @@
     let places = null;
     function openPlaces() {
       if (places) return places;
-      const crop = button('Guardar parte do mapa', 'link-btn', () => { stamp = null; tool = 'crop'; showDrawer(false); });
+      const crop = button('Guardar parte do mapa', 'link-btn', () => markPart('Arraste em volta da parte que você quer guardar.', keepBuilding));
       crop.title = 'Uma sala ou um prédio deste mapa entra em Salvos e pode ser posto em qualquer mapa';
       places = K.builder({ shelf: true, extra: [crop], changed: holdPlace, done: putB });
       return places;
@@ -1454,6 +1653,14 @@
       draw();
     }
 
+    // A pessoa marca um retângulo no mapa, e done(caixa) diz o que fazer com ele
+    let part = { says: '', done() {} };
+    function markPart(says, done) {
+      part = { says, done };
+      stamp = null;
+      tool = 'crop';
+      showDrawer(false);
+    }
     function openQuick(mode, text) {
       if (document.querySelector('dialog[open]')) return;
       closeMenu();
@@ -1469,6 +1676,7 @@
     function inThisMap() {
       const mid = center();
       const inView = inSight();
+      const many = M.blocksOf(scene).length > 1;
       const seen = (it) => s.gm || (inView(it) && !it.hidden && !(layer(it.l) || {}).hidden && !['light', 'entry', 'wall'].includes(it.k) && !M.looksWall(it, false));
       const kindOf = (it) => (it.k === 'token' ? (it.char ? 'personagem' : 'token') : it.k === 'light' || (M.defOf(it) || {}).light ? 'luz' : it.k === 'door' ? 'porta' : it.k !== 'obj' ? 'outro' : it.item ? 'item' : 'objeto');
       return scene.items.filter(seen).map((it) => {
@@ -1476,25 +1684,46 @@
         const [x, y] = [b.x + b.w / 2, b.y + b.h / 2];
         const d = M.defOf(it);
         const place = floorBy(it.f);
+        const near = M.blockAt(scene, Math.floor(x), Math.floor(y)) || M.framesOf(scene)[0]; // as casas contam do canto do bloco
         const rec = F.record(kindOf(it), 'aqui:' + it.id, nameOf(it), {
           tags: [d && d.name, d && d.words, it.cat], text: it.note || '', item: () => it, act: () => showItem(it.id),
-          says: [scene.floors.length > 1 && place && place.name, place && (M.groupOf(scene, place) || {}).name, 'casa ' + (Math.floor(x) + 1) + ', ' + (Math.floor(y) + 1), it.hidden && 'escondido'].filter(Boolean).join(' · ')
+          says: [scene.floors.length > 1 && place && place.name, place && (M.groupOf(scene, place) || {}).name, many && near.name, 'casa ' + (Math.floor(x) - near.x + 1) + ', ' + (Math.floor(y) - near.y + 1), it.hidden && 'escondido'].filter(Boolean).join(' · ')
         });
         return { rec, far: (place ? Math.abs(place.order - floor().order) : 0) * 1e4 + Math.hypot(x - mid.x, y - mid.y) };
       }).sort((a, b) => a.far - b.far).map((x) => x.rec);
     }
+    function centerOn(it) { // a vista vai até a peça, perto o bastante para o dedo acertar nela, e um anel mostra qual é
+      if (s.gm) goFloor(it.f);
+      lookAt(middle(it));
+      flash(it);
+    }
+    const middle = (it) => { const b = M.boundsOf(it); return { x: b.x + b.w / 2, y: b.y + b.h / 2 }; };
+    function lookAt(p, order) { // order: a altura, para quem pode trocar de andar
+      if (s.gm && order !== undefined && order !== floor().order && M.heights(scene).some((q) => q.order === order)) goHeight(order);
+      const close = STEPS.find((z) => (z * ART.SIDE) / ratioNow() >= (wide.matches ? 24 : 32));
+      view.s = Math.max(view.s, (close * ART.SIDE) / ratioNow());
+      view.x = canvas.clientWidth / 2 - p.x * view.s;
+      view.y = canvas.clientHeight / 2 - p.y * view.s;
+      draw();
+    }
+    // Reunir a vista: o meio desta tela vira o meio da tela de todos. Quem está arrastando algo termina antes
+    function gather(p) {
+      signals.gather(p || center());
+      ctx.toast('A tela de todos veio para cá.');
+    }
+    function gathered(p, order) {
+      if (off.signal.aborted) return;
+      if (gesture) { setTimeout(gathered, 300, p, order); return; }
+      lookAt(p, order);
+      ctx.toast('O mestre trouxe a sua tela para cá.');
+    }
+    const flash = (it) => { found = { it, until: performance.now() + FOUND_FOR }; draw(); };
     function showItem(id) { // leva a vista até a peça e marca ela
       const it = scene.items.find((x) => x.id === id);
       if (!it) throw fail('Essa peça já não está no mapa.');
-      if (s.gm) goFloor(it.f);
-      setTool('select');
-      const b = M.boundsOf(it);
-      view.s = Math.max(view.s, (1.5 * ART.SIDE) / ratioNow());
-      view.x = canvas.clientWidth / 2 - (b.x + b.w / 2) * view.s;
-      view.y = canvas.clientHeight / 2 - (b.y + b.h / 2) * view.s;
+      if (main !== 'fight') setTool('select');
+      centerOn(it);
       if (reachable(it)) { selected = new Set([id]); showSelected(); }
-      found = { it, until: performance.now() + FOUND_FOR };
-      draw();
     }
     // O que a busca rápida faz além de achar peças: [nome, outras palavras, ação, ícone]
     function commands() {
@@ -1510,19 +1739,20 @@
       if (s.kind === 'table' && s.gm && order !== K.mainFloor(scene).order) list.push(['Mostrar este andar aos jogadores', 'mesa', () => setScene({ shown: floorId }), 'eye']);
       const still = !K.motion.on();
       list.push([still ? 'Ligar as animações' : 'Parar as animações', 'mexer movimento água fogo neon telas', () => { setMotion(still); ctx.toast(still ? 'Animações ligadas neste aparelho.' : 'Animações paradas neste aparelho.'); }, still ? 'eye' : 'eyeoff']);
-      list.push(['Ver o mapa todo', 'enquadrar zoom afastar', fit, 'fit'], ['Procurar neste mapa', 'achar localizar onde está', () => K.soon(() => openQuick('aqui')), 'search']);
-      TOOLS.filter((t) => (s.gm || !t.gm) && !t.needs).forEach((t) => list.push([t.name, 'ferramenta', () => setTool(t.id), t.look || t.id]));
+      list.push(['Ver o mapa todo', 'enquadrar zoom afastar', () => fit(), 'fit'], ['Procurar neste mapa', 'achar localizar onde está', () => K.soon(() => openQuick('aqui')), 'search']);
+      TOOLS.filter((t) => offered(t) && !t.needs).forEach((t) => list.push([t.name, 'ferramenta', () => setTool(t.id), t.look || t.id]));
       mains.filter((m) => !m.tabs && toolsOf(m.id).every((t) => t.loose)).forEach((m) => list.push(['Abrir ' + m.title.toLowerCase(), 'painel opções', () => openMain(m.id, true), m.look]));
       list.push(['Desfazer', 'voltar', back, 'undo'], ['Refazer', '', forth, 'redo']);
       if (s.gm) {
         const { grid } = scene;
         list.push(
           [grid.show ? 'Esconder a grade' : 'Mostrar a grade', 'casas quadrados', () => setScene({ grid: Object.assign({}, scene.grid, { show: !scene.grid.show }) }), 'room'],
-          ['Cortar no conteúdo', 'borda vazia tamanho', cropMap, 'room'],
-          ['Girar o mapa', '', () => turnMap(1, false), 'rotate'], ['Espelhar o mapa', '', () => turnMap(0, true), 'flip'],
+          ...blocks.commands(),
           ['Novo andar', 'criar piso subir em cima', () => storeys.add(1), 'up'], ['Novo subsolo', 'criar porão andar descer embaixo', () => storeys.add(-1), 'down'], ['Trazer um mapa salvo', 'juntar somar', bringMap, 'map'],
-          s.kind === 'table' ? ['Salvar como mapa', 'guardar copiar', saveAsMap, 'map'] : ['Abrir mesa com este mapa', 'jogar jogadores', openAsTable, 'people'], ['Baixar imagem', 'exportar png foto', download, 'image']
+          s.kind === 'table' ? ['Salvar como mapa', 'guardar copiar', () => saveAsMap(), 'map'] : ['Abrir mesa com este mapa', 'jogar jogadores', () => openAsTable(), 'people'], ['Baixar imagem', 'exportar png foto bloco', blocks.download, 'image']
         );
+        if (!s.camp) list.push(['Levar para a campanha', 'jogar mestre grupo', toCampaign, 'fight']);
+        if (s.kind === 'map' && !scene.credit) list.push(['Publicar este mapa', 'compartilhar online atualizar publicado', async () => K.publish(s.id, await readyCopy(), { go: showLeft, done: () => renderPanel() }), 'people']);
       }
       return list.map(([name, words, act, look]) => F.record('comando', 'comando:' + name, name, { tags: [words], act, icon: look, says: '' }));
     }
@@ -1536,12 +1766,15 @@
     function renderPanel(force) {
       if (!wide.matches && !box.classList.contains('is-open')) return; // gaveta fechada: ela é montada ao abrir
       if (storeys.dragging() || (settling && !force)) { stale = true; return; } // trocar a lista agora soltaria o andar que está na mão
-      if (!force && body.contains(document.activeElement) && document.activeElement.matches('input, textarea, select')) { stale = true; return; } // não troca o campo no meio da digitação
+      if (!force && K.pressed()) { stale = true; freshen(); return; } // o que chega dos outros espera o clique terminar
+      if (!force && body.contains(document.activeElement) && document.activeElement.matches('input:not([type="checkbox"]), textarea, select')) { stale = true; return; } // não troca o campo no meio da digitação
       stale = false;
       if (shown) scrolls[shown] = body.scrollTop;
-      shown = main;
+      const at = tool === 'block' ? tool : main; // as opções de um bloco novo tomam o lugar do painel, e começam do alto
+      const stay = at === main || at === shown;
+      shown = at;
       refill(body, PANEL[main]().filter(Boolean));
-      body.scrollTop = scrolls[main] || 0;
+      body.scrollTop = (stay && scrolls[at]) || 0;
     }
     const freshen = () => K.soon(() => { if (stale && !off.signal.aborted) renderPanel(true); }); // atualiza ao sair do campo
     on(body, 'focusout', freshen);
@@ -1554,7 +1787,7 @@
         const b = button(icon(t.look || t.id), 'mp-way', () => setTool(t.id, true));
         b.append(h('span', '', t.short));
         b.title = t.name + ' (' + t.key + ')';
-        b.setAttribute('aria-pressed', String(t.id === tool));
+        if (!t.once) b.setAttribute('aria-pressed', String(t.id === tool));
         return b;
       }));
       box2.setAttribute('role', 'group');
@@ -1582,29 +1815,38 @@
       M.drawItem(c, Object.assign({ k: 'line', color: q.color, width: q.width }, M.lineFrom(Array.from({ length: 13 }, (_, i) => [0.6 + i * 0.196, 1 + Math.sin(i / 2) * 0.35]).flat())), getImage, {});
       return cv;
     }
-    const plans = new Map(); // planta pequena de cada andar, refeita só quando ele muda
-    function planNow(f, area) { // area: só este pedaço, { x, y, w, h } em casas
+    const plans = new Map(); // plantas pequenas, refeitas só quando muda o que elas mostram
+    // area: só este pedaço, { x, y, w, h } em casas; sem ele, todos os blocos. spot: um nome para cada lugar do painel em que a mesma planta aparece
+    function planNow(f, area, spot) {
+      const { x, y, w, h: hh } = area || M.extentOf(scene);
+      const key = [f.id, spot, x, y, w, hh].join();
       const items = scene.items.filter((it) => it.f === f.id && it.k === 'obj');
-      const old = plans.get(f.id);
-      if (old && old.rows === f.rows && same(old.area, area) && old.items.length === items.length && old.items.every((it, i) => it === items[i])) return old.node;
-      const node = K.planOf(f.rows, items, area);
-      plans.set(f.id, { rows: f.rows, area, items, node });
+      const old = plans.get(key);
+      if (old && old.rows === f.rows && old.items.length === items.length && old.items.every((it, i) => it === items[i])) return old.node;
+      const all = area ? [] : M.blocksOf(scene);
+      const node = K.planOf(f.rows, items, { x, y, w, h: hh }, all.length > 1 ? all : []);
+      if (plans.size > 90) plans.clear();
+      plans.set(key, { rows: f.rows, items, node });
       return node;
     }
 
     const PANEL = {
+      fight: () => [], // o conteúdo está em combat
       move() {
         const items = chosen();
         if (!items.length) {
-          return [ways('move'), h('p', 'empty', 'Clique num item do mapa para mexer nele.'), !s.gm && h('p', 'block__hint', 'Você move os tokens aliados e tudo o que você mesmo puser no mapa.'),
+          if (tool === 'measure') return [ways('move'), h('p', 'block__hint', 'Arraste de um ponto a outro do mapa.'), signals && check('O grupo vê a medida', sharing, (v) => { sharing = v; })];
+          if (tool === 'point') return [ways('move'), h('p', 'block__hint', 'Toque num lugar, e ele pisca na tela de todos. Em Selecionar, segurar parado no chão faz o mesmo.')];
+          return [ways('move'), h('p', 'empty', 'Clique num item do mapa para mexer nele.'), !s.gm && h('p', 'block__hint', 'Você move os tokens aliados e tudo o que você mesmo puser no mapa. Toque numa porta, num recipiente ou num item do chão para usar, com o seu token ao lado.'),
             !wide.matches && h('p', 'block__hint', 'Segure o dedo numa peça para ver o que dá para fazer com ela.'),
             wide.matches && h('div', 'mp-keys', h('h3', 'mp-sub', 'Atalhos'), h('p', 'block__hint', 'Roda do mouse aproxima. Botão direito arrastado, botão do meio ou Espaço move a vista. Botão direito numa peça mostra o que dá para fazer com ela. Shift soma à seleção e deixa a parede reta.'), h('p', 'block__hint', 'X gira, Shift+X espelha, setas andam uma casa, Enter põe a peça que está no ponteiro, Ctrl+Z desfaz, Ctrl+C e Ctrl+V copiam, Ctrl+D duplica, Delete apaga, Esc solta tudo. A tecla / abre a busca rápida e Ctrl+F procura neste mapa.' + (s.gm ? ' Dois cliques abrem uma porta ou acendem uma luz. Page Up e Page Down trocam de andar.' : '')))];
         }
         const one = items.length === 1 ? items[0] : null;
         const preview = (patch) => { lift.set(one.id, Object.assign({}, one, lift.get(one.id), patch)); draw(); };
         const update = (patch) => change([one], patch);
-        const parts = [ways('move'), h('h3', 'mp-panel__title', one ? nameOf(one) : ctx.plural(items.length, 'item', 'itens'))];
-        if (one) parts.push(...itemForm(one, { change: update, preview, roll: publish })); else parts.push(row(ghost('Girar 90°', () => turnSelected(1, false)), ghost('Espelhar', () => turnSelected(0, true))));
+        const parts = [ways('move'), !(one && (links.who(one) || {}).name) && h('h3', 'mp-panel__title', one ? nameOf(one) : ctx.plural(items.length, 'item', 'itens'))]; // a ficha ligada já traz o nome
+        const buttons = (it) => bags.acts(it).map(([text, fn]) => primary(text, fn));
+        if (one) parts.push(...itemForm(one, { change: update, preview, roll: publish, links, link, bags, buttons, camp: s.camp && s.camp.form(one), unit: scene.grid.unit })); else parts.push(row(ghost('Girar 90°', () => turnSelected(1, false)), ghost('Espelhar', () => turnSelected(0, true))));
         const order = pile.view(items, () => renderPanel(true));
         if (order.length) parts.push(h('h4', 'mp-sub', 'Camadas'), ...order);
         if (s.gm) {
@@ -1669,6 +1911,7 @@
       build: () => [openPlaces().node],
       draw() {
         const pen = tool === 'pen';
+        if (tool === 'flash') return [ways('draw'), h('p', 'block__hint', 'Desenhe à vontade: todos veem, e some em 5 segundos. Nada fica no mapa.')];
         return [
           ways('draw'),
           pen && group('Tipo de traço', tiles(PENS.map((q) => ({ id: q.name, name: q.name, thumb: () => strokeThumb(q) })), opt.pen.name, (name) => { opt.pen = Object.assign({}, PENS.find((q) => q.name === name)); renderPanel(true); }, 'mp-tiles--three')),
@@ -1678,18 +1921,7 @@
         ];
       },
       floors: () => storeys.panel(),
-      size() {
-        const v = M.sizeOf(floor());
-        return [
-          h('p', 'mp-panel__size', K.sizeText(v.cols, v.rows, scene.grid.unit)),
-          group('Mais espaço no mapa', K.sidePicker(planNow(M.ground(scene)), (side, dir) => resizeBy(Object.assign({ l: 0, t: 0, r: 0, b: 0 }, { [side]: dir * opt.step }))), 'Ou arraste as bordas direto no mapa. Um clique numa alça também abre espaço daquele lado.'),
-          segmented('Casas por clique', [1, 5, 10, 20].map((n) => [n, String(n)]), opt.step, (n) => { opt.step = n; }),
-          segmented('Chão do espaço novo', [[true, 'Igual ao da borda'], [false, 'Vazio']], opt.spread, (x) => { opt.spread = x; }),
-          K.sizePicker(v, { unit: scene.grid.unit, late: true, changed: () => resizeTo(v.cols, v.rows) }).node,
-          group('O que fica parado ao mudar a medida', K.anchorPicker(opt.at, (i) => { opt.at = i; })),
-          group('O mapa todo', h('div', 'mp-two', ghost('Girar 90°', () => turnMap(1, false)), ghost('Espelhar', () => turnMap(0, true)), ghost('Cortar no conteúdo', cropMap)), 'Cortar tira a borda vazia em volta do que já foi feito.')
-        ];
-      },
+      size: () => blocks.panel(),
       layers() {
         const put = (layers) => setScene({ layers });
         const swap = (i, j) => { const l = scene.layers.slice(); [l[i], l[j]] = [l[j], l[i]]; put(l); };
@@ -1724,17 +1956,20 @@
           field('Nome do mapa', textInput(scene.name, (v) => { if (v) setScene({ name: v }); })),
           segmented('Onde não há chão', [['', 'Escuro'], ['stars', 'Estrelas']], scene.back || '', (v) => setScene({ back: v })),
           h('h3', 'mp-sub', 'Grade'),
-          segmented('Formato', [['square', 'Quadrada'], ['hex', 'Hexagonal']], g.type, (v) => grid({ type: v })),
+          segmented('Formato', [['square', 'Quadrada'], ['hex', 'Hexagonal']], g.type, (v) => { const b = M.framesOf(scene)[0]; grid({ type: v, at: v === 'hex' ? [b.x, b.y] : undefined }); }), // os hexágonos contam do canto do primeiro bloco
           row(field('Cor', colorInput(g.color, (v) => grid({ color: v }))), field('Metros por casa', numberInput(g.unit || 1.5, 0.1, 1000, 0.1, (v) => grid({ unit: v })))),
           field('Força das linhas', slider(g.alpha, 0.05, 1, 0.05, live('grid', (v) => Object.assign({}, g, { alpha: v })), (v) => grid({ alpha: v }))),
           h('div', 'mp-checks', check('Mostrar a grade', g.show, (v) => grid({ show: v })), check('Encaixar itens nas casas', g.snap, (v) => grid({ snap: v }))),
+          ...(s.kind === 'table' ? playRules() : []),
           h('h3', 'mp-sub', 'Neste aparelho'),
           check('Animar água, fogo, neon e telas', K.motion.on(), setMotion),
           h('h3', 'mp-sub', s.kind === 'table' ? 'Mesa' : 'Usar o mapa'),
           h('div', 'mp-form',
             emojis.length > 0 && primary('Trocar ' + ctx.plural(emojis.length, 'emoji', 'emojis') + ' por pixel art', () => change(emojis, (it) => Object.assign(M.fromEmoji(it), { emoji: undefined }))),
-            s.kind === 'table' ? ghost('Salvar como mapa', saveAsMap) : primary('Abrir mesa com este mapa', openAsTable),
-            h('div', 'mp-two', ghost('Trazer um mapa salvo', bringMap), ghost('Baixar imagem', download)))
+            s.kind === 'table' ? ghost('Salvar como mapa', () => saveAsMap()) : primary('Abrir mesa com este mapa', () => openAsTable()),
+            !s.camp && ghost('Levar para a campanha', toCampaign),
+            h('div', 'mp-two', ghost('Trazer um mapa salvo', bringMap), ghost('Baixar imagem', blocks.download))),
+          ...(s.kind === 'map' ? [h('h3', 'mp-sub', 'Mapas publicados'), K.postBox({ id: s.id, credit: scene.credit, copy: readyCopy, go: showLeft })] : [])
         ];
       },
       dice() {
@@ -1747,14 +1982,25 @@
           rolls && rolls.length ? h('ul', 'mp-rolls', ...rolls.map((r) => rollRow(r, 'li'))) : h('p', 'empty', 'As rolagens de todos aparecem aqui. Para testes com atributo e perícia, selecione um token.')];
       }
     };
-    const rollRow = (r, tag) => h(tag, 'mp-roll' + (r.flag ? ' mp-roll--' + r.flag : ''), h('b', 'mp-roll__total', String(r.total)), h('span', 'mp-roll__text', h('strong', '', [r.who || r.by, r.label].filter(Boolean).join(': ')), h('small', '', (r.who ? r.by + ' · ' : '') + r.detail)));
-    function publish(r, who) {
-      if (s.roll) return s.roll(r, who);
+    // Numa mesa: o que quem joga pode fazer sem pedir
+    function playRules() {
+      const now = Object.assign({ use: true, near: true }, scene.play);
+      const set = (patch) => setScene({ play: Object.assign({}, scene.play, patch) });
+      return [
+        h('h3', 'mp-sub', 'Quem joga'),
+        h('div', 'mp-checks', check('Abre portas e recipientes e pega itens do chão', now.use, (use) => set({ use })), check('Só o que está ao lado do próprio token', now.near, (near) => set({ near })),
+          s.camp && check('Em combate, anda só na própria vez', Boolean(now.turn), (turn) => set({ turn })))
+      ];
+    }
+    const rollRow = (r, tag) => h(tag, 'mp-roll' + (r.flag ? ' mp-roll--' + r.flag : ''), h('b', 'mp-roll__total', r.act ? '✓' : String(r.total)), h('span', 'mp-roll__text', h('strong', '', [r.who || r.by, r.label].filter(Boolean).join(': ')), h('small', '', (r.who ? r.by + ' · ' : '') + r.detail)));
+    function publish(r, who, it) { // it: o token de quem rolou
+      if (s.roll) return s.roll(r, who, it);
       bubble(Object.assign({ who: who || '', by: ctx.profile().name || 'Você' }, r)); // mapa sem mesa: só quem rolou vê
       return null;
     }
-    function bubble(r) {
-      const el = rollRow(r, 'div');
+    function bubble(r) { // o que a rolagem causou fica no fim do texto: no aviso, que é curto, vem primeiro
+      const says = (r.detail || '').split(' · ');
+      const el = rollRow(Object.assign({}, r, { detail: says.slice(-1).concat(says.slice(0, -1)).join(' · ') }), 'div');
       feed.append(el);
       while (feed.children.length > 3) feed.firstChild.remove();
       setTimeout(() => el.remove(), 7000);
@@ -1783,9 +2029,9 @@
         const got = M.reframe({ rows: M.within(M.emptyRows(cols, rows), M.overlay(parts.map((f) => f.rows)), inside), items }, area.w, area.h, -area.x, -area.y);
         const { name } = M.raise(parts[0], order - base);
         return { name, level: order - base, rows: got.rows, items: got.items.map((x) => M.slimItem(x, ['id', 'f', 'l', 'z', 'by', 'hidden'])) };
-      }).filter((f) => f && (!f.level || f.items.length || filled(f.rows))).sort((a, b) => Boolean(a.level) - Boolean(b.level)); // o de entrada vem primeiro
-      if (!floors.some((f) => f.items.length || filled(f.rows))) throw fail('Essa parte do mapa está vazia.');
-      const data = { dark: scene.dark, back: scene.back || '', floors };
+      }).filter((f) => f && (!f.level || f.items.length || M.paintedIn(f.rows))).sort((a, b) => Boolean(a.level) - Boolean(b.level)); // o de entrada vem primeiro
+      if (!floors.some((f) => f.items.length || M.paintedIn(f.rows))) throw fail('Essa parte do mapa está vazia.');
+      const data = { dark: scene.dark, back: scene.back || '', floors, sources: scene.sources };
       const look = K.sceneFrom(v.name, Object.assign({}, data, { floors: floors.map((f) => Object.assign({}, f, { items: f.items.map((o) => M.fullItem(o, {})) })) }));
       await bank.saveAsset({ kind: 'build', name: v.name, folder: v.folder, thumb: K.sceneThumb(look), data });
       if (places) places.again();
@@ -1804,64 +2050,23 @@
         ctx.toast(v.name + ' está na sua biblioteca.');
       });
     }
-    const filled = (rows) => rows.join('').split(EMPTY).join('').length; // casas com chão ou parede
-    // Uma cena com outra moldura, que é a mesma em todos os andares. dx e dy: quanto o desenho anda; os contornos vão junto
-    function framedAs(sc, { cols, rows, dx, dy }, spread) {
-      const groups = sc.groups.map((g) => Object.assign({}, g, { area: M.shiftArea(g.area, dx, dy, cols, rows) })).filter((g) => g.area); // estrutura que ficou toda de fora sai
-      const made = sc.floors.filter((f) => !f.g || groups.some((g) => g.id === f.g)).map((f) => {
-        const now = M.reframe({ rows: f.rows, items: sc.items.filter((it) => it.f === f.id) }, cols, rows, dx, dy, spread && !f.g);
-        const [x, y, w, hh] = M.bgBox(sc, f);
-        return { f: Object.assign({}, f, { rows: now.rows, ox: (f.ox || 0) - dx, oy: (f.oy || 0) - dy }, f.bg && { bgAt: [x + dx, y + dy, w, hh] }), items: now.items };
-      });
-      const floors = made.map((x) => x.f);
-      return { floors, groups, items: made.flatMap((x) => x.items), shown: (floors.find((f) => f.id === sc.shown) || M.ground({ floors })).id };
+    // Uma cópia do mapa fora do espaço de trabalho, numa moldura justa: ele todo ou só um bloco
+    function smallCopy(b) {
+      const sc = b ? M.cropScene(scene, b) : M.trim(scene);
+      return B.clone(Object.assign(K.settingsOf(sc), { v: 2, floors: sc.floors, items: sc.items }, b && { name: (scene.name + ' - ' + b.name).slice(0, 80) }));
     }
-    // A moldura justa: o que há em qualquer andar conta, e os contornos e as imagens de fundo também. null: não há nada
-    function tightOn(sc) {
-      const boxes = sc.floors.map((f) => M.contentBox(f.rows, sc.items.filter((it) => it.f === f.id)))
-        .concat(sc.groups.map((g) => M.areaOf(g.area).box), sc.floors.filter((f) => f.bg).map((f) => { const [x, y, w, hh] = M.bgBox(sc, f); return { x, y, w, h: hh }; })).filter(Boolean);
-      if (!boxes.length) return null;
-      const { cols, rows } = M.sizeOf(sc.floors[0]);
-      const [x0, y0] = [Math.max(0, Math.min(...boxes.map((b) => b.x))), Math.max(0, Math.min(...boxes.map((b) => b.y)))];
-      const [x1, y1] = [Math.min(cols, Math.max(...boxes.map((b) => b.x + b.w))), Math.min(rows, Math.max(...boxes.map((b) => b.y + b.h)))];
-      return { cols: Math.max(1, x1 - x0), rows: Math.max(1, y1 - y0), dx: -x0, dy: -y0 };
+    const readyCopy = async () => { if (s.flush) await s.flush(); return smallCopy(); }; // o mapa todo, já salvo
+    async function openAsTable(b) { await s.flush(); return K.createTable(smallCopy(b)); }
+    const toCampaign = () => K.toCampaign(scene.name, readyCopy);
+    function showLeft(x) { // uma imagem que ficou de fora do mapa publicado: a peça, ou o andar em que ela é o fundo
+      if (!wide.matches) showDrawer(false);
+      if (x.id) showItem(x.id); else { goFloor(x.f); fit(); }
     }
-    async function reframe(to, spread) {
-      const old = M.sizeOf(floor());
-      const cuts = to.dx < 0 || to.dy < 0 || to.dx + old.cols > to.cols || to.dy + old.rows > to.rows;
-      const pieces = cuts ? scene.items.length - framedAs(scene, to).items.length : 0;
-      const cells = cuts ? scene.floors.reduce((n, f) => n + filled(f.rows) - filled(M.reframe({ rows: f.rows, items: [] }, to.cols, to.rows, to.dx, to.dy).rows), 0) : 0;
-      const lost = [cells > 0 && ctx.plural(cells, 'casa pintada', 'casas pintadas'), pieces > 0 && ctx.plural(pieces, 'peça', 'peças')].filter(Boolean).join(' e ');
-      if (pieces && !await ctx.askConfirm({ title: 'Cortar o mapa?', text: 'Fica de fora: ' + lost + '. Dá para desfazer com Ctrl+Z.', ok: 'Cortar' })) { renderPanel(true); draw(); return; }
-      save(framedAs(scene, to, spread)); // enquanto a pergunta esperava, a mesa pode ter mudado
-      if (lost && !pieces) ctx.toast('Saiu do mapa: ' + lost + '. Desfazer traz de volta.');
-    }
-    // Põe casas em cada lado { l, t, r, b }, ou tira, se o número for negativo
-    function resizeBy(grow) {
-      if (!Object.values(grow).some(Boolean)) { draw(); return null; }
-      const { cols, rows } = M.sizeOf(floor());
-      const [w, hh] = [clamp(cols + grow.l + grow.r, M.MIN_SIDE, M.MAX_SIDE), clamp(rows + grow.t + grow.b, M.MIN_SIDE, M.MAX_SIDE)];
-      if (w === cols && hh === rows) throw fail('Cada lado do mapa vai de ' + M.MIN_SIDE + ' a ' + M.MAX_SIDE + ' casas.');
-      return reframe({ cols: w, rows: hh, dx: grow.l ? w - cols : 0, dy: grow.t ? hh - rows : 0 }, opt.spread);
-    }
-    const sideStep = (edge) => grownBy(edge, (edge.fx * 2 - 1) * opt.step, (edge.fy * 2 - 1) * opt.step); // um toque na alça
-    const resizeTo = (cols, rows) => reframe(Object.assign({ cols, rows }, K.shiftFor(M.sizeOf(floor()), { cols, rows }, opt.at)), opt.spread);
-    function cropMap() {
-      const to = tightOn(scene);
-      if (!to) throw fail('O mapa está vazio.');
-      [to.cols, to.rows] = [Math.max(to.cols, M.MIN_SIDE), Math.max(to.rows, M.MIN_SIDE)];
-      const { cols, rows } = M.sizeOf(floor());
-      if (to.cols === cols && to.rows === rows) throw fail('Não há borda vazia para cortar.');
-      return reframe(to).then(fit);
-    }
-    function turnMap(turn, flip) { save(M.turnScene(scene, turn, flip)); fit(); }
-
-    const sceneCopy = () => B.clone(Object.assign(K.settingsOf(scene), { v: 2, floors: scene.floors, items: scene.items }));
-    async function openAsTable() { await s.flush(); return K.createTable(scene); }
-    async function saveAsMap() {
-      const v = await ask('Salvar como mapa', [{ key: 'name', label: 'Nome', value: scene.name, required: true }]);
+    async function saveAsMap(b) {
+      const copy = smallCopy(b);
+      const v = await ask('Salvar como mapa', [{ key: 'name', label: 'Nome', value: copy.name, required: true }]);
       if (!v) return;
-      await K.storeScene(bank, {}, Object.assign(sceneCopy(), { name: v.name }));
+      await K.storeScene(bank, {}, Object.assign(copy, { name: v.name }));
       ctx.toast(v.name + ' está nos seus mapas.');
     }
     async function bringMap() {
@@ -1874,39 +2079,36 @@
       if (!v) return;
       const from = await K.fetchScene(v.id);
       if (v.mode === 'place') {
-        const tight = tightOn(from);
+        const tight = K.tightOn(from);
         if (!tight) throw fail(from.name + ' está vazio.');
-        carry({ build: { name: from.name }, scene: Object.assign(from, framedAs(from, tight)), name: from.name });
+        const own = M.blocksOf(from).map((b) => Object.assign(M.shiftBox(b, tight.dx, tight.dy), { name: (b.frame && b.frame.name) || from.name })); // cada bloco dele chega com o nome e, se for o caso, escondido
+        carry({ build: { name: from.name }, scene: Object.assign(from, K.framedAs(from, tight), { blocks: own }), name: from.name });
         return;
       }
+      const first = M.framesOf(scene)[0];
+      const far = M.tidy(from, [first.x, first.y]).scene; // já no espaço de trabalho, com o canto no do primeiro bloco
       const [ids, piles] = [new Map(from.floors.map((f) => [f.id, B.newId()])), new Map(from.groups.map((g) => [g.id, B.newId()]))];
       const next = {
-        floors: from.floors.map((f) => Object.assign({}, f, { id: ids.get(f.id) }, f.g && { g: piles.get(f.g) })),
-        groups: from.groups.map((g) => Object.assign({}, g, { id: piles.get(g.id) })),
-        items: from.items.map((it) => Object.assign({}, it, { id: B.newId(), f: ids.get(it.f), by: s.me }))
+        floors: far.floors.map((f) => Object.assign({}, f, { id: ids.get(f.id), ox: floor().ox, oy: floor().oy }, f.g && { g: piles.get(f.g) })),
+        groups: far.groups.map((g) => Object.assign({}, g, { id: piles.get(g.id) })),
+        items: far.items.map((it) => Object.assign({}, it, { id: B.newId(), f: ids.get(it.f), by: s.me }))
       };
-      const first = ids.get(K.mainFloor(from).id);
-      if (v.mode === 'swap') save(Object.assign(next, { layers: from.layers, dark: from.dark, back: from.back || '', grid: from.grid, shown: first }));
-      else save(onTop(next, from));
-      goFloor(first);
+      const entry = ids.get(K.mainFloor(from).id);
+      if (v.mode === 'swap') save(Object.assign(next, { layers: from.layers, dark: from.dark, back: from.back || '', grid: far.grid, blocks: far.blocks, shown: entry, sources: M.sourcesOf(from.sources), credit: from.credit }));
+      else save(Object.assign(onTop(next, from), { sources: M.sourcesOf(scene.sources, from.sources) }));
+      goFloor(entry);
       fit();
     }
-    // Os andares de outro mapa em cima dos deste. O mapa cresce se o outro for maior
+    // Os andares de outro mapa em cima dos deste. O que passar da moldura aumenta o bloco
     function onTop(add, from) {
       const whole = (list) => list.filter((f) => !f.g).map((f) => f.order);
       const up2 = Math.max(...whole(scene.floors)) + 1 - Math.min(...whole(add.floors));
-      const { ox, oy } = floor();
       const groups = add.groups.map((g) => Object.assign({}, g, { base: (g.base || 0) + up2 }));
-      const floors = add.floors.filter((f) => !f.g || f.order + up2 > groups.find((g) => g.id === f.g).base).map((f) => Object.assign(M.raise(f, f.order + up2), { ox: ox || 0, oy: oy || 0 })); // em cima do Térreo não há subsolo
+      const floors = add.floors.filter((f) => !f.g || f.order + up2 > groups.find((g) => g.id === f.g).base).map((f) => M.raise(f, f.order + up2)); // em cima do Térreo não há subsolo
       if (scene.floors.length + floors.length > M.MAX_FLOORS) throw fail('Um mapa vai até ' + M.MAX_FLOORS + ' andares, somando os das estruturas.');
       if (floors.length < add.floors.length) ctx.toast('O subsolo ficou de fora: ele só cabe embaixo do Térreo.');
       const got = M.tidy({ floors: scene.floors.concat(floors), groups: scene.groups.concat(groups), items: scene.items.concat(add.items.filter((it) => floors.some((f) => f.id === it.f))) }).scene;
       return { floors: got.floors, groups: got.groups, items: got.items, layers: scene.layers.concat(from.layers.filter((l) => !layer(l.id))) };
-    }
-    async function download() {
-      const { cols, rows } = M.sizeOf(floor());
-      const cv = M.snapshot(scene, floorId, clamp(Math.floor(4096 / Math.max(cols, rows) / ART.SIDE), 1, 4) * ART.SIDE, getImage);
-      K.saveFile(await new Promise((resolve) => cv.toBlob(resolve, 'image/png')), scene.name + ' - ' + levelName() + '.png');
     }
 
     /* ---------- 13. LIGAÇÕES ---------- */
@@ -1916,6 +2118,7 @@
     on(canvas, 'pointermove', move);
     on(canvas, 'pointerup', up);
     on(canvas, 'pointercancel', up);
+    on(canvas, 'touchend', (ev) => { if (tapped) ev.preventDefault(); tapped = false; }, { passive: false }); // a janela que o toque abriu não pode receber o clique que vem logo depois dele
     on(canvas, 'pointerleave', (ev) => { hover = null; if (stamp && !stamp.build && ev.pointerType === 'mouse') stamp.at = null; draw(); });
     on(canvas, 'contextmenu', (ev) => ev.preventDefault());
     on(canvas, 'wheel', (ev) => {
@@ -1949,21 +2152,25 @@
     on(document, 'pointerdown', (ev) => { if (menu && !menu.node.contains(ev.target)) closeMenu(); }, { capture: true });
     on(wide, 'change', () => showDrawer(false));
 
-    root.replaceChildren(box);
+    (s.mount || root).replaceChildren(box);
     ctx.fullScreen(true);
     settle();
     refresh();
-    let last = null; // tamanho anterior da área: ao mudar (gaveta do celular, janela), o centro da vista continua no centro
+    let last = null; // tamanho anterior da área: ao mudar (gaveta do celular, janela), o centro da vista continua no centro. No começo, mostra o mapa inteiro, a não ser que a vista já tenha ido até uma peça
     function resized() {
       const now = { w: canvas.clientWidth, h: canvas.clientHeight };
       if (!now.w || (last && last.w === now.w && last.h === now.h)) return;
-      if (last) { view.x += (now.w - last.w) / 2; view.y += (now.h - last.h) / 2; paint(); } else fit();
+      if (last) { view.x += (now.w - last.w) / 2; view.y += (now.h - last.h) / 2; paint(); } else if (!found) fit(M.viewOf(scene));
       last = now;
     }
-    const watchSize = new ResizeObserver(resized);
+    const watchSize = new ResizeObserver(() => {
+      if (s.camp) stage.style.setProperty('--top', s.camp.top.node.offsetHeight + 'px'); // o que está em cima do mapa empurra a barra do celular
+      resized();
+    });
     watchSize.observe(canvas);
+    if (s.camp) watchSize.observe(s.camp.top.node);
 
-    return {
+    const api = {
       draw,
       status(text) { state.textContent = text; state.classList.toggle('is-quiet', text === 'Salvo' || text === 'Alterado'); },
       stamp(build) { carry({ build, name: build.name }); },
@@ -1971,13 +2178,50 @@
         scene = next;
         settle();
       },
+      // Para a aba Mapa de uma campanha
+      scene: () => scene,
+      change,
+      flash(it, bring) { // bring: se a peça está fora da vista, a tela vai até ela
+        resized();
+        if (bring && !gesture && !framed(M.boundsOf(it))) centerOn(it); else flash(it);
+      },
+      changed() { // algum lutador mudou
+        draw();
+        bags.refresh();
+        if (main === 'move') renderPanel(); else if (main === 'fight') renderOptions();
+        if (shelves.people && s.camp.records().map((x) => x.id).join() !== groupNow) shelves.people.again();
+      },
+      // quiet: no celular a gaveta fica fechada. force: mesmo com a pessoa no meio de alguma coisa
+      open(id, quiet, force) {
+        if (quiet && !force && (stamp || gesture || main === id || !['select', 'pan'].includes(tool))) return;
+        if (quiet && !wide.matches) { main = id; tool = 'select'; box.classList.remove('is-open'); refresh(); } else if (main !== id) openMain(id, true);
+      },
+      show(id, quiet) { // quiet: sem escolher a peça
+        if (!wide.matches && box.classList.contains('is-open')) showDrawer(false);
+        const it = itemNow({ id });
+        if (it && quiet) centerOn(it); else showItem(id);
+      },
+      carry(it, name) { carryItems([it], { name, once: true }); },
+      // Põe tokens nas casas livres em volta de um dos pontos (doors) ou, sem nenhum, do meio da tela
+      put(items, doors) {
+        if (!items.length) return;
+        const from = doors[0] || center();
+        const spots = freeCells(from, items.length);
+        const keep = selected;
+        addItems(items.map((it, i) => Object.assign({}, it, spots[i])), true);
+        selected = keep;
+        refresh();
+        if (doors.length) centerOn(doors[0]);
+      },
       rolls(list) {
         if (rolls) { const seen = new Set(rolls.map((r) => r.id)); list.filter((r) => !seen.has(r.id) && r.at > Date.now() - 60000).reverse().forEach(bubble); }
         rolls = list;
         if (main === 'dice') renderPanel();
       },
-      destroy() { off.abort(); watchSize.disconnect(); s.close(); }
+      destroy() { off.abort(); hideFact(); watchSize.disconnect(); bags.destroy(); links.destroy(); if (signals) signals.destroy(); K.editors.delete(api); s.close(); }
     };
+    K.editors.add(api);
+    return api;
   }
 
   K.createEditor = createEditor;

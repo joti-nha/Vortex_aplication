@@ -1,6 +1,6 @@
 /* =====================================================================
    VORTEX | mapas.js
-   Telas da aba Mapas: início (mapas, mesas, biblioteca, packs) e a abertura de um
+   Telas da aba Mapas: início (mapas, publicados, mesas, biblioteca, packs) e a abertura de um
    mapa do perfil ou de uma mesa ao vivo. O app.js entrega os utilitários do site em
    init() e chama show() e leave() pela navegação.
 
@@ -15,11 +15,18 @@
      mapas-busca.js                  a Busca, com o motor da Oficina
      mapas-medidas.js                opções de tamanho e de andares em forma de desenho
      mapas-andares.js                a lista de andares e as estruturas
+     mapas-blocos.js                 os blocos do espaço de trabalho: medida, mover, baixar um só
      mapas-camadas.js                em cima ou embaixo de que peça
      mapas-imagens.js                imagem do aparelho que vira peça, e peça que vira imagem
      mapas-novo.js                   página Novo mapa e a lista de lugares do editor
+     mapas-publicados.js             publicar um mapa e a página de cada mapa publicado
+     mapas-mesa.js                   a mesa ao vivo
+     mapas-campanha.js               a aba Mapa de uma campanha
+     mapas-fichas.js                 o token ligado a uma ficha
+     mapas-recipientes.js            o objeto que guarda itens e a troca com a mochila de uma ficha
+     mapas-sinais.js                 apontar, régua, traço rápido e reunir a vista
      mapas-editor.js                 editor
-   Os sete últimos usam as peças de tela daqui por VORTEX_MAPAS.kit.
+   De mapas-busca.js em diante, todos usam as peças de tela daqui por VORTEX_MAPAS.kit.
    Índice: 1 Peças de tela · 2 Formulários · 3 Início · 4 Biblioteca e packs
            5 Abrir mapa ou mesa · 6 Navegação
    ===================================================================== */
@@ -29,14 +36,15 @@
   const M = window.VORTEX_MAPAS_MOTOR;
   const B = window.VORTEX_MAPAS_BANCO;
   const { clamp } = M;
-  const PARTS = ['mapas-arte.js', 'mapas-terreno.js', 'mapas-pecas.js', 'mapas-encaixe.js', 'mapas-tokens.js', 'mapas-prancheta.js', 'mapas-geradores.js', 'mapas-prontos.js', 'mapas-construcoes.js', 'mapas-busca.js', 'mapas-medidas.js', 'mapas-andares.js', 'mapas-camadas.js', 'mapas-imagens.js', 'mapas-novo.js', 'mapas-editor.js'];
+  const PARTS = ['mapas-arte.js', 'mapas-terreno.js', 'mapas-pecas.js', 'mapas-encaixe.js', 'mapas-tokens.js', 'mapas-prancheta.js', 'mapas-geradores.js', 'mapas-prontos.js', 'mapas-construcoes.js', 'mapas-busca.js', 'mapas-medidas.js', 'mapas-andares.js', 'mapas-blocos.js', 'mapas-camadas.js', 'mapas-imagens.js', 'mapas-novo.js', 'mapas-publicados.js', 'mapas-mesa.js', 'mapas-campanha.js', 'mapas-fichas.js', 'mapas-recipientes.js', 'mapas-sinais.js', 'mapas-editor.js'];
   const VERSION = document.currentScript.src.split('?')[1] || ''; // o mesmo ?v= da página
   let ctx = null; // utilitários do site
   let h = null;
   let root = null;
   let bank = null;
   let bankKey = '';
-  let editor = null; // editor aberto: { destroy }
+  let opened = null; // o mapa ou a mesa que está na página: { destroy }
+  const editors = new Set(); // os editores abertos, na aba Mapas ou numa campanha
   let turn = 0; // muda a cada navegação: resposta atrasada de outra tela é descartada
   let saving = Promise.resolve(); // último salvamento em andamento
   let parts = null; // promessa dos arquivos de PARTS
@@ -65,6 +73,7 @@
     pick: 'M12.5 5.5l6 6M17.3 3.3a2.4 2.4 0 0 1 3.4 3.4L17 10.5 13.5 7zM14 9l-9 9v2.5h2.5l9-9', build: 'M4 21V6.5L12 3v18M12 9h8v12M2.5 21h19M8 9v.01M8 13v.01M8 17v.01M16 13v.01M16 17v.01',
     pen: 'M4 20l4-1L20 7l-3-3L5 16zM14 7l3 3', rect: 'M4 6h16v12H4z', circle: 'M12 4a8 8 0 1 0 .01 0z', light: 'M9 18h6M10 21h4M12 3a6 6 0 0 0-4 10c1 1 1 2 1 3h6c0-1 0-2 1-3a6 6 0 0 0-4-10z',
     measure: 'M3 16L16 3l5 5L8 21zM7 12l2 2M10 9l3 3M13 6l2 2', undo: 'M9 7L4 12l5 5M4 12h10a6 6 0 0 1 6 6', redo: 'M15 7l5 5-5 5M20 12H10a6 6 0 0 0-6 6',
+    point: 'M12 21s-6-5.4-6-10.2a6 6 0 0 1 12 0C18 15.6 12 21 12 21zM12 11h.01', gather: 'M4 4l6 6M10 5.5V10H5.5M20 4l-6 6M14 5.5V10h4.5M4 20l6-6M5.5 14H10v4.5M20 20l-6-6M18.5 14H14v4.5', flash: 'M3 17c2.5-8.5 5.6-9 7.6-4s4.4 4 5.4-1.5M18.6 7.6h.01M20.6 4h.01M21 11.4h.01',
     back: 'M15 5l-7 7 7 7', plus: 'M12 5v14M5 12h14', minus: 'M5 12h14', fit: 'M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5', close: 'M6 6l12 12M18 6L6 18', more: 'M5 12h.01M12 12h.01M19 12h.01', check: 'M5 12.5l4.5 4.5L19 7.5',
     rotate: 'M19.5 12.5a7.5 7.5 0 1 1-2.3-5.9M19.5 3v4.5H15', flip: 'M12 3v18M9 7L3 17h6zM15 7l6 10h-6z', copy: 'M8.5 8.5H20V20H8.5zM15.5 8.5V4H4v11.5h4.5',
     box: 'M4 7.8l8-4.3 8 4.3v8.4l-8 4.3-8-4.3zM4 7.8l8 4.4 8-4.4M12 12.2v8.3', pieces: 'M4 4h7v7H4zM14 4h6v7h-6zM4 14h7v6H4zM14 14h6v6h-6z', people: 'M9 11a3.5 3.5 0 1 0-.01 0zM2.5 20c0-3.5 3-5.8 6.5-5.8s6.5 2.3 6.5 5.8M15.5 11a3.3 3.3 0 1 0-1-6.3M18 14.6c2.2.7 3.5 2.7 3.5 5.4',
@@ -72,6 +81,7 @@
     eye: 'M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12zM12 9a3 3 0 1 0 .01 0z', eyeoff: 'M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12zM4 4l16 16',
     search: 'M10.5 4a6.5 6.5 0 1 0 .01 0zM15.3 15.3L21 21', star: 'M12 3.5l2.6 5.4 6 .8-4.4 4.1 1.1 5.9-5.3-2.9-5.3 2.9 1.1-5.9-4.4-4.1 6-.8z', clock: 'M12 3.5a8.5 8.5 0 1 0 .01 0zM12 7.5V12l3.2 2', filter: 'M3.5 5h17l-6.6 7.6v6l-3.8 1.9v-7.9z', bolt: 'M13 2.5L5 13.5h6l-.5 8L19 10.5h-6.5z',
     lock: 'M6 11h12v9H6zM8 11V8a4 4 0 0 1 8 0v3', unlock: 'M6 11h12v9H6zM8 11V8a4 4 0 0 1 7.5-2', up: 'M6 15l6-6 6 6', down: 'M6 9l6 6 6-6', left: 'M15 6l-6 6 6 6', right: 'M9 6l6 6-6 6', trash: 'M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13',
+    fight: 'M4 4l10.5 10.5M4 4v3.5L12.5 16M4 4h3.5L16 12.5M11 17.5l6.5-6.5M15.5 15.5L20 20M20 4L13.5 10.5M20 4v3.5L15 12.5M20 4h-3.5L11.5 9M8.5 15.5L4 20M6 13l5 5',
     floors: 'M3 20.5h4.7v-4.7h4.6v-4.6h4.7V6.5H21', layers: 'M12 3.5l9 4.7-9 4.7-9-4.7zM3.5 12.3l8.5 4.4 8.5-4.4M3.5 16.3l8.5 4.4 8.5-4.4', size: 'M9.5 4H4v5.5M4 4l6.5 6.5M14.5 20H20v-5.5M20 20l-6.5-6.5', dice: 'M5 5h14v14H5zM9 9h.01M15 9h.01M12 12h.01M9 15h.01M15 15h.01', line: 'M5 19L19 5',
     top: 'M5 4.5h14M12 20V8.5M7 13l5-5 5 5', bottom: 'M5 19.5h14M12 4v11.5M7 11l5 5 5-5', grip: 'M4 8h16M4 12h16M4 16h16', outline: 'M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5M8.5 8.5h7v7h-7z', merge: 'M12 3v9M8.5 8.5L12 12l3.5-3.5M4 16h16M4 20h16', clear: 'M8 20h12M5.5 14.5l9-9 5 5L11 19H8.5l-3-3a1 1 0 0 1 0-1.5zM10 10l5 5'
   };
@@ -190,13 +200,14 @@
     }));
     return box;
   }
-  // Troca o conteúdo mantendo o foco no campo que ocupa o mesmo lugar
+  // Troca o conteúdo mantendo o foco no campo que ocupa o mesmo lugar, se ele for do mesmo tipo
   function refill(box, nodes) {
     const fields = () => Array.from(box.querySelectorAll('input, textarea, select, button'));
-    const at = fields().indexOf(document.activeElement);
+    const was = document.activeElement;
+    const at = fields().indexOf(was);
     box.replaceChildren(...nodes);
     const next = at >= 0 && fields()[at];
-    if (next) { next.focus({ preventScroll: true }); if (next.select && next.type !== 'range' && next.type !== 'color') next.select(); }
+    if (next && next.tagName === was.tagName) { next.focus({ preventScroll: true }); if (next.select && next.type !== 'range' && next.type !== 'color') next.select(); }
   }
   // Roda fn quando o foco já passou ao próximo campo, e nunca com o botão do mouse apertado: o clique cairia num botão que já não existe
   let pressing = false;
@@ -226,7 +237,7 @@
     const src = e ? ctx.search.art(e) : '';
     return src.indexOf('data:image/svg') === 0 ? src.replace('viewBox%3D', 'width%3D%2218%22%20height%3D%2218%22%20viewBox%3D') : src; // sem tamanho próprio, o desenho não entra no canvas em todo navegador
   }, () => {
-    if (editor) editor.draw();
+    editors.forEach((ed) => ed.draw());
     thumbs.forEach((t) => { if (t.canvas.isConnected) t.paint(); else thumbs.delete(t); });
   });
   // Desenho pequeno de peça ou material, sem a margem vazia e ampliado em pixels inteiros da tela para não borrar
@@ -290,6 +301,8 @@
     dlg.addEventListener('close', (ev) => { if (ev.target !== dlg) return; dlg.remove(); if (onClose) onClose(result); });
     document.body.append(dlg);
     ctx.openDialog(dlg);
+    // o primeiro campo ganha o foco: se for uma busca, o teclado do celular cobriria a lista que a pessoa quer olhar
+    if (document.activeElement.type === 'search' && window.matchMedia('(hover: none)').matches) { head.tabIndex = -1; head.focus(); }
     return { dlg, close };
   }
   // Pergunta alguns campos: [{ key, label, value, options, type, min, max, long, hint, list }]. list: sugestões. Devolve os valores ou null.
@@ -339,7 +352,10 @@
     figureWait.set(id, setTimeout(() => ctx.saveFigure(id, figure).catch(report), 1200));
   }
   /* Campos de um item, usados no painel do editor e na biblioteca.
-     o: change(patch) grava (patch pode ser uma função do item atual); preview(patch) só mostra; roll(resultado) publica um teste */
+     o: change(patch) grava (patch pode ser uma função do item atual); preview(patch) só mostra; roll(resultado) publica um teste.
+     Só no editor: links, a ligação dos tokens com as fichas (mapas-fichas.js), link(token, mudança), que liga um deles,
+     bags, os objetos que guardam itens (mapas-recipientes.js), buttons(token): outras ações de um token ligado, e
+     camp: o que a campanha põe no painel de um token (mapas-campanha.js) */
   function itemForm(it, o) {
     // Item ou criatura que veio da Oficina: a janela de detalhes de lá abre aqui mesmo
     const source = (id, label) => row(ghost(label, async () => { const e = await ctx.search.entry(id); if (!e) throw fail('Não está mais na Oficina.'); ctx.search.open(e); }));
@@ -370,13 +386,19 @@
         !figure && !it.char && imageRow(512),
         !figure && it.img && segmented('Moldura', [[false, 'Redonda'], [true, 'Sem moldura']], Boolean(it.bare), (v) => o.change({ bare: v || undefined }))
       ];
+      const rec = o.links && o.links.who(it);
+      const own = o.links && (it.char || (it.foe && rec && !rec.gone)); // os números são os da ficha ou os da arena
       return [
-        field('Nome', textInput(it.name, (v) => o.change({ name: v }))),
+        ...(own ? kit.sheetForm(it, o).concat(o.camp || []) : (o.camp || []).concat([field('Nome', textInput(it.name, (v) => o.change({ name: v }))), o.links && row(ghost('Ligar a uma ficha', () => kit.linkTo(it, o)))])),
+        own && h('h3', 'mp-sub', 'No mapa'),
         row(field('Tipo', select(B.CATEGORIES.map((c) => [c, c]), it.cat || 'Aliado', (v) => o.change((now) => Object.assign({ cat: v }, Object.values(B.TEAM).includes(now.color) && { color: B.TEAM[v] })))), field('Cor', colorInput(it.color || '#2b7896', (v) => o.change({ color: v })))),
         group('Tamanho', tiles(kit.SIZES.map((n) => ({ id: n, name: n + ' × ' + n, thumb: () => kit.footprint([n, n]) })), it.size || 1, (size) => o.change({ size }), 'mp-tiles--six')),
         ...face,
-        it.char && row(ghost('Abrir a ficha', () => window.open('#/character/' + encodeURIComponent(it.char), '_blank'))),
-        it.creature && source(it.creature, 'Ver a criatura'),
+        it.char && !own && row(ghost('Abrir a ficha', () => window.open('#/character/' + encodeURIComponent(it.char), '_blank'))),
+        it.creature && (/^c:/.test(it.creature) ? row(ghost('Abrir a ficha', () => window.open('#/character/' + encodeURIComponent(it.creature.slice(2)), '_blank'))) : source(it.creature, 'Ver a criatura'))
+      ].concat(own ? [] : [
+        o.links && h('h3', 'mp-sub', 'Condições'),
+        o.links && kit.tagRow(it, o),
         h('h3', 'mp-sub', 'Barras'),
         ...bars.map((b, i) => h('div', 'mp-bar mp-bar--wrap',
           textInput(b.name, (v) => edit('bars', i, { name: v }), { max: 20 }),
@@ -401,7 +423,7 @@
           }))
         ),
         field('Anotações', textInput(it.note, (v) => o.change({ note: v }), { long: true, max: 1000 }))
-      ].filter(Boolean);
+      ]).filter(Boolean);
     }
     const def = M.defOf(it);
     const name = field('Nome', textInput(it.name, (v) => o.change({ name: v || (def ? def.name : it.name) })));
@@ -411,7 +433,7 @@
       return [
         row(field('Tipo', select(same.map((d) => [d.id, d.name]), it.a, (v) => o.change((now) => { const p = M.pieceItem(v, true); return { a: v, name: p.name, w: p.w, h: p.h, state: p.state, x: now.x, y: now.y }; }))),
           def.states && field('Estado', select(Object.entries(def.states), it.state, (v) => o.change({ state: v })))),
-        h('p', 'field__hint', it.a === 'secreta' ? 'Fechada, ela é uma parede para quem joga.' : kit.search.tells(it)),
+        h('p', 'field__hint', ...(it.a === 'secreta' ? ['Fechada, ela é uma parede para quem joga.'] : kit.search.ruled(kit.search.tells(it)))),
         def.grow && row(field('Largura', numberInput(it.w, 1, 8, 1, (v) => o.change({ w: Math.round(v) }))), !def.wall && field('Altura', numberInput(it.h, 1, 8, 1, (v) => o.change({ h: Math.round(v) })))),
         quarter()
       ].filter(Boolean);
@@ -421,11 +443,12 @@
         name,
         def.tints && group('Cor', swatches(def.tints, it.tint, (v) => o.change({ tint: v }))),
         def.grow ? row(field('Largura', numberInput(it.w, 0.5, 40, 0.5, (v) => o.change({ w: v }))), field('Altura', numberInput(it.h, 0.5, 40, 0.5, (v) => o.change({ h: v })))) : h('p', 'field__hint', 'Ocupa ' + sizeText(it.w, it.h)),
-        h('p', 'field__hint', kit.search.tells(it)),
+        h('p', 'field__hint', ...kit.search.ruled(kit.search.tells(it))),
         quarter(),
         field('Rotação', live('rot', it.rot || 0, 0, 345, 15)),
         def.light && check('Aceso', !it.off, (v) => o.change({ off: !v })),
-        window.VORTEX_MAPAS_ARTE.fitting.adapts(it) && check('Encaixe automático', !it.solo, (v) => o.change({ solo: v ? undefined : true }))
+        window.VORTEX_MAPAS_ARTE.fitting.adapts(it) && check('Encaixe automático', !it.solo, (v) => o.change({ solo: v ? undefined : true })),
+        ...(o.bags ? o.bags.form(it) : [])
       ].filter(Boolean);
     }
     if (it.k === 'obj') {
@@ -437,7 +460,8 @@
         !it.img && field('Emoji', textInput(it.emoji, (v) => o.change({ emoji: v || '📦' }), { max: 12 }), 'Aparece enquanto o objeto não tem imagem.'),
         imageRow(768),
         row(field('Largura', numberInput(it.w, 0.25, 40, 0.25, (v) => o.change({ w: v }))), field('Altura', numberInput(it.h, 0.25, 40, 0.25, (v) => o.change({ h: v })))),
-        field('Rotação', live('rot', it.rot || 0, 0, 355, 5))
+        field('Rotação', live('rot', it.rot || 0, 0, 355, 5)),
+        ...(o.bags ? o.bags.form(it) : [])
       ].filter(Boolean);
     }
     if (it.k === 'light') return [
@@ -460,10 +484,10 @@
 
   /* =====================================================================
      3. INÍCIO DA ABA
-     Mapas, Mesas, Biblioteca e Packs são o mesmo painel da Busca. Parado, cada um mostra o que é dele;
-     quando a pessoa procura, o campo olha os quatro de uma vez, mais os geradores e os exemplos.
+     Mapas, Publicados, Mesas, Biblioteca e Packs são o mesmo painel da Busca. Parado, cada um mostra o que é dele;
+     quando a pessoa procura, o campo olha os cinco de uma vez, mais os geradores e os exemplos.
      ===================================================================== */
-  const TABS = [['', 'Mapas'], ['mesas', 'Mesas'], ['biblioteca', 'Biblioteca'], ['packs', 'Packs']];
+  const TABS = [['', 'Mapas'], ['publicados', 'Publicados'], ['mesas', 'Mesas'], ['biblioteca', 'Biblioteca'], ['packs', 'Packs']];
   const memories = {}; // o que estava sendo procurado em cada uma
   function page(tab, actions, body, find) {
     const nav = h('nav', 'mp-tabs', ...TABS.map(([id, label]) => {
@@ -493,16 +517,15 @@
       grid: { show: true, type: 'square', color: '#ffffff', alpha: 0.14, snap: true, unit: 1.5 },
       layers: [{ id: 'cena', name: 'Cenário' }, { id: 'tokens', name: 'Personagens' }, { id: 'segredos', name: 'Segredos', hidden: true }],
       floors: [{ id: 'f1', name: M.autoName(0), order: 0, rows, bg: '', ox: 0, oy: 0 }],
-      groups: [], items: []
+      groups: [], items: [], sources: ['blank']
     };
   }
   const mainFloor = (scene) => scene.floors.find((f) => f.id === scene.shown) || M.ground(scene);
   // Miniatura para o cartão, em WebP; navegador que não grava WebP manda JPEG
   function sceneThumb(scene) {
-    const f = mainFloor(scene);
-    const { cols, rows } = M.sizeOf(f);
+    const box = M.viewOf(scene);
     try {
-      const cv = M.snapshot(scene, f.id, Math.min(480 / cols, 300 / rows, 32), getImage, { noGrid: true });
+      const cv = M.snapshot(scene, mainFloor(scene).id, Math.min(480 / box.w, 300 / box.h, 32), getImage, { noGrid: true, box });
       for (const quality of [0.8, 0.6, 0.4]) {
         let data = cv.toDataURL('image/webp', quality);
         if (data.indexOf('data:image/webp') !== 0) data = cv.toDataURL('image/jpeg', quality);
@@ -511,13 +534,22 @@
     } catch (e) { /* imagem de outro site: o navegador não deixa copiar */ }
     return '';
   }
-  const sceneSize = (scene) => { const { cols, rows } = M.sizeOf(mainFloor(scene)); return cols + 'x' + rows + 'x' + new Set(scene.floors.map((f) => f.order)).size; };
+  // A medida do primeiro bloco, quantas alturas o mapa tem e, se for mais de um, quantos blocos
+  function sceneSize(scene) {
+    const blocks = M.blocksOf(scene);
+    return [blocks[0].w, blocks[0].h, new Set(scene.floors.map((f) => f.order)).size].concat(blocks.length > 1 ? blocks.length : []).join('x');
+  }
   // "40x30x2" vira "40 × 30 casas · 2 andares"
   function sizeOfCard(size) {
-    const [cols, rows, floors] = String(size || '').split('x').map(Number);
-    return floors ? cols + ' × ' + rows + ' casas · ' + ctx.plural(floors, 'andar', 'andares') : '';
+    const [cols, rows, floors, blocks] = String(size || '').split('x').map(Number);
+    return floors ? [cols + ' × ' + rows + ' casas', ctx.plural(floors, 'andar', 'andares')].concat(blocks > 1 ? blocks + ' blocos' : []).join(' · ') : '';
   }
-  const storeScene = (own, card, scene) => own.saveMap(Object.assign({}, card, { name: scene.name, thumb: sceneThumb(scene), size: sceneSize(scene) }), M.packScene(scene));
+  const FULL = 900000; // caracteres que as regras do banco aceitam num mapa do perfil
+  async function storeScene(own, card, scene) { // scene fora do espaço de trabalho (M.trim)
+    const body = M.packScene(scene);
+    if (body.length > FULL) throw fail('O desenho passou do que cabe num mapa só. Passe um bloco para outro mapa: ícone Blocos, Virar mapa.');
+    return own.saveMap(Object.assign({}, card, { name: scene.name, thumb: sceneThumb(scene), size: sceneSize(scene), by: scene.credit && scene.credit.by }), body);
+  }
   async function fetchScene(id) { // mapa salvo, já no formato de hoje
     const card = await bank.map(id);
     if (!card) throw fail('Este mapa não existe mais.');
@@ -536,8 +568,9 @@
     const withStar = (li) => { li.append(F.starOf(x)); return li; };
     if (x.type === 'meu') {
       const a = x.card;
-      return withStar(card(a, [sizeOfCard(a.size), a.folder, 'Salvo em ' + when(a.updatedAt)].filter(Boolean).join(' · '), open, [
-        ghost('Abrir mesa', async () => createTable(await fetchScene(a.id))),
+      return withStar(card(a, [sizeOfCard(a.size), a.by && 'Feito por ' + a.by, a.folder, 'Salvo em ' + when(a.updatedAt)].filter(Boolean).join(' · '), open, [
+        ghost('Abrir mesa', async () => kit.createTable(await fetchScene(a.id))),
+        ghost('Levar para a campanha', () => kit.toCampaign(a.name, () => fetchScene(a.id))),
         ghost('Duplicar', async () => { const scene = await fetchScene(a.id); await storeScene(bank, { folder: a.folder }, Object.assign(scene, { name: ('Cópia de ' + a.name).slice(0, 80) })); return again(); }),
         ghost('Pasta', async () => {
           const folders = Array.from(new Set((await bank.maps()).map((m) => m.folder).filter(Boolean)));
@@ -545,7 +578,8 @@
           if (v) { await bank.saveCard(a.id, { folder: v.folder }); return again(); }
         }),
         danger('Excluir', async () => {
-          if (!await ctx.askConfirm({ title: 'Excluir ' + a.name + '?', text: 'O mapa some do seu perfil em todos os aparelhos.', ok: 'Excluir' })) return;
+          const text = 'O mapa some do seu perfil em todos os aparelhos.' + (await bank.post(a.id) ? ' O que você publicou continua no ar: para tirar, abra ele em Publicados.' : '');
+          if (!await ctx.askConfirm({ title: 'Excluir ' + a.name + '?', text, ok: 'Excluir' })) return;
           await bank.removeMap(a.id);
           return again();
         })
@@ -565,10 +599,11 @@
         })
         : ghost('Tirar da lista', async () => { await bank.forgetTable(t.code); return again(); }));
     }
+    if (x.type === 'publicado') return kit.postCard(x);
     if (x.type === 'pack') return packCard(x.pack, { Meus: x.pack.public ? 'Publicado' : 'Só você vê', Oficial: x.pack.seed && x.pack.assets.length + ' itens' + (x.used ? ' · em uso' : '') }[x.src] || [x.pack.author && 'por ' + x.pack.author, x.used && 'em uso'].filter(Boolean).join(' · '));
     if (x.asset) {
       const a = x.asset;
-      return withStar(card(a, [F.TYPES[x.type].one, a.kind === 'token' ? a.data.cat : '', x.pack ? 'do pack ' + x.pack.name : a.folder].filter(Boolean).join(' · '), open, x.pack ? [ghost('Copiar', () => copyAsset(a))] : [
+      return withStar(card(a, [F.TYPES[x.type].one, a.kind === 'token' ? a.data.cat : '', x.pack ? 'do pack ' + x.pack.name : a.folder].filter(Boolean).join(' · '), open, x.pack ? [ghost('Copiar', () => copyAsset(a, x.pack))] : [
         a.kind === 'build' && ghost('Usar', () => kit.openPlace(kit.ownBuilding(a))),
         ghost('Pôr num pack', () => sendToPack(a)),
         danger('Excluir', async () => { if (await ctx.askConfirm({ title: 'Excluir ' + a.name + '?', text: 'Some da sua biblioteca. O que já está nos mapas continua lá.', ok: 'Excluir' })) { await bank.removeAsset(a.id); return again(); } })
@@ -580,26 +615,28 @@
     bank.use(x.id);
     if (x.type === 'meu') return ctx.go('mapas', 'mapa/' + x.card.id);
     if (x.type === 'exemplo') return kit.openPlace(x.def);
-    if (x.asset && x.pack) return copyAsset(x.asset);
+    if (x.type === 'publicado') return ctx.go('mapas', 'publicado/' + x.post.id);
+    if (x.asset && x.pack) return copyAsset(x.asset, x.pack);
     if (x.asset) return editAsset(x.asset).then(async (v) => { if (v) { await bank.saveAsset(v); again(); } });
     return ctx.go('mapas', 'novo/prontos/' + x.def.id);
   }
   // Resultado misturado sai em blocos, um por tipo; o do melhor resultado vem primeiro
-  const LISTS = { mesa: 'rows', pack: 'mp-packs' };
+  const LISTS = { mesa: 'rows', pack: 'mp-packs', publicado: 'mp-readies' };
   const byType = (list) => Array.from(new Set(list.map((x) => x.type))).map((t) => [kit.search.TYPES[t].name, list.filter((x) => x.type === t), LISTS[t]]);
   const byFolder = (list) => { const names = Array.from(new Set(list.map((x) => x.facts.pasta || ''))).sort((a, b) => a.localeCompare(b, 'pt-BR')); return names.map((f) => [names.length > 1 && (f || 'Sem pasta'), list.filter((x) => (x.facts.pasta || '') === f)]); };
-  /* o: { actions, before, get (a lista da tela), rest (o que aparece parado), sections, empty } */
+  /* o: { actions, before, get (a lista da tela), rest (o que aparece parado), order, more, sections, hint, empty, kind (o tipo da tela) } */
   function home(tab, o) {
     const F = kit.search;
     const again = () => home(tab, o);
     const known = async () => (await F.packs()).filter((x) => !x.initial || x.used); // os packs iniciais só aparecem na tela deles
     const sources = [['', F.myMaps], ['mesas', F.tables], ['biblioteca', F.library], ['packs', known]];
     const panel = F.panel({
-      memory: memories[tab] = memories[tab] || {}, hint: 'Buscar em mapas, mesas, biblioteca e packs', empty: o.empty,
-      types: ['meu', 'mesa', 'token', 'objeto', 'conjunto', 'construcao', 'pack', 'gerador', 'exemplo'], rest: o.rest,
-      sources: [{ when: 'now', get: o.get }].concat(sources.filter(([id]) => id !== tab).map(([, get]) => ({ when: 'use', get })), { when: 'use', get: F.generators }, { when: 'use', get: F.examples }),
+      memory: memories[tab] = memories[tab] || {}, hint: o.hint || 'Buscar em mapas, mesas, biblioteca e packs', empty: o.empty,
+      types: ['meu', 'publicado', 'mesa', 'token', 'objeto', 'conjunto', 'construcao', 'pack', 'gerador', 'exemplo'], rest: o.rest, order: o.order, more: o.more, folded: o.kind === 'publicado',
+      sources: [{ when: 'now', get: o.get }].concat(sources.filter(([id]) => id !== tab).map(([, get]) => ({ when: 'use', get })), { when: 'use', get: F.generators }, { when: 'use', get: F.examples },
+        { when: 'text', get: F.askPosts }, { when: 'marks', get: F.markedPosts }),
       draw: (x, act) => homeCard(x, act, again), act: (x) => openResult(x, again),
-      sections: (list, calm) => (calm ? o.sections || ((all) => [['', all, LISTS[o.kind]]]) : byType)(list),
+      sections: (list, calm) => (calm ? o.sections || ((all) => [['', all, LISTS[o.kind]]]) : byType)(calm || o.kind !== 'publicado' ? list : list.slice().sort((a, b) => (b.type === o.kind) - (a.type === o.kind))), // ali, os publicados vêm antes
       searching: (on) => root.classList.toggle('is-searching', on)
     });
     page(tab, o.actions, [o.before, panel.node].filter(Boolean), panel.top);
@@ -617,10 +654,39 @@
         ctx.toast('Importando o mapa...');
         const blob = await (await fetch(vtt.image)).blob();
         const scene = newScene(file.name.replace(/\.[^.]+$/, '').slice(0, 60), M.emptyRows(vtt.cols, vtt.rows));
+        scene.sources = ['file'];
         scene.floors[0].bg = await bank.addImage(await B.shrinkImage(blob, 2600, false));
         scene.items = vtt.lights.concat(vtt.walls).map((l, i) => Object.assign(l, { id: B.newId(), f: 'f1', l: 'cena', z: i }));
         await saveNewMap(scene);
       })]
+    });
+  }
+
+  /* Os mapas que as pessoas puseram no ar. A lista vem do banco em páginas, na ordem escolhida; o que a pessoa escreve
+     procura em todos */
+  const ORDERS = [['postedAt', 'Mais novos'], ['uses', 'Mais copiados'], ['mine', 'Só os meus']];
+  function homePosts() {
+    const F = kit.search;
+    const memory = memories.publicados = memories.publicados || {};
+    const by = memory.by || ORDERS[0][0];
+    const at = new Map(); // o lugar de cada um na lista
+    let last = null;
+    let ended = false;
+    async function next() {
+      const list = by === 'mine' ? (await bank.myPosts()).sort((a, b) => b.postedAt - a.postedAt) : await bank.posts(by, last);
+      ended = by === 'mine' || list.length < B.POSTS;
+      last = list[list.length - 1] || last;
+      list.forEach((p) => at.set('publicado:' + p.id, at.size));
+      return F.ofPosts(list);
+    }
+    const order = segmented('Mostrar', ORDERS, by, (v) => { memory.by = v; homePosts(); });
+    order.classList.add('mp-order');
+    order.firstChild.classList.add('visually-hidden');
+    home('publicados', {
+      kind: 'publicado', hint: 'Nome, lugar, etiqueta ou autor', rest: (x) => at.has(x.id), order: (list) => list.sort((a, b) => at.get(a.id) - at.get(b.id)),
+      get: () => { at.clear(); last = null; return next(); }, more: () => (ended ? null : next),
+      actions: [primary('Publicar um mapa', () => kit.pickMap('Publicar um mapa', (scene, a) => kit.publish(a.id, scene, { done: homePosts }), true)), order],
+      empty: by === 'mine' ? 'Você ainda não publicou nenhum mapa.' : 'Ninguém publicou um mapa ainda. O primeiro pode ser o seu.'
     });
   }
 
@@ -643,7 +709,7 @@
       if (!v) return;
       const def = ready.find((m) => 'pronto:' + m.id === v.map);
       const scene = def ? kit.sceneFrom(def.name, window.VORTEX_MAPAS_PRONTOS.compose(def, {})) : v.map ? await fetchScene(v.map) : newScene('', M.emptyRows(30, 20).map((r) => 'a'.repeat(r.length)));
-      await createTable(Object.assign(scene, { name: v.name }));
+      await kit.createTable(Object.assign(scene, { name: v.name }));
     });
     home('mesas', {
       kind: 'mesa', get: kit.search.tables, rest: (x) => x.type === 'mesa', actions: [create], before: form,
@@ -735,6 +801,7 @@
     const account = await bank.account();
     const p = await bank.pack(id);
     if (!p) { if (mine === turn) page('packs', [], [h('p', 'empty', 'Este pack não existe mais.')]); return; }
+    if (p.postedAt) { ctx.go('mapas', 'publicado/' + id); return; }
     const assets = await bank.assets(id);
     if (mine !== turn) return;
     const own = !p.seed && p.owner === account.owner;
@@ -762,10 +829,10 @@
     const panel = F.panel({
       hint: 'Buscar em ' + p.name, empty: 'Este pack ainda está vazio.', types: ['token', 'objeto', 'conjunto', 'construcao'],
       sources: [{ when: 'now', get: () => assets.map((a) => F.ofAsset(a, p)) }], sections: (list, calm) => (calm ? byFolder(list) : [['', list]]),
-      act: async (x) => { if (!own) return copyAsset(x.asset); const v = await editAsset(x.asset); if (v) { await bank.saveAsset(v, id); return again(); } },
+      act: async (x) => { if (!own) return copyAsset(x.asset, p); const v = await editAsset(x.asset); if (v) { await bank.saveAsset(v, id); return again(); } },
       draw(x, act) {
         const a = x.asset;
-        const li = card(a, [F.TYPES[x.type].one, a.kind === 'token' ? a.data.cat : '', a.folder].filter(Boolean).join(' · '), () => act(x), [own ? danger('Tirar', async () => { await bank.removeAsset(a.id, id); return again(); }) : ghost('Copiar', () => copyAsset(a))]);
+        const li = card(a, [F.TYPES[x.type].one, a.kind === 'token' ? a.data.cat : '', a.folder].filter(Boolean).join(' · '), () => act(x), [own ? danger('Tirar', async () => { await bank.removeAsset(a.id, id); return again(); }) : ghost('Copiar', () => copyAsset(a, p))]);
         li.append(F.starOf(x));
         return li;
       }
@@ -776,8 +843,9 @@
       assets.length > 6 ? panel.top : '', panel.node
     ]);
   }
-  async function copyAsset(a) {
-    await bank.saveAsset(Object.assign({}, a, { id: '' }));
+  async function copyAsset(a, pack) {
+    const theirs = a.kind === 'build' && !pack.mine && { data: Object.assign({}, a.data, { sources: ['pack/' + pack.id] }) }; // construção de outra pessoa continua anotada como dela
+    await bank.saveAsset(Object.assign({}, a, { id: '' }, theirs));
     ctx.toast(a.name + ' foi copiado para a sua biblioteca.');
   }
 
@@ -801,17 +869,17 @@
     try { draft = JSON.parse(localStorage.getItem(draftKey)); } catch (e) { /* rascunho ilegível: fica o salvo */ }
     const recovered = Boolean(draft && draft.at > asset.updatedAt);
     const from = recovered ? draft.data : asset.data;
-    const scene = M.openScene(from);
+    const scene = M.openScene(from, true);
     let dirty = recovered;
     let version = 0;
     let timer = 0;
-    const keepDraft = () => { try { localStorage.setItem(draftKey, '{"at":' + Date.now() + ',"data":' + M.packScene(scene) + '}'); } catch (e) { /* sem espaço: vale a nuvem */ } };
+    const keepDraft = () => { try { localStorage.setItem(draftKey, '{"at":' + Date.now() + ',"data":' + M.packScene(M.trim(scene)) + '}'); } catch (e) { /* sem espaço: vale a nuvem */ } };
     const flush = () => {
       clearTimeout(timer);
       if (!dirty) return saving;
       const at = version;
       ed.status('Salvando...');
-      saving = saving.catch(() => {}).then(() => storeScene(own, { id, folder: asset.folder }, scene)).then(() => {
+      saving = saving.catch(() => {}).then(() => storeScene(own, { id, folder: asset.folder }, M.trim(scene))).then(() => {
         if (at !== version) return; // mudou enquanto salvava: outro salvamento já está marcado
         dirty = false;
         localStorage.removeItem(draftKey);
@@ -830,126 +898,20 @@
     });
     const onHide = () => { if (dirty) { keepDraft(); flush(); } };
     window.addEventListener('pagehide', onHide);
-    editor = ed;
+    opened = ed;
     if (recovered) { ctx.toast('Recuperei as últimas mudanças deste aparelho.'); flush(); } else ed.status('Salvo');
-    if (!recovered && from.v !== 2) ctx.toast('Este mapa era do formato antigo e abriu com os materiais novos. O original só muda se você mexer em algo.');
+    if (!recovered && !(from.v >= 2)) ctx.toast('Este mapa era do formato antigo e abriu com os materiais novos. O original só muda se você mexer em algo.');
     if (kit.pending && kit.pending.map === id) ed.stamp(kit.pending.build); // construção escolhida na página Novo mapa
     kit.pending = null;
   }
 
-  /* Mesa: ajustes, andares, itens e rolagens são documentos separados, ouvidos ao vivo, e cada mudança
-     grava só o que mudou. Móveis e paredes traçadas do mestre vão junto com o andar, em props;
-     o que se mexe durante o jogo e o que os jogadores puseram tem um documento para cada. */
-  const SETTINGS = ['name', 'dark', 'back', 'grid', 'layers', 'groups', 'shown'];
-  const settingsOf = (scene) => Object.fromEntries(SETTINGS.map((k) => [k, scene[k]]));
-  const fixed = (it, owner) => (it.k === 'obj' || it.k === 'wall') && (!it.by || it.by === owner);
-  function floorDoc(scene, f, owner) {
-    const props = scene.items.filter((it) => it.f === f.id && fixed(it, owner)).map((it) => M.slimItem(it, ['f', 'by']));
-    const o = M.slimFloor(f);
-    return Object.assign({ bg: '', ox: 0, oy: 0 }, o, { id: undefined, rows: o.rows.join('\n'), props: JSON.stringify(props) });
-  }
-  // Operações do editor viram gravações. scene é a cena já mudada
-  function tableWrites(base, scene, owner, ops) {
-    const floors = new Set();
-    const writes = [];
-    const touch = (it) => { if (it && fixed(it, owner)) floors.add(it.f); };
-    ops.forEach((op) => {
-      if (op.t === 'floor') { if (op.after) floors.add(op.id); else writes.push({ path: base + '/floors/' + op.id, data: null }); }
-      if (op.t !== 'item') return;
-      touch(op.before);
-      touch(op.after);
-      if (op.after && !fixed(op.after, owner)) writes.push({ path: base + '/items/' + op.id, data: op.after });
-      else if (op.before && !fixed(op.before, owner)) writes.push({ path: base + '/items/' + op.id, data: null });
+  // Mesa pelo código (mapas-mesa.js). A de uma campanha abre na aba Mapa dela
+  function openTable(code, mine) {
+    opened = kit.openTable(code, {
+      alive: () => mine === turn, message,
+      campaign: (id) => ctx.go('campaign', id + '/mapa/' + code),
+      opened: (ed, scene, gm) => { bank.rememberTable({ code, name: scene.name, gm }).catch(report); }
     });
-    return scene.floors.filter((f) => floors.has(f.id)).map((f) => ({ path: base + '/floors/' + f.id, data: floorDoc(scene, f, owner) })).concat(writes);
-  }
-
-  async function createTable(from) {
-    const scene = B.clone(from);
-    scene.shown = mainFloor(scene).id;
-    scene.items.forEach((it) => { delete it.by; }); // tudo passa a ser de quem mestra
-    let code = '';
-    do { code = Array.from({ length: 6 }, () => ctx.CODE_ALPHABET[Math.floor(Math.random() * ctx.CODE_ALPHABET.length)]).join(''); } while (await bank.store.get('mapTables/' + code));
-    const { owner } = await bank.account();
-    const base = 'mapTables/' + code;
-    await bank.store.batch([{ path: base, data: Object.assign(settingsOf(scene), { v: 2, owner, createdAt: Date.now() }) }].concat(
-      tableWrites(base, scene, owner, scene.floors.map((f) => ({ t: 'floor', id: f.id, after: f })).concat(scene.items.map((it) => ({ t: 'item', id: it.id, after: it }))))));
-    await bank.rememberTable({ code, name: scene.name, gm: true });
-    ctx.go('mapas', code);
-  }
-
-  async function openTable(code, mine) {
-    message('Entrando na mesa...');
-    const { owner: me } = await bank.account();
-    if (mine !== turn) return;
-    const store = bank.store;
-    const base = 'mapTables/' + code;
-    const stops = [];
-    const live = { table: null, floors: null, items: null, rolls: null };
-    let ed = null;
-    let stale = false; // o que está gravado é de um formato antigo, e aqui aparece já convertido
-    let moved = {}; // quanto andaram os itens de cada andar na conversão: { id do andar: [dx, dy] }
-    const stop = () => { stops.forEach((f) => f()); stops.length = 0; };
-    const quit = (text) => { stop(); if (mine !== turn) return; if (ed) { ed.destroy(); editor = null; ctx.fullScreen(false); } message(text); };
-    const onFail = (err) => quit(friendly(err));
-    // Lê um documento de andar. O que não mudou continua sendo o mesmo objeto, para não redesenhar o andar
-    const read = new Map(); // id: { rows, grid, props, items }
-    const openFloor = (d) => {
-      const old = read.get(d.id) || {};
-      const props = d.props || '[]';
-      const now = { rows: d.rows, grid: old.rows === d.rows ? old.grid : d.rows.split('\n'), props, items: old.props === props ? old.items : JSON.parse(props).map((o) => M.fullItem(o, { f: d.id })) };
-      read.set(d.id, now);
-      const f = Object.assign({}, d, { rows: now.grid });
-      delete f.props;
-      return f;
-    };
-    const join = () => {
-      const props = live.floors.flatMap((f) => read.get(f.id).items);
-      const known = new Set(props.map((it) => it.id));
-      let scene = Object.assign(settingsOf(live.table), { floors: live.floors, items: props.concat(live.items.filter((it) => !known.has(it.id))) });
-      // o piso de hoje usa letra minúscula, e o antigo nunca usou: vale o chão, se o ajuste da mesa chegar um instante depois
-      const legacy = live.table.v !== 2 && !live.floors.some((f) => /[a-z]/.test(f.rows.join('')));
-      let border = 0; // casas que a conversão abriu em volta do mapa
-      if (legacy) { scene = M.upgrade(Object.assign(scene, { theme: live.table.theme })); border = (scene.floors[0].rows.length - live.floors[0].rows.length) / 2; }
-      const done = M.tidy(Object.assign(scene, { v: 2, back: scene.back || '' }));
-      stale = legacy || done.changed;
-      moved = Object.fromEntries(live.floors.map((f) => [f.id, (done.moved[f.id] || [0, 0]).map((n) => n + border)]));
-      return done.scene;
-    };
-    // Mesa do formato antigo: quem mestra grava tudo convertido, de uma vez, ao abrir
-    const convert = (scene) => store.batch(
-      tableWrites(base, scene, me, scene.floors.map((f) => ({ t: 'floor', id: f.id, after: f })).concat(scene.items.map((it) => ({ t: 'item', id: it.id, after: it }))))
-        .concat({ path: base, data: Object.assign(settingsOf(scene), { v: 2, owner: live.table.owner, createdAt: live.table.createdAt || Date.now() }) })
-        .concat(scene.items.filter((it) => fixed(it, me) && live.items.some((d) => d.id === it.id)).map((it) => ({ path: base + '/items/' + it.id, data: null }))));
-    const sync = () => {
-      if (mine !== turn || !live.table || !live.floors || !live.floors.length || !live.items) return;
-      const scene = join();
-      if (ed) { ed.sync(scene); return; }
-      const owner = live.table.owner;
-      const gm = owner === me;
-      bank.rememberTable({ code, name: scene.name, gm }).catch(report);
-      if (gm && stale) convert(scene).catch(report);
-      ed = editor = kit.createEditor({
-        kind: 'table', id: code, gm, scene, me,
-        async persist(ops, now) {
-          const patch = Object.assign({}, ...ops.filter((op) => op.t === 'set').map((op) => op.after));
-          const back = (it) => { const [dx, dy] = (it && moved[it.f]) || [0, 0]; return dx || dy ? Object.assign({}, it, { x: it.x - dx, y: it.y - dy }) : it; }; // quem joga grava na medida que está guardada
-          const writes = gm ? tableWrites(base, now, owner, ops) : ops.filter((op) => op.t === 'item').map((op) => ({ path: base + '/items/' + op.id, data: back(op.after) }));
-          if (Object.keys(patch).length) writes.unshift({ path: base, data: patch, merge: true }); // tudo num lote: o andar e a estrutura dele chegam juntos
-          if (writes.length) await store.batch(writes);
-        },
-        roll: (r, who) => store.set(base + '/rolls/' + B.newId(), { by: ctx.profile().name || 'Alguém', who: who || '', label: r.label, detail: r.detail, total: r.total, flag: r.flag || '', at: Date.now() }),
-        close: stop
-      });
-      if (live.rolls) ed.rolls(live.rolls);
-    };
-    stops.push(
-      store.watch(base, (d) => { if (!d) { quit(ed ? 'O mestre excluiu esta mesa.' : 'Não existe mesa com o código ' + code + '. Confira com o mestre.'); return; } live.table = d; sync(); }, onFail),
-      store.watchList(base + '/floors', null, (list) => { live.floors = list.map(openFloor).sort((a, b) => a.order - b.order); sync(); }, onFail),
-      store.watchList(base + '/items', null, (list) => { live.items = list; sync(); }, onFail),
-      store.watchList(base + '/rolls', { order: ['at', 'desc'], limit: 30 }, (list) => { live.rolls = list; if (ed) ed.rolls(list); }, onFail)
-    );
-    editor = { destroy: stop, draw() {} }; // sair antes de a mesa abrir também para de ouvir
   }
 
   /* =====================================================================
@@ -972,35 +934,55 @@
   }
   function leave() {
     turn++;
-    if (editor) { const e = editor; editor = null; e.destroy(); }
+    if (opened) { const e = opened; opened = null; e.destroy(); }
     if (bank) bank.saveMarks();
     root.classList.remove('is-searching');
     ctx.fullScreen(false);
   }
+  function openBank() { // o banco de quem está no perfil
+    const { code } = ctx.profile();
+    const cloud = ctx.db().mode === 'firebase';
+    const key = (cloud ? 'fb/' : 'local/') + code;
+    if (key !== bankKey) { bankKey = key; bank = B.createBank(cloud ? B.cloudStore(window.firebase.firestore()) : B.localStore(), code); }
+  }
+  // O que é preciso para mostrar um mapa em qualquer tela do site: o banco e os arquivos de PARTS
+  async function ready() {
+    openBank();
+    await loadParts();
+    return kit;
+  }
+  async function removeTables(codes) { // apaga essas mesas, sem precisar dos arquivos de PARTS
+    openBank();
+    for (const code of codes) await bank.removeTable(code);
+  }
+  async function tokenOn(code, charId) { // o token desta ficha nessa mesa, à vista de todos: '' se não há. Também sem PARTS
+    openBank();
+    const [it] = await bank.store.list('mapTables/' + code + '/items', { where: ['char', charId], limit: 1 });
+    return it && !it.hidden ? it.id : '';
+  }
   async function show(param) {
     const mine = ++turn;
-    const profile = ctx.profile();
-    if (!profile) {
+    if (!ctx.profile()) {
       const go = primary('Entrar ou criar perfil', () => ctx.openLogin(['mapas'].concat(param || [])));
       root.replaceChildren(h('div', 'screen__head', h('h1', '', 'Mapas')), h('div', 'block', h('h2', 'block__title', 'Entre no perfil para usar os mapas'), h('p', 'block__hint', 'Os mapas ficam guardados no seu perfil. Com o mesmo código de até 6 dígitos, você abre eles em qualquer aparelho.'), go));
       return;
     }
-    const cloud = ctx.db().mode === 'firebase';
-    const key = (cloud ? 'fb/' : 'local/') + profile.code;
-    if (key !== bankKey) { bankKey = key; bank = B.createBank(cloud ? B.cloudStore(window.firebase.firestore()) : B.localStore(), profile.code); }
     const [part, id, more] = (param || '').split('/');
     try {
-      if (!window.VORTEX_MAPAS_ARTE || !kit.createEditor) { message('Carregando...'); await loadParts(); }
+      if (!kit.createEditor) message('Carregando...');
+      await ready();
       if (part !== 'mapa' && part !== 'pack') await saving.catch(() => {}); // a lista já mostra o que acabou de ser salvo
       await bank.account(); // favoritos e recentes vêm dela
       if (mine !== turn) return;
       if (part === 'mapa' && id) await openMap(id, mine);
       else if (part === 'novo') await kit.newPage(id || '', more);
+      else if (part === 'publicado' && id) await kit.postPage(id, { alive: () => mine === turn, search: (text) => { memories.publicados = { text }; ctx.go('mapas', 'publicados'); } });
+      else if (part === 'publicados') homePosts();
       else if (part === 'pack' && id) await packPage(id, mine);
       else if (part === 'mesas') homeTables();
       else if (part === 'biblioteca') homeLibrary();
       else if (part === 'packs') homePacks();
-      else if (part && TABLE_CODE.test(part.toUpperCase())) await openTable(part.toUpperCase(), mine);
+      else if (part && TABLE_CODE.test(part.toUpperCase())) openTable(part.toUpperCase(), mine);
       else if (part) { page('', [], [h('p', 'empty', 'Não existe mesa com esse código. Ele tem 6 letras e números.')]); }
       else homeMaps();
     } catch (err) {
@@ -1019,12 +1001,12 @@
     set(on) { motion.chosen = on ? 'on' : 'off'; try { localStorage.setItem(MOTION_KEY, motion.chosen); } catch (e) { /* vale até fechar */ } }
   };
 
-  // O que mapas-novo.js e mapas-editor.js usam daqui. Eles põem sceneFrom, newPage, createEditor e o resto do que fazem
+  // O que os outros arquivos usam daqui. Eles põem sceneFrom, newPage, openTable, createEditor e o resto do que fazem
   const kit = {
     get ctx() { return ctx; }, get h() { return h; }, get root() { return root; }, get bank() { return bank; },
     pending: null, // construção que espera um mapa abrir: { map, build }
     motion, num, same, plain, fail, report, run, icon, button, primary, ghost, danger, iconButton, field, textInput, numberInput, slider, colorInput, select, check, row, refill, segmented, group, swatches, tiles,
-    pickFiles, pickImage, getImage, pieceThumb, figureThumb, materialThumb, assetThumb, metres, sizeText, sizeOfCard, friendly, modal, ask, soon, itemForm, loading, newScene, mainFloor, sceneThumb, saveNewMap, storeScene, fetchScene, createTable, settingsOf
+    pickFiles, pickImage, getImage, pieceThumb, figureThumb, materialThumb, assetThumb, metres, sizeText, sizeOfCard, friendly, modal, ask, soon, pressed: () => pressing, itemForm, loading, newScene, mainFloor, sceneThumb, sceneSize, saveNewMap, storeScene, fetchScene, card, editors
   };
-  window.VORTEX_MAPAS = { init, show, leave, kit };
+  window.VORTEX_MAPAS = { init, show, leave, ready, removeTables, tokenOn, kit };
 })();
