@@ -1,7 +1,7 @@
 /* =====================================================================
    VORTEX | mapas-motor.js
-   Motor da aba Mapas: casas, conversão dos mapas antigos, geradores, geometria
-   dos itens, luz e desenho da cena num <canvas>. Não mexe na tela nem no banco
+   Motor da aba Mapas: casas, conversão dos mapas antigos, geometria dos itens,
+   luz e desenho da cena num <canvas>. Não mexe na tela nem no banco
    (mapas.js) e não tem arte: pisos, paredes e peças estão em mapas-arte.js.
 
    Tudo é medido em casas. Uma cena é:
@@ -12,8 +12,8 @@
    Item:  { id, k, f: andar, l: camada, z, x, y, ... }   x e y são o centro
      k: 'obj' | 'door' | 'wall' (parede traçada) | 'token' | 'light' | 'line' | 'rect' | 'circle' | 'entry'
      a: qual peça do acervo (obj e door) · look: qual boneco do acervo (token), com dye, as cores dele. rot diz para onde ele olha: 0 é para baixo
-   Índice: 1 Casas · 2 Mapas antigos · 3 Geradores · 4 Itens · 5 Girar, espelhar e medir
-           6 Guardar · 7 Grade · 8 Imagens · 9 Luz · 10 Desenho da cena · 11 Dungeondraft · 12 Dados
+   Índice: 1 Casas · 2 Mapas antigos · 3 Itens · 4 Girar, espelhar e medir · 5 Guardar
+           6 Grade · 7 Imagens · 8 Luz · 9 Desenho da cena · 10 Dungeondraft · 11 Dados
    ===================================================================== */
 (function () {
   'use strict';
@@ -36,6 +36,7 @@
   const sizeOf = (floor) => ({ cols: floor.rows[0].length, rows: floor.rows.length });
   const toGrid = (rows) => rows.map((r) => r.split(''));
   const toRows = (grid) => grid.map((r) => r.join(''));
+  const SIDES = [[1, 0], [0, 1], [-1, 0], [0, -1]];
   const cellAt = (rows, x, y) => (y >= 0 && y < rows.length && x >= 0 && x < rows[0].length ? rows[y][x] : '');
 
   // Pinta um retângulo de casas; os cantos podem vir em qualquer ordem
@@ -47,6 +48,8 @@
     const bottom = Math.max(y0, y1);
     return rows.map((r, y) => (y < top || y > bottom ? r : r.slice(0, left) + c.repeat(right - left + 1) + r.slice(right + 1)));
   }
+  // Só a borda do retângulo
+  const strokeRect = (rows, x0, y0, x1, y1, c) => [[x0, y0, x1, y0], [x0, y1, x1, y1], [x0, y0, x0, y1], [x1, y0, x1, y1]].reduce((out, q) => fillRect(out, ...q, c), rows);
   // Pinta do ponto a ao b com um pincel de lado size, sem falhas quando o mouse corre
   function paintLine(rows, a, b, size, c) {
     const steps = Math.max(Math.abs(b.x - a.x), Math.abs(b.y - a.y), 1);
@@ -59,14 +62,44 @@
     }
     return out;
   }
-  // Parede em volta: o vazio que encosta no piso recém-pintado vira parede. before é como estava antes
-  function wallAround(before, rows, wall) {
+  // O lado de fora do mapa, casa a casa: o vazio e todo piso que chega à borda sem trocar de material
+  function outsideOf(rows) {
+    const [w, hh] = [rows[0].length, rows.length];
+    const out = new Uint8Array(w * hh);
+    const todo = [];
+    const visit = (x, y, ch) => { const i = y * w + x; if (!out[i] && rows[y][x] === ch && !isWall(ch)) { out[i] = 1; todo.push(i); } };
+    rows.forEach((line, y) => { for (let x = 0; x < w; x++) if (line[x] === EMPTY || !x || !y || x === w - 1 || y === hh - 1) visit(x, y, line[x]); });
+    while (todo.length) {
+      const i = todo.pop();
+      const [x, y] = [i % w, Math.floor(i / w)];
+      SIDES.forEach(([dx, dy]) => { if (cellAt(rows, x + dx, y + dy)) visit(x + dx, y + dy, rows[y][x]); });
+    }
+    return out;
+  }
+  /* Parede em volta: o que é lado de fora e encosta no piso recém-pintado vira parede. Outro cômodo continua aberto, para
+     um corredor poder entrar nele. before é como estava antes, e outside, o outsideOf dele */
+  function wallAround(before, rows, wall, outside) {
     const grid = toGrid(rows);
+    const w = rows[0].length;
     rows.forEach((line, y) => {
       if (line === before[y]) return;
       for (let x = 0; x < line.length; x++) {
         if (line[x] === before[y][x] || !isFloor(line[x])) continue;
-        for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) if (cellAt(rows, x + dx, y + dy) === EMPTY) grid[y + dy][x + dx] = wall;
+        for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) if (cellAt(rows, x + dx, y + dy) && rows[y + dy][x + dx] !== line[x] && outside[(y + dy) * w + x + dx]) grid[y + dy][x + dx] = wall;
+      }
+    });
+    return toRows(grid);
+  }
+  // Parede apagada: em cada casa que mudou, a parede dá lugar ao piso mais comum em volta. O resto fica como estava
+  function unwall(before, rows) {
+    const grid = toGrid(before);
+    rows.forEach((line, y) => {
+      if (line === before[y]) return;
+      for (let x = 0; x < line.length; x++) {
+        if (line[x] === before[y][x] || !isWall(before[y][x])) continue;
+        const near = {};
+        for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) { const ch = (grid[y + dy] || [])[x + dx]; if (isFloor(ch)) near[ch] = (near[ch] || 0) + 1; }
+        grid[y][x] = Object.keys(near).sort((a, b) => near[b] - near[a])[0] || EMPTY;
       }
     });
     return toRows(grid);
@@ -170,156 +203,7 @@
     return o;
   }
 
-  /* ---------- 3. GERADORES (a mesma semente dá sempre o mesmo mapa) ----------
-     Trabalham com letras próprias ('#' piso, 'D' porta, 'S' escada, '~' poça); dress() troca pelos materiais escolhidos. */
-  function randomFrom(seed) { // xorshift de 32 bits
-    let s = (Math.imul(seed | 0, 2654435761) ^ 0x9e3779b9) | 0 || 1;
-    const next = () => { s ^= s << 13; s ^= s >>> 17; s ^= s << 5; return (s >>> 0) / 4294967296; };
-    for (let i = 0; i < 8; i++) next();
-    return { next, int: (min, max) => min + Math.floor(next() * (max - min + 1)) };
-  }
-  const SIDES = [[1, 0], [0, 1], [-1, 0], [0, -1]];
-
-  // Masmorra: salas espalhadas, cada uma ligada à mais próxima já ligada, com alguns atalhos
-  function dungeon(cols, rows, seed, opts) {
-    const rnd = randomFrom(seed);
-    const g = toGrid(emptyRows(cols, rows));
-    const rooms = [];
-    for (let i = 0; i < 600 && rooms.length < opts.rooms; i++) {
-      const w = rnd.int(3, clamp(Math.floor(cols / 3), 3, 10));
-      const h = rnd.int(3, clamp(Math.floor(rows / 3), 3, 8));
-      if (cols - w - 1 < 1 || rows - h - 1 < 1) continue;
-      const x = rnd.int(1, cols - w - 1);
-      const y = rnd.int(1, rows - h - 1);
-      if (rooms.some((r) => x < r.x + r.w + 2 && x + w + 2 > r.x && y < r.y + r.h + 2 && y + h + 2 > r.y)) continue;
-      rooms.push({ x, y, w, h, cx: x + (w >> 1), cy: y + (h >> 1) });
-    }
-    const owner = new Map(); // célula -> sala
-    rooms.forEach((r, i) => {
-      for (let y = r.y; y < r.y + r.h; y++) for (let x = r.x; x < r.x + r.w; x++) { g[y][x] = '#'; owner.set(x + ',' + y, i); }
-    });
-    const dig = (x, y) => { if (g[y][x] === EMPTY) g[y][x] = '#'; };
-    const corridor = (a, b) => {
-      const horizontalFirst = rnd.next() < 0.5;
-      const kx = horizontalFirst ? a.cy : b.cy;
-      const ky = horizontalFirst ? b.cx : a.cx;
-      for (let x = Math.min(a.cx, b.cx); x <= Math.max(a.cx, b.cx); x++) dig(x, kx);
-      for (let y = Math.min(a.cy, b.cy); y <= Math.max(a.cy, b.cy); y++) dig(ky, y);
-    };
-    const dist = (a, b) => Math.abs(a.cx - b.cx) + Math.abs(a.cy - b.cy);
-    const linked = rooms.slice(0, 1);
-    const left = rooms.slice(1);
-    while (left.length) {
-      let best = null;
-      left.forEach((r) => linked.forEach((o) => { const d = dist(r, o); if (!best || d < best.d) best = { r, o, d }; }));
-      corridor(best.o, best.r);
-      linked.push(best.r);
-      left.splice(left.indexOf(best.r), 1);
-    }
-    for (let i = 0; i < Math.floor(rooms.length / 4); i++) corridor(rooms[rnd.int(0, rooms.length - 1)], rooms[rnd.int(0, rooms.length - 1)]);
-
-    // porta: corredor com parede dos dois lados, colado numa sala
-    for (let y = 1; y < rows - 1; y++) {
-      for (let x = 1; x < cols - 1; x++) {
-        if (g[y][x] !== '#' || owner.has(x + ',' + y)) continue;
-        const room = (dx, dy) => owner.has((x + dx) + ',' + (y + dy));
-        const wall = (dx, dy) => g[y + dy][x + dx] === EMPTY;
-        const along = (wall(-1, 0) && wall(1, 0) && (room(0, -1) || room(0, 1))) || (wall(0, -1) && wall(0, 1) && (room(-1, 0) || room(1, 0)));
-        const doorNear = SIDES.some(([dx, dy]) => g[y + dy][x + dx] === 'D');
-        if (along && !doorNear && rnd.next() < 0.75) g[y][x] = 'D';
-      }
-    }
-    if (rooms.length > 1) { // escadas nas duas salas mais distantes
-      let far = null;
-      rooms.forEach((a) => rooms.forEach((b) => { const d = dist(a, b); if (!far || d > far.d) far = { a, b, d }; }));
-      g[far.a.cy][far.a.cx] = 'S';
-      g[far.b.cy][far.b.cx] = 'S';
-    }
-    return toRows(g);
-  }
-
-  function regions(g) { // grupos de células de piso ligadas, do maior para o menor
-    const seen = g.map((r) => r.map(() => false));
-    const out = [];
-    g.forEach((r, y0) => r.forEach((c, x0) => {
-      if (c === EMPTY || seen[y0][x0]) return;
-      const cells = [[x0, y0]];
-      seen[y0][x0] = true;
-      for (let i = 0; i < cells.length; i++) {
-        SIDES.forEach(([dx, dy]) => {
-          const x = cells[i][0] + dx;
-          const y = cells[i][1] + dy;
-          if (g[y] && g[y][x] !== EMPTY && g[y][x] !== undefined && !seen[y][x]) { seen[y][x] = true; cells.push([x, y]); }
-        });
-      }
-      out.push(cells);
-    }));
-    return out.sort((a, b) => b.length - a.length);
-  }
-
-  // Caverna: ruído suavizado, só com a maior galeria. Se sair pequena, tenta outra semente derivada.
-  function cave(cols, rows, seed, opts) {
-    let best = [];
-    let rnd = null;
-    for (let attempt = 0; attempt < 8 && best.length < cols * rows * 0.35; attempt++) {
-      const r = randomFrom(seed + attempt * 7919);
-      let g = toGrid(emptyRows(cols, rows)).map((line, y) => line.map((_, x) => (x && y && x < cols - 1 && y < rows - 1 && r.next() > 0.42 ? '#' : EMPTY)));
-      for (let pass = 0; pass < 5; pass++) {
-        g = g.map((line, y) => line.map((c, x) => {
-          if (!x || !y || x === cols - 1 || y === rows - 1) return EMPTY;
-          let walls = 0;
-          for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) if ((dx || dy) && g[y + dy][x + dx] === EMPTY) walls++;
-          return walls > 4 ? EMPTY : walls < 4 ? '#' : c;
-        }));
-      }
-      const biggest = regions(g)[0] || [];
-      if (biggest.length > best.length || !rnd) { best = biggest; rnd = r; }
-    }
-    const out = toGrid(emptyRows(cols, rows));
-    best.forEach(([x, y]) => { out[y][x] = '#'; });
-    if (opts.water && best.length) { // poças que se espalham a partir de um ponto
-      for (let pool = rnd.int(1, 3); pool > 0; pool--) {
-        const cells = [best[rnd.int(0, best.length - 1)]];
-        for (let n = rnd.int(10, 30); n > 0; n--) {
-          const [x, y] = cells[rnd.int(0, cells.length - 1)];
-          out[y][x] = '~';
-          const [dx, dy] = SIDES[rnd.int(0, 3)];
-          if (out[y + dy][x + dx] !== EMPTY) cells.push([x + dx, y + dy]);
-        }
-      }
-    }
-    return toRows(out);
-  }
-
-  // Labirinto: corredores de uma célula, um caminho só entre dois pontos
-  function maze(cols, rows, seed) {
-    const rnd = randomFrom(seed);
-    const g = toGrid(emptyRows(cols, rows));
-    const w = (cols - 1) >> 1;
-    const hh = (rows - 1) >> 1;
-    const trail = [[0, 0]];
-    g[1][1] = '#';
-    while (trail.length) {
-      const [x, y] = trail[trail.length - 1];
-      const open = SIDES.filter(([dx, dy]) => x + dx >= 0 && y + dy >= 0 && x + dx < w && y + dy < hh && g[1 + (y + dy) * 2][1 + (x + dx) * 2] === EMPTY);
-      if (!open.length) { trail.pop(); continue; }
-      const [dx, dy] = open[rnd.int(0, open.length - 1)];
-      g[1 + y * 2 + dy][1 + x * 2 + dx] = '#';
-      g[1 + (y + dy) * 2][1 + (x + dx) * 2] = '#';
-      trail.push([x + dx, y + dy]);
-    }
-    g[1][1] = 'S';
-    g[1 + (hh - 1) * 2][1 + (w - 1) * 2] = 'S';
-    return toRows(g);
-  }
-
-  const GENERATORS = [
-    { id: 'dungeon', name: 'Masmorra', make: dungeon, floor: 'j', wall: 'D' },
-    { id: 'cave', name: 'Caverna', make: cave, floor: 'k', wall: 'F' },
-    { id: 'maze', name: 'Labirinto', make: maze, floor: 'f', wall: 'B' }
-  ];
-
-  /* ---------- 4. ITENS ---------- */
+  /* ---------- 3. ITENS ---------- */
   const tokenRadius = (it) => (it.size || 1) * 0.45;
   // Para onde um boneco olha depois de andar (dx, dy): uma de oito direções
   const facing = (dx, dy) => (Math.round(Math.atan2(-dx, dy) / (Math.PI / 4)) * 45 + 360) % 360;
@@ -414,7 +298,7 @@
     return Object.assign(it, extra);
   }
 
-  /* ---------- 5. GIRAR, ESPELHAR E MEDIR ---------- */
+  /* ---------- 4. GIRAR, ESPELHAR E MEDIR ---------- */
   const round2 = (v) => Math.round(v * 100) / 100;
   const flipItem = (it, W) => { // W: largura do pedaço; 0 espelha em volta do centro
     const o = Object.assign({}, it, { x: round2(W - it.x) });
@@ -502,7 +386,7 @@
     return { x, y, w: clamp(b.x1, 0, rows[0].length) - x, h: clamp(b.y1, 0, rows.length) - y };
   }
 
-  /* ---------- 6. GUARDAR ----------
+  /* ---------- 5. GUARDAR ----------
      O que vai para o banco sai enxuto: a peça do acervo já sabe o próprio nome e tamanho. */
   function slimItem(it, drop) {
     const o = Object.assign({}, it);
@@ -532,7 +416,7 @@
     return Object.assign({}, data, { floors, items });
   }
 
-  /* ---------- 7. GRADE ---------- */
+  /* ---------- 6. GRADE ---------- */
   const HEX_ROW = Math.sqrt(3) / 2; // distância entre fileiras de hexágonos de largura 1
   function hexCenter(x, y) {
     const near = Math.floor(y / HEX_ROW - 0.5);
@@ -553,7 +437,7 @@
     return { x: fit(x, w), y: fit(y, h) };
   }
 
-  /* ---------- 8. IMAGENS ----------
+  /* ---------- 7. IMAGENS ----------
      Os itens guardam uma referência ("img:ID" ou um endereço). load(ref) busca o conteúdo. */
   function imageCache(load, onReady) {
     const cache = new Map();
@@ -573,7 +457,7 @@
     };
   }
 
-  /* ---------- 9. LUZ ----------
+  /* ---------- 8. LUZ ----------
      A luz para na parede. Cada parede é uma linha que passa no meio da casa, então metade do topo dela acende. */
   // walls: o que blockersOf() devolve. Devolve [[x0, y0, x1, y1], ...] para uma luz (ou um olho) em lx, ly
   function wallLines(walls, lx, ly, x0, y0, x1, y1) {
@@ -678,7 +562,7 @@
     return cv;
   }
 
-  /* ---------- 10. DESENHO DA CENA ---------- */
+  /* ---------- 9. DESENHO DA CENA ---------- */
   const rgba = (hex, a) => 'rgba(' + parseInt(hex.slice(1, 3), 16) + ',' + parseInt(hex.slice(3, 5), 16) + ',' + parseInt(hex.slice(5, 7), 16) + ',' + a + ')';
   const seedOf = (it) => { if (it.seed !== undefined) return it.seed; let n = 7; const s = String(it.id || it.a || ''); for (let i = 0; i < s.length; i++) n = (n * 31 + s.charCodeAt(i)) % 9973; return n; };
 
@@ -1151,7 +1035,7 @@
     return cv;
   }
 
-  /* ---------- 11. IMPORTAR DO DUNGEONDRAFT (Universal VTT: .dd2vtt, .uvtt, .df2vtt) ----------
+  /* ---------- 10. IMPORTAR DO DUNGEONDRAFT (Universal VTT: .dd2vtt, .uvtt, .df2vtt) ----------
      Vem a imagem, as luzes e as linhas de visão. As linhas viram paredes traçadas que só quem mestra vê. */
   function readVtt(text) {
     let data;
@@ -1173,7 +1057,7 @@
     };
   }
 
-  /* ---------- 12. DADOS ---------- */
+  /* ---------- 11. DADOS ---------- */
   // "2d6+3", "d20", "1d8 + 2d4 - 1". Devolve { total, detail } ou null se não entender.
   function rollDice(text) {
     const clean = String(text).replace(/\s+/g, '').toLowerCase();
@@ -1192,8 +1076,8 @@
   }
 
   window.VORTEX_MAPAS_MOTOR = {
-    EMPTY, MIN_SIDE, MAX_SIDE, MAX_FLOORS, LIMITS, GENERATORS,
-    clamp, isFloor, isWall, defOf, emptyRows, sizeOf, cellAt, fillRect, paintLine, wallAround, flood, dress, upgrade, fromEmoji, randomFrom,
+    EMPTY, MIN_SIDE, MAX_SIDE, MAX_FLOORS, LIMITS,
+    clamp, isFloor, isWall, defOf, emptyRows, sizeOf, cellAt, fillRect, strokeRect, paintLine, outsideOf, wallAround, unwall, flood, dress, upgrade, fromEmoji,
     looksWall, tokenRadius, figureOf, facing, spanOf, boundsOf, hits, lineFrom, sortedItems, structureFrom, doorCells, pieceItem, turnItems, turnPart, turnScene, alignStairs, reframe, contentBox,
     fitSide, slimItem, fullItem, packScene, openScene, snap, imageCache, createPainter, snapshot, drawItem, readVtt, rollDice
   };

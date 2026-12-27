@@ -26,7 +26,7 @@
   const CELLS = ['1 casa', '2 casas', '3 ou 4 casas', '5 casas ou mais'];
   const cellsOf = (w, hh) => { const n = Math.ceil(w) * Math.ceil(hh); return CELLS[n <= 1 ? 0 : n === 2 ? 1 : n <= 4 ? 2 : 3]; };
   const SIZES = ['Pequeno', 'Médio', 'Grande', 'Enorme'];
-  const sizeOf = (cols, rows) => { const n = cols * rows; return SIZES[n <= 300 ? 0 : n <= 600 ? 1 : n <= 1200 ? 2 : 3]; }; // os mesmos nomes dos atalhos de Dimensões
+  const sizeOf = (cols, rows) => { const n = cols * rows; return SIZES[n <= 300 ? 0 : n <= 600 ? 1 : n <= 1200 ? 2 : 3]; }; // os mesmos nomes dos cartões de tamanho
   const COVER = ['Nenhuma', 'Parcial', 'Meia', 'Completa'];
   const BLOCKS = ['Passo', 'Visão', 'Luz', 'Tiro'];
   const blocksOf = (b) => ['move', 'sight', 'light', 'shot'].map((k, i) => (b[k] ? BLOCKS[i] : '')).filter(Boolean);
@@ -45,8 +45,9 @@
     personagem: { name: 'Personagens', one: 'Personagem', facets: [['especime', 'Espécime'], ['origem', 'Origem']] },
     item: { name: 'Itens da Oficina', one: 'Item', line: 'categoria', facets: [['categoria', 'Categoria']], site: (title) => S.itemKinds().filter((k) => !title || kindName(k) === title) },
     conjunto: { name: 'Conjuntos', one: 'Conjunto', facets: [FOLDER] },
-    construcao: { name: 'Construções', one: 'Construção', facets: PLACE.concat([FOLDER]) },
-    mapa: { name: 'Mapas prontos', one: 'Mapa pronto', line: 'ambiente', facets: PLACE },
+    gerador: { name: 'Geradores', one: 'Gerador', facets: [PLACE[0], PLACE[3]] },
+    construcao: { name: 'Construções', one: 'Construção', facets: [PLACE[1], PLACE[2], FOLDER] },
+    exemplo: { name: 'Exemplos', one: 'Exemplo', line: 'ambiente', facets: PLACE },
     meu: { name: 'Meus mapas', one: 'Mapa', facets: [FOLDER, PLACE[1], PLACE[2], ['edicao', 'Última edição', EDITED]] },
     mesa: { name: 'Mesas', one: 'Mesa', facets: [['papel', 'Você', ['Mestra', 'Joga']]] },
     pack: { name: 'Packs', one: 'Pack', facets: [['tema', 'Tema'], ['uso', 'Em uso', YES]] },
@@ -130,26 +131,26 @@
     return mine.map((a) => ofAsset(a)).concat(rest.flatMap((list, i) => list.map((a) => ofAsset(a, packs[i]))));
   }
 
-  // Mapas prontos e construções. O texto leva o que há dentro: procurar "tanque" acha os lugares com tanque
+  // Geradores e exemplos. O texto dos exemplos leva o que há dentro: procurar "tanque" acha os lugares com tanque
   const scenes = new Map();
   function sceneOf(def) { // montado uma vez só
     if (!scenes.has(def)) { const got = R.compose(def, {}); scenes.set(def, { got, scene: K.sceneFrom(def.name, got) }); }
     return scenes.get(def);
   }
-  function ofPlace(type, def, o) {
+  function ofPlace(def) {
+    const type = def.make ? 'gerador' : 'exemplo';
     const made = def.make ? null : sceneOf(def);
     const first = made && made.got.floors[0].rows;
     const size = made ? { tamanho: sizeOf(first[0].length, first.length), andares: ctx.plural(made.got.floors.length, 'andar', 'andares') } : {};
     const uses = (def.use || '').split(/,\s*/).filter(Boolean).map((t) => t[0].toUpperCase() + t.slice(1));
-    return record(type, (type === 'mapa' ? 'mapa:' : 'construcao:') + def.id, def.name, Object.assign({
-      def, tags: [def.env, def.tag, def.use, def.make && 'gerador', def.words], facts: Object.assign({ ambiente: def.tag || def.env, cena: uses, estado: def.state === undefined && !def.make ? STATE[0] : def.state }, size),
-      text: [def.about, (def.foes || []).join(' '), made ? K.contents(made.scene).map((x) => x[0]).join(' ') : '', made ? made.got.floors.flatMap((f) => f.names.map((n) => n.name)).join(' ') : ''].join(' ')
-    }, o));
+    return record(type, type + ':' + def.id, def.name, {
+      def, tags: [def.env, def.tag, def.use, def.make && 'pronto', def.words], facts: Object.assign({ ambiente: def.tag || def.env, cena: uses, estado: def.state === undefined && !def.make ? STATE[0] : def.state }, size),
+      text: [def.about, (def.kinds || []).map((k) => k.name).join(' '), (def.foes || []).join(' '), made ? K.contents(made.scene).map((x) => x[0]).join(' ') : '', made ? made.got.floors.flatMap((f) => f.names.map((n) => n.name)).join(' ') : ''].join(' ')
+    });
   }
-  let places = null;
-  const allPlaces = () => { places = places || R.MAPS.map((d) => ofPlace('mapa', d)).concat(R.BUILDINGS.concat(R.GENERATORS).map((d) => ofPlace('construcao', d))); return places; };
-  const readyMaps = () => allPlaces().filter((x) => x.type === 'mapa');
-  const buildings = () => allPlaces().filter((x) => x.type === 'construcao');
+  const places = {};
+  const generators = () => { places.made = places.made || R.GENERATORS.map(ofPlace); return places.made; };
+  const examples = () => { places.fixed = places.fixed || R.EXAMPLES.map(ofPlace); return places.fixed; };
 
   const DAY = 86400000;
   const editedAt = (ms) => { const start = new Date().setHours(0, 0, 0, 0); return EDITED[ms >= start ? 0 : ms >= start - 6 * DAY ? 1 : ms >= start - 29 * DAY ? 2 : 3]; };
@@ -220,7 +221,7 @@
     if (x.def && !x.def.make) return K.miniature(() => sceneOf(x.def).scene, 'mp-thumb mp-thumb--map');
     const letter = x.type === 'item' && h('span', 'mp-letter', x.name.charAt(0).toUpperCase());
     const shape = it && { entry: 'down', light: 'light', line: 'pen', wall: 'wall', rect: 'rect', circle: 'circle' }[it.k];
-    return h('span', 'mp-thumb', letter || icon(x.icon || shape || { construcao: 'build', mapa: 'map', meu: 'map', mesa: 'people', pack: 'pieces', comando: 'bolt', token: 'people', personagem: 'people' }[x.type] || 'pieces'));
+    return h('span', 'mp-thumb', letter || icon(x.icon || shape || { gerador: 'build', construcao: 'build', exemplo: 'map', meu: 'map', mesa: 'people', pack: 'pieces', comando: 'bolt', token: 'people', personagem: 'people' }[x.type] || 'pieces'));
   }
   // O que um objeto faz no jogo, pelos dados dele: ["meia cobertura", "guarda itens"]
   const effects = (f) => [f.cobertura && f.cobertura !== COVER[0] && (f.cobertura === 'Meia' ? 'meia cobertura' : 'cobertura ' + f.cobertura.toLowerCase()), f.passo === 'Sim' && 'barra o passo', f.visao === 'Sim' && 'barra a visão', f.luz === 'Sim' && 'emite luz', f.itens === 'Sim' && 'guarda itens'].filter(Boolean);
@@ -241,7 +242,7 @@
     if (x.type === 'parede') return f.material + ' · barra ' + list(f.barra);
     if (x.type === 'porta') return [f.lugar, f.material, f.tranca === 'Sim' && 'tem tranca'].filter(Boolean).join(' · ');
     if (x.type === 'item' || (x.entry && x.type === 'token')) return S.meta(x.entry);
-    if (x.type === 'mapa' || x.type === 'construcao') return [f.ambiente, f.tamanho, f.andares, list(f.cena)].filter(Boolean).join(' · ');
+    if (x.type === 'exemplo' || x.type === 'gerador' || x.type === 'construcao') return [f.ambiente, f.tamanho, f.andares, list(f.cena)].filter(Boolean).join(' · ');
     return [f.grupo, f.especime, f.origem, f.papel && (f.papel === 'Mestra' ? 'Você mestra' : 'Você joga'), f.tema, x.card && K.sizeOfCard(x.card.size), f.pasta, x.pack && x.type !== 'pack' && x.pack.name].filter(Boolean).join(' · ');
   }
   const favs = { has: (id) => K.bank.isFav(id), toggle: (id) => K.bank.toggleFav(id) };
@@ -268,6 +269,8 @@
        sections(lista, calmo)  [[título, registros, classe da lista]]
        memory   objeto de quem chama, para o painel voltar como estava
        searching(sim)  avisa quando alguém começa ou para de procurar
+       elsewhere(texto)  o que não está aqui pode estar em outro painel: liga o "Procurar em tudo"
+       extra    botões que ficam ao lado do "Escolher vários"
        compact  filtros fechados, atrás de um botão · hint e empty: textos */
   const PAGE = 60;
   function panel(o) {
@@ -298,10 +301,11 @@
     const note = h('p', 'visually-hidden');
     note.setAttribute('role', 'status');
     const hint = o.compact ? h('p', 'block__hint', 'Escolha um tipo nos botões acima para ver os filtros dele.') : null;
-    const manyB = o.many ? button('Escolher vários', 'link-btn mp-many', () => { picking = true; paint(); }) : null;
+    const manyB = o.many ? button('Escolher vários', 'link-btn', () => { picking = true; paint(); }) : null;
+    const links = manyB || o.extra ? h('div', 'mp-search__links', manyB, ...(o.extra || [])) : null;
     const bar = h('div', 'mp-pickbar');
     const top = h('div', 'mp-search__top', find, favB, recentB, filterB);
-    const node = h('div', 'mp-search', top, types, line, facets.box, hint, manyB, out, bar, note);
+    const node = h('div', 'mp-search', top, types, line, facets.box, hint, links, out, bar, note);
 
     const due = (s, when) => !ran.has(s) && [].concat(s.when).includes(when);
     const loadAll = () => o.sources.forEach((s) => load([].concat(s.when)[0])); // favoritos e recentes podem ser de qualquer lugar
@@ -376,6 +380,7 @@
         nodes.push(h('p', 'empty', waiting ? (calm ? 'Carregando...' : 'Procurando...') : problem || (records.length && (S.has(q) || st.favs || st.recent || st.type || Object.keys(facets.on).length) ? (st.favs ? 'Nenhum favorito aqui. A estrela de cada resultado guarda ele nesta lista.' : st.recent && !S.has(q) ? 'Nada usado há pouco.' : 'Nada encontrado.') : o.empty)));
         const other = st.type && all.length ? button('Ver ' + ctx.plural(all.length, 'resultado', 'resultados') + ' em tudo', 'link-btn', () => { st.type = st.line = ''; facets.reset(); paint(); }) : null;
         if (other) nodes.push(other);
+        else if (o.elsewhere && S.has(q) && !waiting) nodes.push(button('Procurar em tudo', 'link-btn', () => o.elsewhere(q)));
       } else if (found.length > shown) nodes.push(button('Mostrar mais ' + Math.min(PAGE, found.length - shown), 'btn btn--ghost btn--sm mp-more', () => { shown += PAGE; paint(); }));
       if (instead && found.length) nodes.unshift(S.didYouMean(instead, (t) => { find.value = t; paint(); find.focus(); }));
       out.replaceChildren(...nodes);
@@ -420,7 +425,7 @@
   /* ---------- 5. BUSCA RÁPIDA ----------
      Só o campo e a lista, por cima do mapa. As setas escolhem e Enter usa. o:
        records()  o que já está na mão · more()  promessa com o resto · here()  o que há no mapa aberto
-       act(x)     usar · mode: 'tudo' ou 'aqui' (procurar neste mapa) */
+       act(x)     usar · mode: 'tudo' ou 'aqui' (procurar neste mapa) · text: o que já vem escrito */
   const ROWS = 40;
   function quick(o) {
     let mode = o.mode || 'tudo';
@@ -433,6 +438,7 @@
     const dlg = h('dialog', 'dialog mp-quick');
     const find = h('input', 'input');
     find.type = 'search';
+    find.value = o.text || '';
     find.setAttribute('role', 'combobox');
     find.setAttribute('aria-expanded', 'true');
     find.setAttribute('aria-controls', 'mp-hits');
@@ -497,5 +503,5 @@
     find.focus();
   }
 
-  Object.assign(K, { search: { TYPES, record, acervo, library, readyMaps, buildings, myMaps, tables, packs, characters, creatures, officialItems, bankItems, sceneOf, ofAsset, ofPlace, creatureItem, lookOf, thumbOf, says, tells, starOf, panel, pickFigure, quick } });
+  Object.assign(K, { search: { TYPES, record, acervo, library, generators, examples, myMaps, tables, packs, characters, creatures, officialItems, bankItems, sceneOf, ofAsset, ofPlace, creatureItem, lookOf, thumbOf, says, tells, starOf, panel, pickFigure, quick } });
 })();

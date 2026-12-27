@@ -1,10 +1,10 @@
 /* =====================================================================
    VORTEX | mapas-prancheta.js
-   A prancheta em que os mapas prontos e as construções são desenhados em texto
-   curto, os geradores e a montagem com as opções da página Novo mapa. Só é
-   baixado quando alguém abre a aba Mapas (quem pede é o mapas.js).
-   Os lugares ficam em mapas-prontos.js e mapas-construcoes.js.
-   Índice: 1 Prancheta · 2 Geradores · 3 Montar
+   A prancheta em que os lugares são desenhados em texto curto e a montagem com as
+   opções da página Novo mapa. Só é baixado quando alguém abre a aba Mapas (quem
+   pede é o mapas.js). Os geradores ficam em mapas-geradores.js; os exemplos, em
+   mapas-prontos.js e mapas-construcoes.js.
+   Índice: 1 Prancheta · 2 Montar
    ===================================================================== */
 (function () {
   'use strict';
@@ -20,23 +20,24 @@
      r1 r2 r3: quartos de volta · a30: ângulo · t2: cor · w3 h2: tamanho · f: espelhada · x: apagada
      Nas portas entra o estado (open, locked, broken, up, down) e o lado da parede é descoberto sozinho. */
   const COLORS = { quente: '#ffcf8a', fria: '#dbe9ff', rosa: '#ff5fa8', ciano: '#5fe3ff', vermelha: '#ff4a50', verde: '#7af0a0', roxa: '#b57bff', fogo: '#ff9a4a' };
+  const words = (text) => text.split('|').map((t) => t.trim().split(/\s+/)).filter((t) => t[0]);
+  function options(list) {
+    const o = {};
+    list.forEach((q) => {
+      const n = parseFloat(q.slice(1));
+      if (/^r\d$/.test(q)) o.rot = n * 90; else if (/^a\d+$/.test(q)) o.rot = n; else if (/^t\d$/.test(q)) o.tint = n; else if (/^w[\d.]+$/.test(q)) o.w = n; else if (/^h[\d.]+$/.test(q)) o.h = n; else if (q === 'f') o.flip = true; else if (q === 'x') o.off = true; else o.state = q;
+    });
+    return o;
+  }
   function plan(cols, rows, base) {
     const g = Array.from({ length: rows }, () => Array(cols).fill(base || '.'));
     const items = [];
     const names = [];
     const at = (x, y) => (g[y] && g[y][x]) || '';
-    const words = (text) => text.split('|').map((t) => t.trim().split(/\s+/)).filter((t) => t[0]);
-    const options = (list) => {
-      const o = {};
-      list.forEach((q) => {
-        const n = parseFloat(q.slice(1));
-        if (/^r\d$/.test(q)) o.rot = n * 90; else if (/^a\d+$/.test(q)) o.rot = n; else if (/^t\d$/.test(q)) o.tint = n; else if (/^w[\d.]+$/.test(q)) o.w = n; else if (/^h[\d.]+$/.test(q)) o.h = n; else if (q === 'f') o.flip = true; else if (q === 'x') o.off = true; else o.state = q;
-      });
-      return o;
-    };
     const place = (it, x, y) => { const [w, h] = M.spanOf(it); it.x = x + w / 2; it.y = y + h / 2; it.id = 'p' + items.length; it.z = items.length; items.push(it); return it; };
     const api = {
-      cols, rows, g, items, at,
+      cols, rows, g, items, at, names,
+      add: place, // peça já pronta, com o canto em x, y
       each(x, y, w, h, fn) { for (let b = Math.max(0, y); b < Math.min(rows, y + h); b++) for (let a = Math.max(0, x); a < Math.min(cols, x + w); a++) fn(a, b); return api; },
       fill(ch, x, y, w, h) { return api.each(x, y, w, h, (a, b) => { g[b][a] = ch; }); },
       // 'iC': piso i com parede C em volta. O tamanho conta a parede, então salas vizinhas dividem a mesma
@@ -104,9 +105,10 @@
         }
         return api;
       },
-      free(x, y, w, h, on) {
+      // Cabe uma peça ali? on: só nestes pisos. over: passa por cima do que é rente ao chão, como tapete
+      free(x, y, w, h, on, over) {
         for (let b = Math.floor(y); b < Math.ceil(y + h); b++) for (let a = Math.floor(x); a < Math.ceil(x + w); a++) if (!at(a, b) || !(on ? on.includes(at(a, b)) : isFloor(at(a, b)))) return false;
-        return !items.some((it) => { if (it.k === 'light') return false; const q = M.boundsOf(it); return q.x < x + w - 0.05 && q.x + q.w > x + 0.05 && q.y < y + h - 0.05 && q.y + q.h > y + 0.05; });
+        return !items.some((it) => { if (it.k === 'light' || (over && it.k === 'obj' && M.defOf(it).up === 0)) return false; const q = M.boundsOf(it); return q.x < x + w - 0.05 && q.x + q.w > x + 0.05 && q.y < y + h - 0.05 && q.y + q.h > y + 0.05; });
       },
       done: () => ({ rows: g.map((r) => r.join('')), items, names })
     };
@@ -126,102 +128,17 @@
     });
   }
 
-  /* ---------- 2. GERADORES ----------
-     A mesma semente dá sempre o mesmo resultado. */
-  // Salas do Prédio. far: encostado na parede do fundo; side: nas paredes laterais; mid: no meio da sala
-  const ROOMS = {
-    escritorio: { name: 'Escritório', floor: 'h', light: 'quente', far: 'planta|estante w3|arquivo|arquivo t1|impressora', mid: (box, put) => { for (let y = 1; y + 2 < box.h; y += 3) for (let x = 1; x + 2 <= box.w; x += 3) { put('mesa-computador', x, y, { tint: y % 4 }); put('cadeira', x + 0.5, y + 1, { rot: 180, tint: 3 }); } } },
-    reuniao: { name: 'Reunião', floor: 'h', light: 'fria', far: 'tela w4', side: 'planta|bebedouro', mid: (box, put) => { const w = Math.min(5, box.w - 2); const x = (box.w - w) / 2; const y = Math.max(2, Math.round((box.h - 2) / 2)); if (w < 3) { if (put('mesa-redonda', (box.w - 2) / 2, y, { w: 2, h: 2 })) { put('cadeira', (box.w - 1) / 2, y - 1, { tint: 3 }); put('cadeira', (box.w - 1) / 2, y + 2, { rot: 180, tint: 3 }); } return; } if (!put('mesa-reuniao', x, y, { w, h: 2 })) return; for (let i = 0; i + 1 <= w - 1; i += 2) { put('cadeira', x + 0.5 + i, y - 1, { tint: 3 }); put('cadeira', x + 0.5 + i, y + 2, { rot: 180, tint: 3 }); } } },
-    copa: { name: 'Copa', floor: 'd', light: 'quente', far: 'geladeira|fogao|pia|venda', mid: (box, put) => { const x = (box.w - 2) / 2; const y = Math.max(2, Math.round((box.h - 2) / 2)); if (put('mesa-redonda', x, y, { w: 2, h: 2 })) { put('cadeira', x - 1, y + 0.5, { rot: 270, tint: 1 }); put('cadeira', x + 2, y + 0.5, { rot: 90, tint: 1 }); } } },
-    servidores: { name: 'Servidores', floor: 'g', light: 'ciano', far: 'painel-eletrico|terminal', mid: (box, put) => { for (let y = 2; y + 1 < box.h; y += 2) put('rack', 1, y, { w: Math.max(1, box.w - 2), h: 1 }); } },
-    banheiro: { name: 'Banheiro', floor: 'e', light: 'fria', far: 'pia|pia|pia', side: 'lavatorio|lavatorio|biombo w2|biombo w2' },
-    deposito: { name: 'Depósito', floor: 'a', light: 'quente', far: 'estante w3 t1|caixa|barril t1|caixa-metal', side: 'caixa t1|caixa-metal t2|barril t2', mid: (box, put) => { put('pilha-caixas', Math.floor(box.w / 2) - 1, Math.floor(box.h / 2)); } },
-    quarto: { name: 'Quarto', floor: 'i', light: 'quente', far: 'cama t1|guarda-roupa|planta', side: 'mesa w1|mala|poltrona t1', mid: (box, put) => { put('tapete', 1, 2.5, { w: Math.min(3, box.w - 2), h: 1.6, tint: 1 }); } },
-    sala: { name: 'Sala', floor: 'i', light: 'quente', far: 'televisao|estante w2|planta', side: 'poltrona t2|jukebox', mid: (box, put) => { const w = Math.min(3, box.w - 2); put('tapete', (box.w - w) / 2, 1.6, { w, h: 2 }); put('sofa', (box.w - w) / 2, 3.6, { w, h: 1, rot: 180, tint: 2 }); } },
-    laboratorio: { name: 'Laboratório', floor: 'e', light: 'fria', far: 'reagentes w3|centrifuga|microscopio|amostras|lavatorio', side: 'tanque|tanque t1|botijao', mid: (box, put) => { const w = Math.min(5, box.w - 2); for (let y = 2; y + 2 < box.h; y += 3) { put('bancada', 1, y, { w, h: 1 }); put('cadeira', 2, y + 1, { rot: 180, tint: 3 }); } } },
-    enfermaria: { name: 'Enfermaria', floor: 'e', light: 'fria', far: 'cama-hospitalar|soro|cama-hospitalar t1|monitor|cama-hospitalar t2', side: 'remedios|pia' }
-  };
-  const KINDS = [
-    { id: 'escritorios', name: 'Escritórios', wall: 'A', hall: 'd', door: 'automatica', rooms: ['escritorio', 'reuniao', 'escritorio', 'copa', 'servidores', 'banheiro', 'escritorio', 'deposito'] },
-    { id: 'moradia', name: 'Moradia', wall: 'C', hall: 'i', door: 'porta', rooms: ['quarto', 'sala', 'banheiro', 'quarto', 'copa', 'quarto', 'deposito'] },
-    { id: 'pesquisa', name: 'Pesquisa', wall: 'B', hall: 'f', door: 'automatica', rooms: ['laboratorio', 'servidores', 'laboratorio', 'enfermaria', 'escritorio', 'banheiro', 'deposito'] }
-  ];
-  // box: o lado de dentro da sala. top: a sala fica acima do corredor, então o fundo dela é a parede de cima
-  function furnish(p, kit, box, top, door) {
-    const fits = (x, y, w, h) => x >= box.x && y >= box.y && x + w <= box.x + box.w && y + h <= box.y + box.h && !(x < door + 1 && x + w > door && (top ? y + h > box.y + box.h - 2 : y < box.y + 2)) && p.free(x, y, w, h);
-    const place = (id, extra, x, y) => { // x e y no canto, já girado; devolve false se não couber
-      const it = M.pieceItem(id, false, extra);
-      const [w, h] = M.spanOf(it);
-      if (!fits(x, y, w, h)) return false;
-      it.x = x + w / 2; it.y = y + h / 2; it.id = 'p' + p.items.length; it.z = p.items.length;
-      p.items.push(it);
-      return true;
-    };
-    const list = (text) => text.split('|').map((t) => { const [id, ...rest] = t.split(' '); const o = {}; rest.forEach((q) => { if (q[0] === 'w') o.w = Number(q.slice(1)); else o.tint = Number(q.slice(1)); }); return [id, o]; });
-    // No meio, as medidas contam do fundo da sala; embaixo do corredor tudo vira de cabeça para baixo
-    if (kit.mid) kit.mid(box, (id, x, y, o) => { const extra = Object.assign({}, o); const [, h] = M.spanOf(M.pieceItem(id, false, extra)); if (!top) extra.rot = ((extra.rot || 0) + 180) % 360; return place(id, extra, box.x + x, top ? box.y + y : box.y + box.h - y - h); });
-    let along = 0;
-    list(kit.far || '').forEach(([id, o]) => { if (!ART.PIECES[id]) return; const extra = Object.assign({ rot: top ? 0 : 180 }, o); const [w, h] = M.spanOf(M.pieceItem(id, false, extra)); if (place(id, extra, box.x + along, top ? box.y : box.y + box.h - h)) along += w; });
-    [270, 90].forEach((rot, side) => { let y = 1; list(kit.side || '').filter((_, i) => i % 2 === side).forEach(([id, o]) => { if (!ART.PIECES[id]) return; const extra = Object.assign({ rot }, o); const [w, h] = M.spanOf(M.pieceItem(id, false, extra)); for (; y + h <= box.h; y++) if (place(id, extra, side ? box.x + box.w - w : box.x, top ? box.y + y : box.y + box.h - y - h)) { y += h; break; } }); });
-  }
-  function tower(o) {
-    const kind = KINDS.find((k) => k.id === o.kind) || KINDS[0];
-    const lying = o.cols >= o.rows;
-    const [W, H] = lying ? [o.cols, o.rows] : [o.rows, o.cols];
-    const wide = H >= 17 ? 3 : 2;
-    const y0 = Math.floor((H - wide) / 2);
-    return Array.from({ length: o.floors }, (_, f) => [f ? f + 'º andar' : 'Térreo', () => {
-      const rnd = M.randomFrom(o.seed * 31 + f * 977);
-      const p = plan(W, H);
-      p.room(kind.hall + kind.wall, 0, 0, W, H);
-      const bag = [];
-      [[0, y0, true], [y0 + wide, H - y0 - wide, false]].forEach(([top, deep, above]) => {
-        const cuts = [];
-        for (let x = 0; x < W - 1;) { const left = W - 1 - x; const w = left <= 10 ? left : left < 14 ? Math.floor(left / 2) : rnd.int(5, 9); cuts.push([x, w]); x += w; }
-        cuts.forEach(([x, w]) => {
-          if (!bag.length) { const next = kind.rooms.slice(); while (next.length) bag.push(next.splice(rnd.int(0, next.length - 1), 1)[0]); }
-          const kit = ROOMS[bag.pop()];
-          const box = { x: x + 1, y: top + 1, w: w - 1, h: deep - 2 };
-          p.room(kit.floor + kind.wall, x, top, w + 1, deep, kit.name);
-          const door = x + rnd.int(2, Math.max(2, w - 2));
-          p.door(kind.door + ' ' + door + ' ' + (above ? top + deep - 1 : top) + ' r0');
-          if (w > 4) p.door('janela ' + (x + Math.floor((w - 1) / 2)) + ' ' + (above ? 0 : H - 1) + ' r0 w2');
-          furnish(p, kit, box, above, door);
-          p.light((x + w / 2 + 0.5) + ' ' + (top + deep / 2) + ' ' + Math.min(6, Math.round(Math.max(w, deep) * 0.7)) + ' ' + kit.light + ' .7');
-        });
-      });
-      // a escada que sobe fica numa ponta do corredor e, no andar seguinte, a que desce fica na mesma ponta
-      const stairs = (right, state) => p.door('escada ' + (right ? W - (wide === 3 ? 4 : 5) : 2) + ' ' + y0 + (wide === 3 ? ' ' : right ? ' r1 ' : ' r3 ') + state);
-      if (f + 1 < o.floors) stairs(f % 2 === 0, 'up');
-      if (f) stairs(f % 2 === 1, 'down');
-      if (!f) p.door((kind.door === 'porta' ? 'automatica' : kind.door) + ' 0 ' + y0 + ' w2 r1').entry('1 ' + y0 + ' Entrada');
-      for (let x = 5; x < W - 2; x += 8) p.light(x + ' ' + (y0 + wide / 2) + ' 5 fria .55');
-      p.name('Corredor', 1, y0, W - 2, wide);
-      return lying ? p : turned(p, 1);
-    }]);
-  }
-  // Masmorra, Caverna e Labirinto: o motor faz o traçado; aqui ele ganha piso, parede, portas e escadas
-  const traced = (id) => (o) => [['Nível 1', () => {
-    const g = M.GENERATORS.find((q) => q.id === id);
-    const p = plan(o.cols, o.rows);
-    const d = M.dress(g.make(o.cols, o.rows, o.seed, { rooms: o.rooms || 8, water: o.water !== false }), g.floor, g.wall);
-    d.rows.forEach((line, y) => line.split('').forEach((c, x) => { p.g[y][x] = c; }));
-    d.doors.forEach(([x, y, rot]) => p.door('porta ' + x + ' ' + y + ' r' + rot / 90));
-    d.stairs.forEach(([x, y], i) => p.door('escotilha ' + x + ' ' + y + (i ? '' : ' open')));
-    return p;
-  }]];
-  const GENERATORS = [
-    { id: 'predio', name: 'Prédio', about: 'Corredor no meio e salas mobiliadas dos dois lados.', cols: 36, rows: 20, min: 14, max: 80, dark: 0.45, floors: 2, kinds: KINDS, make: tower },
-    { id: 'dungeon', name: 'Masmorra', about: 'Salas soltas ligadas por corredores.', cols: 40, rows: 30, min: 12, max: 120, dark: 0, rooms: 8, make: traced('dungeon') },
-    { id: 'cave', name: 'Caverna', about: 'Galerias naturais, com ou sem poças.', cols: 40, rows: 30, min: 12, max: 120, dark: 0, water: true, make: traced('cave') },
-    { id: 'maze', name: 'Labirinto', about: 'Um caminho só entre a entrada e a saída.', cols: 31, rows: 21, min: 9, max: 121, dark: 0, make: traced('maze') }
-  ];
-
-  /* ---------- 3. MONTAR ----------
+  /* ---------- 2. MONTAR ----------
      Aplica as opções da página Novo mapa e devolve { floors: [{ name, level, rows, items, names }], dark, back }.
      Um andar é [nome, desenho, nível]. O nível conta a partir da entrada: -1 fica embaixo dela. Sem ele, vale a ordem. */
   const GLOWING = ['gosma', 'casulo', 'cristal-eter', 'cogumelos', 'barril-toxico', 'nucleo']; // continuam acesos sem energia
-  const turned = (p, turn, flip) => { const names = p.names || p.done().names; const t = M.turnPart({ rows: p.g.map((r) => r.join('')), items: p.items.concat(names) }, turn, flip); return { g: t.rows.map((r) => r.split('')), items: t.items.filter((it) => it.k !== 'name'), names: t.items.filter((it) => it.k === 'name') }; };
+  function turned(p, turn, flip) { // o mesmo andar girado, ainda uma prancheta
+    const t = M.turnPart({ rows: p.g.map((r) => r.join('')), items: p.items.concat(p.names) }, turn, flip);
+    const out = plan(t.rows[0].length, t.rows.length);
+    t.rows.forEach((r, y) => { out.g[y] = r.split(''); });
+    t.items.forEach((it) => (it.k === 'name' ? out.names : out.items).push(it));
+    return out;
+  }
   function abandon(p, n) {
     p.items.forEach((it, i) => {
       const d = M.defOf(it);
@@ -236,7 +153,7 @@
     keep.forEach((it) => p.items.push(it));
     p.g.forEach((line, y) => line.forEach((c, x) => { if (isFloor(c) && !'opqrskl'.includes(c) && hash(x >> 1, y >> 1, 74 + n) * 0.6 + hash(x, y, 75 + n) * 0.4 > 0.7) line[x] = 't'; }));
     const area = p.g.length * p.g[0].length;
-    if (p.scatter) p.scatter(['pedra', 'cabos', 'sangue', 'pedra t1', 'cogumelos t1', 'pneus', 'caixa t1'], Math.round(area / 45), 76 + n);
+    p.scatter(['pedra', 'cabos', 'sangue', 'pedra t1', 'cogumelos t1', 'pneus', 'caixa t1'], Math.round(area / 45), 76 + n);
   }
   function alarm(p) {
     p.items.forEach((it) => {
@@ -262,13 +179,13 @@
         if (d.n && it.seed === undefined) it.seed = hashSeed(it.id);
         return o.furniture === 'vazia' ? false : o.furniture === 'cobertura' ? d.up >= 2 && (d.grp === 'cobertura' || d.tall || it.w * it.h >= 2) : true;
       });
-      const t = turned({ g: p.g, items, names: p.names || p.done().names }, o.turn || 0, o.flip);
-      floors.push({ name, level: level === undefined ? n : level, rows: t.g.map((r) => r.join('')), items: t.items, names: t.names });
+      const t = turned({ g: p.g, items, names: p.names }, o.turn || 0, o.flip);
+      floors.push(Object.assign({ name, level: level === undefined ? n : level }, t.done()));
     });
     return { floors, dark: o.state === 'abandonada' ? 0.62 : o.state === 'alerta' ? Math.min(0.85, (def.dark || 0.4) + 0.12) : def.dark || 0, back: def.back };
   }
   const hashSeed = (id) => Number(String(id).replace(/\D/g, '')) || 0;
 
-  // MAPS e BUILDINGS são preenchidos pelos dois arquivos de lugares
-  window.VORTEX_MAPAS_PRONTOS = { plan, hull, MAPS: [], BUILDINGS: [], GENERATORS, compose };
+  // GENERATORS e EXAMPLES são preenchidos pelos arquivos de lugares
+  window.VORTEX_MAPAS_PRONTOS = { COLORS, plan, hull, words, options, turned, GENERATORS: [], EXAMPLES: [], compose };
 })();

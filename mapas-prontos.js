@@ -1,19 +1,20 @@
 /* =====================================================================
    VORTEX | mapas-prontos.js
-   Os mapas prontos da página Novo mapa. Só é baixado quando alguém abre a aba
-   Mapas. Como se escreve um andar está explicado em mapas-prancheta.js.
-   Cada mapa: { id, name, env: ambiente, tag: ambiente mais preciso, use: tipos de cena,
+   Cenas de exemplo, que aparecem no fim de Salvos, na página Novo mapa. Os
+   prédios inteiros ficam em mapas-construcoes.js. Só é baixado quando alguém abre
+   a aba Mapas. Como se escreve um andar está explicado em mapas-prancheta.js.
+   Cada exemplo: { id, name, env: ambiente, tag: ambiente mais preciso, use: tipos de cena,
    state: estado ('' se não se aplica), dark: escuridão, back: fundo, foes: quem combina
    com o lugar, about, floors: [[nome, desenho, nível]] }
    ===================================================================== */
 (function () {
   'use strict';
 
-  const { plan, MAPS } = window.VORTEX_MAPAS_PRONTOS;
+  const { plan, EXAMPLES } = window.VORTEX_MAPAS_PRONTOS;
 
-  MAPS.push(
+  EXAMPLES.push(
     {
-      id: 'beco', name: 'Beco dos Neons', env: 'Cidade', use: 'Emboscada, perseguição', dark: 0.82, foes: ['Saqueador de Ferro-Velho', 'Drone de Segurança'],
+      id: 'beco', name: 'Beco', env: 'Cidade', use: 'Emboscada, perseguição', dark: 0.82, foes: ['Saqueador de Ferro-Velho', 'Drone de Segurança'],
       about: 'Um beco apertado entre dois bares, com escada de incêndio, caçambas e placas acesas.',
       floors: [['Rua', () => {
         const p = plan(24, 18, 'b');
@@ -29,7 +30,7 @@
       }]]
     },
     {
-      id: 'bar', name: 'Bar Último Turno', env: 'Cidade', use: 'Conversa, combate', dark: 0.6, foes: ['Saqueador de Ferro-Velho'],
+      id: 'bar', name: 'Bar', env: 'Cidade', use: 'Conversa, combate', dark: 0.6, foes: ['Saqueador de Ferro-Velho'],
       about: 'Balcão comprido, salão com mesa de sinuca, cozinha e quartos para alugar em cima.',
       floors: [['Salão', () => {
         const p = plan(20, 15, 'c');
@@ -51,7 +52,7 @@
       }]]
     },
     {
-      id: 'saguao', name: 'Saguão Corporativo', env: 'Cidade', use: 'Infiltração, combate', dark: 0.35, foes: ['Drone de Segurança', 'Mecha de Contenção'],
+      id: 'saguao', name: 'Saguão', env: 'Cidade', use: 'Infiltração, combate', dark: 0.35, foes: ['Drone de Segurança', 'Mecha de Contenção'],
       about: 'Recepção de uma megacorporação: catracas, elevadores, sala de vigilância e mezanino de vidro.',
       floors: [['Térreo', () => {
         const p = plan(30, 24, 'c');
@@ -77,7 +78,7 @@
       }]]
     },
     {
-      id: 'mercado', name: 'Mercado Noturno', env: 'Cidade', use: 'Perseguição, conversa', dark: 0.78, foes: ['Saqueador de Ferro-Velho', 'Drone de Segurança'],
+      id: 'mercado', name: 'Mercado', env: 'Cidade', use: 'Perseguição, conversa', dark: 0.78, foes: ['Saqueador de Ferro-Velho', 'Drone de Segurança'],
       about: 'Bancas coladas umas nas outras, corredores apertados, quatro lojas no fundo e um gerador que acende tudo.',
       floors: [['Praça', () => {
         const p = plan(40, 30, 'c');
@@ -98,7 +99,7 @@
       }]]
     },
     {
-      id: 'estacao', name: 'Estação de Metrô Abandonada', env: 'Cidade', use: 'Infiltração, chefe', state: 'Abandonado', dark: 0.86, foes: ['Mutante Radioativo', 'Saqueador de Ferro-Velho'],
+      id: 'estacao', name: 'Metrô abandonado', env: 'Cidade', use: 'Infiltração, chefe', state: 'Abandonado', dark: 0.86, foes: ['Mutante Radioativo', 'Saqueador de Ferro-Velho'],
       about: 'Duas plataformas, trilhos rebaixados e um trem parado de portas abertas. A bilheteria fica no andar de cima.',
       floors: [['Plataformas', () => {
         const p = plan(60, 24, 'F');
@@ -130,7 +131,7 @@
       }]]
     },
     {
-      id: 'viaduto', name: 'Viaduto Quebrado', env: 'Cidade', use: 'Emboscada, combate', state: 'Em ruínas', dark: 0.62, foes: ['Saqueador de Ferro-Velho', 'Mutante Radioativo'],
+      id: 'viaduto', name: 'Viaduto', env: 'Cidade', use: 'Emboscada, combate', state: 'Em ruínas', dark: 0.62, foes: ['Saqueador de Ferro-Velho', 'Mutante Radioativo'],
       about: 'A pista passa 6 m acima da avenida e acaba no ar. Lá embaixo, entre os destroços, vive um acampamento.',
       floors: [['Pista e avenida', () => {
         const p = plan(50, 20, 'l');
@@ -151,7 +152,7 @@
       }]]
     },
     {
-      id: 'terracos', name: 'Terraços da Zona Alta', env: 'Cidade', use: 'Fuga, combate', dark: 0.66, foes: ['Drone de Segurança', 'Mecha de Contenção'],
+      id: 'terracos', name: 'Terraços', env: 'Cidade', use: 'Fuga, combate', dark: 0.66, foes: ['Drone de Segurança', 'Mecha de Contenção'],
       about: 'Quatro telhados com vãos de 2 a 4 casas entre eles. Quem erra o salto cai na rua.',
       floors: [['Telhados', () => {
         const p = plan(40, 40);
@@ -171,7 +172,7 @@
       }]]
     },
     {
-      id: 'escritorios', name: 'Andar de Escritórios', env: 'Cidade', use: 'Infiltração, combate', dark: 0.4, foes: ['Drone de Segurança', 'Mecha de Contenção'],
+      id: 'escritorios', name: 'Escritórios', env: 'Cidade', use: 'Infiltração, combate', dark: 0.4, foes: ['Drone de Segurança', 'Mecha de Contenção'],
       about: 'Baias baixas no meio, salas de vidro na janela e o servidor trancado no fundo.',
       floors: [['27º andar', () => {
         const p = plan(40, 30);
@@ -193,7 +194,7 @@
       }]]
     },
     {
-      id: 'deposito', name: 'Depósito de Carga', env: 'Indústria', use: 'Combate, infiltração', dark: 0.55, foes: ['Drone de Segurança', 'Mecha de Contenção', 'Saqueador de Ferro-Velho'],
+      id: 'deposito', name: 'Depósito', env: 'Indústria', use: 'Combate, infiltração', dark: 0.55, foes: ['Drone de Segurança', 'Mecha de Contenção', 'Saqueador de Ferro-Velho'],
       about: 'Corredores entre pilhas de contêineres, docas abertas e uma passarela de grade cortando o galpão.',
       floors: [['Galpão', () => {
         const p = plan(40, 30, 'b');
@@ -224,7 +225,7 @@
       }]]
     },
     {
-      id: 'arena', name: 'Arena Clandestina', env: 'Indústria', use: 'Duelo, chefe', dark: 0.6, foes: ['Mecha de Contenção', 'Mutante Radioativo', 'Saqueador de Ferro-Velho'],
+      id: 'arena', name: 'Arena', env: 'Indústria', use: 'Duelo, chefe', dark: 0.6, foes: ['Mecha de Contenção', 'Mutante Radioativo', 'Saqueador de Ferro-Velho'],
       about: 'Uma gaiola de areia cercada de arquibancadas, com camarote, casa de apostas e o túnel dos lutadores.',
       floors: [['Arena', () => {
         const p = plan(30, 30);
@@ -258,7 +259,7 @@
       }]]
     },
     {
-      id: 'posto-estrada', name: 'Posto na Estrada', env: 'Zona externa', use: 'Cerco, conversa', dark: 0.7, foes: ['Saqueador de Ferro-Velho', 'Mutante Radioativo'],
+      id: 'posto-estrada', name: 'Posto de estrada', env: 'Zona externa', use: 'Cerco, conversa', dark: 0.7, foes: ['Saqueador de Ferro-Velho', 'Mutante Radioativo'],
       about: 'Bombas, uma loja de conveniência, a oficina e um trailer. A última luz acesa por muitos quilômetros.',
       floors: [['Posto', () => {
         const p = plan(40, 24, 'm');
@@ -276,7 +277,7 @@
       }]]
     },
     {
-      id: 'mercenarios', name: 'Acampamento de Mercenários', env: 'Zona externa', use: 'Resgate, infiltração', dark: 0.72, foes: ['Mecha de Contenção', 'Drone de Segurança', 'Saqueador de Ferro-Velho'],
+      id: 'mercenarios', name: 'Acampamento', env: 'Zona externa', use: 'Resgate, infiltração', dark: 0.72, foes: ['Mecha de Contenção', 'Drone de Segurança', 'Saqueador de Ferro-Velho'],
       about: 'Tendas em volta de uma fogueira, duas torres de vigia, veículos e uma jaula com alguém dentro.',
       floors: [['Acampamento', () => {
         const p = plan(30, 30, 'n');
@@ -295,7 +296,7 @@
       }]]
     },
     {
-      id: 'cratera', name: 'Cratera Radioativa', env: 'Zona externa', use: 'Exploração, terror', state: 'Em ruínas', dark: 0.55, foes: ['Mutante Radioativo', 'Mecha de Contenção'],
+      id: 'cratera', name: 'Cratera', env: 'Zona externa', use: 'Exploração, terror', state: 'Em ruínas', dark: 0.55, foes: ['Mutante Radioativo', 'Mecha de Contenção'],
       about: 'O chão desce em degraus até 6 m abaixo da borda. No fundo, a nave que abriu o buraco ainda vaza.',
       floors: [['Cratera', () => {
         const p = plan(40, 40, 'm');
@@ -313,7 +314,7 @@
       }]]
     },
     {
-      id: 'comboio', name: 'Comboio Parado', env: 'Zona externa', use: 'Emboscada, combate', state: 'Abandonado', dark: 0.35, foes: ['Saqueador de Ferro-Velho', 'Mecha de Contenção', 'Drone de Segurança'],
+      id: 'comboio', name: 'Comboio', env: 'Zona externa', use: 'Emboscada, combate', state: 'Abandonado', dark: 0.35, foes: ['Saqueador de Ferro-Velho', 'Mecha de Contenção', 'Drone de Segurança'],
       about: 'Três caminhões bloqueados na estrada, uma trincheira de um lado e pedras do outro.',
       floors: [['Estrada', () => {
         const p = plan(60, 16, 'm');
@@ -331,7 +332,7 @@
       }]]
     },
     {
-      id: 'caverna', name: 'Caverna de Éter', env: 'Subterrâneo e abismo', tag: 'Subterrâneo', use: 'Exploração, chefe', state: '', dark: 0.86, foes: ['Mutante Radioativo'],
+      id: 'caverna', name: 'Caverna', env: 'Subterrâneo e abismo', tag: 'Subterrâneo', use: 'Exploração, chefe', state: '', dark: 0.86, foes: ['Mutante Radioativo'],
       about: 'Galerias iluminadas só pelos cristais, com um lago escuro e uma fenda que corta o salão.',
       floors: [['Galerias', () => {
         const p = plan(40, 30, 'F');
@@ -367,7 +368,7 @@
       }]]
     },
     {
-      id: 'mina', name: 'Mina Desativada', env: 'Subterrâneo e abismo', tag: 'Subterrâneo', use: 'Exploração, terror', state: 'Abandonado', dark: 0.9, foes: ['Mutante Radioativo', 'Mecha de Contenção'],
+      id: 'mina', name: 'Mina', env: 'Subterrâneo e abismo', tag: 'Subterrâneo', use: 'Exploração, terror', state: 'Abandonado', dark: 0.9, foes: ['Mutante Radioativo', 'Mecha de Contenção'],
       about: 'Túneis escorados, trilhos e um elevador que ainda desce até a galeria dos cristais.',
       floors: [['Galeria de cima', () => {
         const p = plan(50, 40, 'F');
@@ -398,7 +399,7 @@
       }, -1]]
     },
     {
-      id: 'ninho', name: 'Ninho do Abismo', env: 'Subterrâneo e abismo', tag: 'Abismo', use: 'Chefe, terror', state: '', dark: 0.86, foes: ['Mutante Radioativo'],
+      id: 'ninho', name: 'Ninho', env: 'Subterrâneo e abismo', tag: 'Abismo', use: 'Chefe, terror', state: '', dark: 0.86, foes: ['Mutante Radioativo'],
       about: 'Casulos, teias e gosma em volta de um poço sem fundo. O Éter corre pelo chão como se fossem veias.',
       floors: [['Ninho', () => {
         const p = plan(30, 30, 'F');
@@ -415,7 +416,7 @@
       }]]
     },
     {
-      id: 'nave', name: 'Corredor de Nave', env: 'Espaço e fora do cenário', tag: 'Espaço', use: 'Cerco, combate', dark: 0.5, back: 'stars', foes: ['Drone de Segurança', 'Mecha de Contenção'],
+      id: 'nave', name: 'Corredor de nave', env: 'Espaço e fora do cenário', tag: 'Espaço', use: 'Cerco, combate', dark: 0.5, back: 'stars', foes: ['Drone de Segurança', 'Mecha de Contenção'],
       about: 'Eclusa de um lado, sala de máquinas do outro e quatro comportas no meio do caminho.',
       floors: [['Convés', () => {
         const p = plan(50, 16);
@@ -431,7 +432,7 @@
       }]]
     },
     {
-      id: 'orbital', name: 'Plataforma Orbital', env: 'Espaço e fora do cenário', tag: 'Espaço', use: 'Combate, resgate', dark: 0.45, back: 'stars', foes: ['Drone de Segurança', 'Mecha de Contenção'],
+      id: 'orbital', name: 'Plataforma orbital', env: 'Espaço e fora do cenário', tag: 'Espaço', use: 'Combate, resgate', dark: 0.45, back: 'stars', foes: ['Drone de Segurança', 'Mecha de Contenção'],
       about: 'Um núcleo no centro, quatro docas e passarelas estreitas sobre o vazio. Um empurrão resolve o combate.',
       floors: [['Convés', () => {
         const p = plan(40, 40);
@@ -452,7 +453,7 @@
       }]]
     },
     {
-      id: 'floresta', name: 'Floresta com Riacho', env: 'Espaço e fora do cenário', tag: 'Fora do cenário', use: 'Exploração, emboscada', state: '', dark: 0.25, foes: ['Mutante Radioativo'],
+      id: 'floresta', name: 'Floresta', env: 'Espaço e fora do cenário', tag: 'Fora do cenário', use: 'Exploração, emboscada', state: '', dark: 0.25, foes: ['Mutante Radioativo'],
       about: 'Trilha na mata fechada, um riacho raso, uma ponte de madeira e um acampamento na clareira.',
       floors: [['Mata', () => {
         const p = plan(40, 30, 'L');
@@ -465,7 +466,7 @@
       }]]
     },
     {
-      id: 'cripta', name: 'Cripta Antiga', env: 'Espaço e fora do cenário', tag: 'Fora do cenário', use: 'Exploração, terror', state: 'Abandonado', dark: 0.88, foes: ['Mutante Radioativo'],
+      id: 'cripta', name: 'Cripta', env: 'Espaço e fora do cenário', tag: 'Fora do cenário', use: 'Exploração, terror', state: 'Abandonado', dark: 0.88, foes: ['Mutante Radioativo'],
       about: 'Um salão de pilares, tumbas lacradas e uma passagem secreta. Serve a qualquer mesa de fantasia.',
       floors: [['Salão', () => {
         const p = plan(30, 20, 'F');

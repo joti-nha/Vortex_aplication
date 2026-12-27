@@ -11,11 +11,11 @@
 (function () {
   'use strict';
 
-  const { plan, hull, BUILDINGS } = window.VORTEX_MAPAS_PRONTOS;
+  const { plan, hull, EXAMPLES } = window.VORTEX_MAPAS_PRONTOS;
 
-  BUILDINGS.push(
+  EXAMPLES.push(
     {
-      id: 'laboratorio', name: 'Laboratório Tnnaks', env: 'Cidade', use: 'Infiltração, terror', dark: 0.55, words: 'pesquisa cientista experimento tanque empresa',
+      id: 'laboratorio', name: 'Laboratório', env: 'Cidade', use: 'Infiltração, terror', dark: 0.55, words: 'pesquisa cientista experimento tanque empresa',
       about: 'Recepção, bancadas, enfermaria, servidores e doca. Embaixo ficam os tanques, a contenção e o núcleo.',
       floors: [['Térreo', () => {
         const p = plan(40, 30);
@@ -44,7 +44,7 @@
       }, -1]]
     },
     {
-      id: 'clinica', name: 'Clínica Clandestina', env: 'Cidade', use: 'Conversa, resgate', dark: 0.6, words: 'médico cirurgia implante cyberware prótese',
+      id: 'clinica', name: 'Clínica', env: 'Cidade', use: 'Conversa, resgate', dark: 0.6, words: 'médico cirurgia implante cyberware prótese',
       about: 'Uma sala de espera honesta na frente e uma cirurgia de implantes atrás.',
       floors: [['Térreo', () => {
         const p = plan(20, 15);
@@ -59,7 +59,7 @@
       }]]
     },
     {
-      id: 'posto', name: 'Posto de Segurança', env: 'Zona externa', use: 'Cerco, infiltração', dark: 0.5, words: 'guarda polícia fronteira vigia',
+      id: 'posto', name: 'Posto de segurança', env: 'Zona externa', use: 'Cerco, infiltração', dark: 0.5, words: 'guarda polícia fronteira vigia',
       about: 'Guarita, sala de monitores, arsenal e celas. Alojamento e terraço com antena no andar de cima.',
       floors: [['Térreo', () => {
         const p = plan(30, 24);
@@ -85,7 +85,7 @@
       }]]
     },
     {
-      id: 'nave-carga', name: 'Nave de Carga', env: 'Espaço', use: 'Combate, fuga', dark: 0.5, back: 'stars', words: 'cargueiro espaçonave transporte tripulação',
+      id: 'nave-carga', name: 'Nave de carga', env: 'Espaço', use: 'Combate, fuga', dark: 0.5, back: 'stars', words: 'cargueiro espaçonave transporte tripulação',
       about: 'Porão com rampa, máquinas e eclusa embaixo. Ponte de comando, cabines e refeitório em cima.',
       floors: [['Porão', () => {
         const p = hull(plan(50, 24), 'gB');
@@ -139,7 +139,7 @@
       }, -1]]
     },
     {
-      id: 'esconderijo', name: 'Esconderijo de Gangue', env: 'Cidade', use: 'Emboscada, conversa', dark: 0.7, words: 'gangue saqueador casa oficina',
+      id: 'esconderijo', name: 'Esconderijo', env: 'Cidade', use: 'Emboscada, conversa', dark: 0.7, words: 'gangue saqueador casa oficina',
       about: 'Garagem na frente, sala de jogo atrás e, no porão, o cofre e um túnel que ninguém devia conhecer.',
       floors: [['Térreo', () => {
         const p = plan(24, 18);
@@ -209,7 +209,7 @@
       }, -1]]
     },
     {
-      id: 'base', name: 'Base Militar', env: 'Zona externa', use: 'Infiltração, combate', dark: 0.5, words: 'quartel exército soldado',
+      id: 'base', name: 'Base militar', env: 'Zona externa', use: 'Infiltração, combate', dark: 0.5, words: 'quartel exército soldado',
       about: 'Portão, pátio com pista de pouso, garagem e alojamento. O comando fica no andar de cima do prédio.',
       floors: [['Térreo', () => {
         const p = plan(60, 40);
@@ -314,7 +314,7 @@
       }]]
     },
     {
-      id: 'dados', name: 'Centro de Dados', env: 'Cidade', use: 'Infiltração, fuga', dark: 0.5, words: 'servidor computador hacker nuvem',
+      id: 'dados', name: 'Centro de dados', env: 'Cidade', use: 'Infiltração, fuga', dark: 0.5, words: 'servidor computador hacker nuvem',
       about: 'Corredores de servidores, refrigeração e uma sala segura para o que não pode ir para a rede.',
       floors: [['Térreo', () => {
         const p = plan(30, 24);
@@ -334,7 +334,7 @@
       }]]
     },
     {
-      id: 'usina', name: 'Usina de Reator', env: 'Indústria', use: 'Chefe, exploração', dark: 0.55, words: 'nuclear energia éter núcleo radiação',
+      id: 'usina', name: 'Usina', env: 'Indústria', use: 'Chefe, exploração', dark: 0.55, words: 'nuclear energia éter núcleo radiação',
       about: 'O núcleo no meio e tudo o que ele exige em volta: turbinas, resfriamento, descontaminação e controle.',
       floors: [['Térreo', () => {
         const p = plan(40, 40);
@@ -379,7 +379,7 @@
       }, -1]]
     },
     {
-      id: 'torre', name: 'Torre Corporativa', env: 'Cidade', use: 'Infiltração, chefe', dark: 0.4, words: 'megacorporação prédio arranha-céu escritório',
+      id: 'torre', name: 'Torre', env: 'Cidade', use: 'Infiltração, chefe', dark: 0.4, words: 'megacorporação prédio arranha-céu escritório',
       about: 'Cinco andares em volta do mesmo miolo de escadas e elevadores: saguão, escritórios, laboratório, diretoria e terraço.',
       floors: (() => {
         // o miolo é igual em todos; a escada que sobe de um andar é a que desce no de cima
@@ -443,7 +443,7 @@
       })()
     },
     {
-      id: 'hotel', name: 'Hotel Cápsula', env: 'Cidade', use: 'Conversa, emboscada', dark: 0.6, words: 'dormir quarto pensão hospedagem',
+      id: 'hotel', name: 'Hotel', env: 'Cidade', use: 'Conversa, emboscada', dark: 0.6, words: 'dormir quarto pensão hospedagem',
       about: 'Recepção, lavanderia e cozinha embaixo. Nos dois andares de cima, cápsulas empilhadas e banheiros divididos.',
       floors: [['Recepção', () => {
         const p = plan(24, 18);
@@ -476,7 +476,7 @@
       }]]
     },
     {
-      id: 'shopping', name: 'Shopping em Ruínas', env: 'Cidade', use: 'Cerco, exploração', state: 'Em ruínas', dark: 0.7, words: 'centro comercial lojas cinema supermercado apocalipse',
+      id: 'shopping', name: 'Shopping', env: 'Cidade', use: 'Cerco, exploração', state: 'Em ruínas', dark: 0.7, words: 'centro comercial lojas cinema supermercado apocalipse',
       about: 'Lojas saqueadas em volta de uma praça tomada pelo mato. Em cima, o cinema e a praça de alimentação; a ala leste virou abrigo.',
       floors: [['Térreo', () => {
         const p = plan(60, 40);
@@ -522,7 +522,7 @@
       }]]
     },
     {
-      id: 'metro', name: 'Estação de Metrô', env: 'Cidade', use: 'Perseguição, combate', dark: 0.3, words: 'trem subterrâneo plataforma transporte trilhos',
+      id: 'metro', name: 'Metrô', env: 'Cidade', use: 'Perseguição, combate', dark: 0.3, words: 'trem subterrâneo plataforma transporte trilhos',
       about: 'Saguão com catracas e bilheteria em cima. Embaixo, a plataforma no meio com um trem de cada lado e os túneis abertos.',
       floors: [['Saguão', () => {
         const p = plan(60, 24);
@@ -551,7 +551,7 @@
       }, -1]]
     },
     {
-      id: 'estacao-espacial', name: 'Estação Espacial', env: 'Espaço', use: 'Exploração, terror', dark: 0.4, back: 'stars', words: 'espaço órbita anel nave orbital sideral',
+      id: 'estacao-espacial', name: 'Estação espacial', env: 'Espaço', use: 'Exploração, terror', dark: 0.4, back: 'stars', words: 'espaço órbita anel nave orbital sideral',
       about: 'Um anel em volta do centro de comando, ligado por quatro braços. Laboratórios, hangar, jardim, alojamento e eclusas.',
       floors: [['Anel', () => {
         const p = plan(60, 60);
@@ -578,7 +578,7 @@
       }]]
     },
     {
-      id: 'templo', name: 'Templo do Vórtice', env: 'Subterrâneo', use: 'Chefe, terror', dark: 0.72, words: 'culto igreja ritual altar éter religião seita catedral',
+      id: 'templo', name: 'Templo', env: 'Subterrâneo', use: 'Chefe, terror', dark: 0.72, words: 'culto igreja ritual altar éter religião seita catedral',
       about: 'Salão de oito lados com os bancos virados para o altar, onde o Éter escorre pelo chão. Atrás dele, a escada para a cripta.',
       floors: [['Salão', () => {
         const p = plan(30, 30);

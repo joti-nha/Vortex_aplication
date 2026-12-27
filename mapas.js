@@ -7,12 +7,14 @@
    Junto com a página vêm mapas-motor.js (contas e desenho) e mapas-banco.js (dados).
    O resto, que é pesado, este arquivo só baixa quando alguém abre a aba (PARTS):
      mapas-arte.js, mapas-pecas.js, mapas-tokens.js   pixel art
-     mapas-prancheta.js              como se monta um lugar pronto, e os geradores
-     mapas-prontos.js, mapas-construcoes.js   os lugares prontos
+     mapas-prancheta.js              como se monta um lugar
+     mapas-geradores.js              os lugares de Prontos, sorteados na medida pedida
+     mapas-prontos.js, mapas-construcoes.js   os exemplos de Salvos
      mapas-busca.js                  a Busca, com o motor da Oficina
-     mapas-novo.js                   página Novo mapa e janela de dimensões
+     mapas-medidas.js                opções de tamanho e de andares em forma de desenho
+     mapas-novo.js                   página Novo mapa e a lista de lugares do editor
      mapas-editor.js                 editor
-   Os três últimos usam as peças de tela daqui por VORTEX_MAPAS.kit.
+   Os quatro últimos usam as peças de tela daqui por VORTEX_MAPAS.kit.
    Índice: 1 Peças de tela · 2 Formulários · 3 Início · 4 Biblioteca e packs
            5 Abrir mapa ou mesa · 6 Navegação
    ===================================================================== */
@@ -22,7 +24,7 @@
   const M = window.VORTEX_MAPAS_MOTOR;
   const B = window.VORTEX_MAPAS_BANCO;
   const { clamp } = M;
-  const PARTS = ['mapas-arte.js', 'mapas-pecas.js', 'mapas-tokens.js', 'mapas-prancheta.js', 'mapas-prontos.js', 'mapas-construcoes.js', 'mapas-busca.js', 'mapas-novo.js', 'mapas-editor.js'];
+  const PARTS = ['mapas-arte.js', 'mapas-pecas.js', 'mapas-tokens.js', 'mapas-prancheta.js', 'mapas-geradores.js', 'mapas-prontos.js', 'mapas-construcoes.js', 'mapas-busca.js', 'mapas-medidas.js', 'mapas-novo.js', 'mapas-editor.js'];
   const VERSION = document.currentScript.src.split('?')[1] || ''; // o mesmo ?v= da página
   let ctx = null; // utilitários do site
   let h = null;
@@ -64,7 +66,8 @@
     image: 'M4 5h16v14H4zM4 16.5l5-5 4 4 2.5-2.5 4.5 4.5M15.5 9.3v.01', map: 'M9 4L3 6.5V20l6-2.5 6 2.5 6-2.5V4l-6 2.5zM9 4v13.5M15 6.5V20',
     eye: 'M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12zM12 9a3 3 0 1 0 .01 0z', eyeoff: 'M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12zM4 4l16 16',
     search: 'M10.5 4a6.5 6.5 0 1 0 .01 0zM15.3 15.3L21 21', star: 'M12 3.5l2.6 5.4 6 .8-4.4 4.1 1.1 5.9-5.3-2.9-5.3 2.9 1.1-5.9-4.4-4.1 6-.8z', clock: 'M12 3.5a8.5 8.5 0 1 0 .01 0zM12 7.5V12l3.2 2', filter: 'M3.5 5h17l-6.6 7.6v6l-3.8 1.9v-7.9z', bolt: 'M13 2.5L5 13.5h6l-.5 8L19 10.5h-6.5z',
-    lock: 'M6 11h12v9H6zM8 11V8a4 4 0 0 1 8 0v3', unlock: 'M6 11h12v9H6zM8 11V8a4 4 0 0 1 7.5-2', up: 'M6 15l6-6 6 6', down: 'M6 9l6 6 6-6', trash: 'M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13'
+    lock: 'M6 11h12v9H6zM8 11V8a4 4 0 0 1 8 0v3', unlock: 'M6 11h12v9H6zM8 11V8a4 4 0 0 1 7.5-2', up: 'M6 15l6-6 6 6', down: 'M6 9l6 6 6-6', trash: 'M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13',
+    floors: 'M3 20.5h4.7v-4.7h4.6v-4.6h4.7V6.5H21', layers: 'M12 3.5l9 4.7-9 4.7-9-4.7zM3.5 12.3l8.5 4.4 8.5-4.4M3.5 16.3l8.5 4.4 8.5-4.4', size: 'M9.5 4H4v5.5M4 4l6.5 6.5M14.5 20H20v-5.5M20 20l-6.5-6.5', dice: 'M5 5h14v14H5zM9 9h.01M15 9h.01M12 12h.01M9 15h.01M15 15h.01', line: 'M5 19L19 5'
   };
   function icon(name) {
     const NS = 'http://www.w3.org/2000/svg';
@@ -166,6 +169,17 @@
       b.style.setProperty('--dot', window.VORTEX_MAPAS_ARTE.PAL[color] || color);
       b.setAttribute('aria-label', 'Cor ' + (i + 1) + ' de ' + tints.length);
       b.setAttribute('aria-pressed', String(i === (value || 0)));
+      return b;
+    }));
+    return box;
+  }
+  // Escolha entre opções com desenho: list [{ id, name, thumb() }]
+  function tiles(list, value, onChange, cls) {
+    const box = h('div', 'mp-tiles' + (cls ? ' ' + cls : ''), ...list.map((x) => {
+      const b = button(x.thumb(), 'mp-tile', () => { Array.from(box.children).forEach((y) => y.setAttribute('aria-pressed', String(y === b))); return onChange(x.id); });
+      b.append(h('span', '', x.name));
+      b.title = x.name;
+      b.setAttribute('aria-pressed', String(x.id === value));
       return b;
     }));
     return box;
@@ -438,7 +452,7 @@
   /* =====================================================================
      3. INÍCIO DA ABA
      Mapas, Mesas, Biblioteca e Packs são o mesmo painel da Busca. Parado, cada um mostra o que é dele;
-     quando a pessoa procura, o campo olha os quatro de uma vez, mais os mapas prontos e as construções.
+     quando a pessoa procura, o campo olha os quatro de uma vez, mais os geradores e os exemplos.
      ===================================================================== */
   const TABS = [['', 'Mapas'], ['mesas', 'Mesas'], ['biblioteca', 'Biblioteca'], ['packs', 'Packs']];
   const memories = {}; // o que estava sendo procurado em cada uma
@@ -546,20 +560,20 @@
     if (x.asset) {
       const a = x.asset;
       return withStar(card(a, [F.TYPES[x.type].one, a.kind === 'token' ? a.data.cat : '', x.pack ? 'do pack ' + x.pack.name : a.folder].filter(Boolean).join(' · '), open, x.pack ? [ghost('Copiar', () => copyAsset(a))] : [
-        a.kind === 'build' && ghost('Usar', () => ctx.go('mapas', 'novo/construcoes/minha:' + a.id)),
+        a.kind === 'build' && ghost('Usar', () => kit.openPlace(kit.ownBuilding(a))),
         ghost('Pôr num pack', () => sendToPack(a)),
         danger('Excluir', async () => { if (await ctx.askConfirm({ title: 'Excluir ' + a.name + '?', text: 'Some da sua biblioteca. O que já está nos mapas continua lá.', ok: 'Excluir' })) { await bank.removeAsset(a.id); return again(); } })
       ].filter(Boolean)));
     }
-    return withStar(card({ name: x.name, view: x.def.make ? F.thumbOf(x) : kit.miniature(F.sceneOf(x.def).scene) }, F.says(x), open)); // mapa pronto ou construção do site
+    return withStar(card({ name: x.name, view: x.def.make ? F.thumbOf(x) : kit.miniature(F.sceneOf(x.def).scene) }, F.says(x), open)); // gerador ou exemplo do site
   }
   function openResult(x, again) {
     bank.use(x.id);
     if (x.type === 'meu') return ctx.go('mapas', 'mapa/' + x.card.id);
-    if (x.type === 'mapa') return kit.previewReady(x.def);
+    if (x.type === 'exemplo') return kit.openPlace(x.def);
     if (x.asset && x.pack) return copyAsset(x.asset);
     if (x.asset) return editAsset(x.asset).then(async (v) => { if (v) { await bank.saveAsset(v); again(); } });
-    return ctx.go('mapas', 'novo/construcoes/' + x.def.id);
+    return ctx.go('mapas', 'novo/prontos/' + x.def.id);
   }
   // Resultado misturado sai em blocos, um por tipo; o do melhor resultado vem primeiro
   const LISTS = { mesa: 'rows', pack: 'mp-packs' };
@@ -573,8 +587,8 @@
     const sources = [['', F.myMaps], ['mesas', F.tables], ['biblioteca', F.library], ['packs', known]];
     const panel = F.panel({
       memory: memories[tab] = memories[tab] || {}, hint: 'Buscar em mapas, mesas, biblioteca e packs', empty: o.empty,
-      types: ['meu', 'mesa', 'token', 'objeto', 'conjunto', 'construcao', 'pack', 'mapa'], rest: o.rest,
-      sources: [{ when: 'now', get: o.get }].concat(sources.filter(([id]) => id !== tab).map(([, get]) => ({ when: 'use', get })), { when: 'use', get: F.readyMaps }, { when: 'use', get: F.buildings }),
+      types: ['meu', 'mesa', 'token', 'objeto', 'conjunto', 'construcao', 'pack', 'gerador', 'exemplo'], rest: o.rest,
+      sources: [{ when: 'now', get: o.get }].concat(sources.filter(([id]) => id !== tab).map(([, get]) => ({ when: 'use', get })), { when: 'use', get: F.generators }, { when: 'use', get: F.examples }),
       draw: (x, act) => homeCard(x, act, again), act: (x) => openResult(x, again),
       sections: (list, calm) => (calm ? o.sections || ((all) => [['', all, LISTS[o.kind]]]) : byType)(list),
       searching: (on) => root.classList.toggle('is-searching', on)
@@ -585,7 +599,7 @@
   function homeMaps() {
     home('', {
       kind: 'meu', get: kit.search.myMaps, rest: (x) => x.type === 'meu',
-      empty: 'Nenhum mapa ainda. Em "Novo mapa" você escolhe um lugar pronto, monta uma construção ou começa em branco.',
+      empty: 'Nenhum mapa ainda. Em "Novo mapa" você começa em branco, gera um lugar pronto ou parte de um exemplo.',
       actions: [primary('Novo mapa', () => ctx.go('mapas', 'novo')), ghost('Importar do Dungeondraft', async () => {
         const file = await pickFile('.dd2vtt,.uvtt,.df2vtt,.json');
         if (!file) return;
@@ -612,10 +626,10 @@
     });
     const create = ghost('Criar mesa', async () => {
       const mapsNow = await bank.maps();
-      const ready = window.VORTEX_MAPAS_PRONTOS.MAPS;
+      const ready = window.VORTEX_MAPAS_PRONTOS.EXAMPLES;
       const v = await ask('Criar mesa', [
         { key: 'name', label: 'Nome da mesa', value: 'Mesa de ' + (ctx.profile().name || 'jogo'), required: true },
-        { key: 'map', label: 'Mapa', value: '', options: [['', 'Só o chão, para desenhar na hora']].concat(mapsNow.map((m) => [m.id, m.name]), ready.map((m) => ['pronto:' + m.id, m.name + ' (mapa pronto)'])) }
+        { key: 'map', label: 'Mapa', value: '', options: [['', 'Só o chão, para desenhar na hora']].concat(mapsNow.map((m) => [m.id, m.name]), ready.map((m) => ['pronto:' + m.id, m.name + ' (exemplo)'])) }
       ], 'Criar mesa');
       if (!v) return;
       const def = ready.find((m) => 'pronto:' + m.id === v.map);
@@ -998,7 +1012,7 @@
   const kit = {
     get ctx() { return ctx; }, get h() { return h; }, get root() { return root; }, get bank() { return bank; },
     pending: null, // construção que espera um mapa abrir: { map, build }
-    motion, num, same, plain, fail, report, run, icon, button, primary, ghost, danger, iconButton, field, textInput, numberInput, slider, colorInput, select, check, row, refill, segmented, group, swatches,
+    motion, num, same, plain, fail, report, run, icon, button, primary, ghost, danger, iconButton, field, textInput, numberInput, slider, colorInput, select, check, row, refill, segmented, group, swatches, tiles,
     pickImage, getImage, pieceThumb, figureThumb, materialThumb, assetThumb, metres, sizeText, sizeOfCard, friendly, modal, ask, soon, itemForm, loading, newScene, mainFloor, sceneThumb, saveNewMap, storeScene, fetchScene, createTable, settingsOf
   };
   window.VORTEX_MAPAS = { init, show, leave, kit };
