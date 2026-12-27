@@ -2837,6 +2837,7 @@ const FIREBASE_CONFIG = {
     root: $('#mapas-raiz'), db: () => db, profile: () => profile,
     h, go, plural, toast, errorMessage, rollTest, loadChars, copyText, openLogin, openDialog, closeDialog, askConfirm, CODE_ALPHABET,
     fullScreen: (on) => document.body.classList.toggle('is-cheio', on),
+    saveFigure: (id, figure) => patchMemberSheet({ characterId: id }, (s) => { s.figure = figure; }), // como a ficha aparece nos mapas
     // a busca dos Mapas é esta mesma, da Oficina: o que melhorar aqui melhora lá
     search: {
       rank: rankSearch, suggest: suggestQuery, has: (q) => hasQuery(q), didYouMean, facetBox, starButton,

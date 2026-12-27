@@ -89,6 +89,7 @@
     const canEdit = (it) => s.gm || it.by === s.me || (it.k === 'token' && it.cat === 'Aliado'); // jogador mexe nos aliados e no que ele mesmo pôs
     const reachable = (it) => canEdit(it) && (s.gm || !it.hidden) && (!layer(it.l) || free(layer(it.l)));
     const chosen = () => scene.items.filter((it) => selected.has(it.id));
+    const turns = (it) => it.k !== 'token' || Boolean(it.look); // retrato não gira
     const layerFor = (kind) => {
       const pick = [layerId, kind === 'token' ? 'tokens' : 'cena'].map(layer).find(free) || scene.layers.find(free);
       if (!pick) throw fail('Todas as camadas estão travadas. Destrave uma para pôr itens.');
@@ -182,6 +183,7 @@
     function turnSelected(turn, flip) {
       const items = chosen();
       if (!items.length) return;
+      if (turn && items.length === 1 && items[0].look) { change(items, (it) => ({ rot: ((it.rot || 0) + 45) % 360 })); return; } // boneco sozinho olha para as oito direções
       const boxes = items.map(M.boundsOf);
       const mid = (a, b) => (Math.min(...boxes.map((q) => q[a])) + Math.max(...boxes.map((q) => q[a] + q[b]))) / 2;
       let [cx, cy] = [mid('x', 'w'), mid('y', 'h')];
@@ -241,7 +243,7 @@
       if (it.k === 'token') { const r = M.tokenRadius(it) * 0.71; out.size = { x: it.x + r, y: it.y + r }; }
       if (it.k === 'circle' || it.k === 'light') out.size = { x: it.x + it.r, y: it.y };
       if (it.k === 'rect' || (it.k === 'obj' && !fixedSize(it)) || (it.k === 'door' && !fixedSize(it) && !M.defOf(it).wall)) out.size = turned(it.w / 2, it.h / 2);
-      if (it.k === 'obj') out.rot = turned(0, -it.h / 2 - 26 / view.s);
+      if (it.k === 'obj' || it.look) out.rot = turned(0, -(it.h || it.size || 1) / 2 - 26 / view.s);
       // peça pequena na tela: a alça de tamanho taparia ela, e arrastar viraria aumentar
       if (out.size && Math.hypot(out.size.x - it.x, out.size.y - it.y) * view.s < reach * 1.7) delete out.size;
       return out;
@@ -633,6 +635,8 @@
       else if (g.type === 'handle') moveHandle(g, p);
       draw();
     }
+    // Leva o item; um boneco também vira para o lado em que andou
+    const walk = (it, dx, dy) => Object.assign({ x: it.x + dx, y: it.y + dy }, it.look && Math.hypot(dx, dy) > 0.3 && { rot: M.facing(dx, dy) });
     function moveItems(g, p) {
       if (!lift.size && Math.hypot(p.x - g.a.x, p.y - g.a.y) * view.s < 4) return; // toque tremido não é arrasto
       const m = g.main;
@@ -646,7 +650,7 @@
       const [w, hh] = m.k === 'token' ? [m.size || 1, m.size || 1] : M.spanOf(m);
       let at = M.snap(scene.grid, to.x, to.y, w, hh);
       if (freeForm && scene.grid.snap) at = { x: m.x + Math.round(to.x - m.x), y: m.y + Math.round(to.y - m.y) }; // desenhos andam de casa em casa, sem sair do alinhamento
-      g.items.forEach((it) => lift.set(it.id, Object.assign({}, it, { x: it.x + at.x - m.x, y: it.y + at.y - m.y })));
+      g.items.forEach((it) => lift.set(it.id, Object.assign({}, it, walk(it, at.x - m.x, at.y - m.y))));
     }
     function moveHandle(g, p) {
       const it = g.item;
@@ -655,7 +659,7 @@
       const a = ((it.rot || 0) * Math.PI) / 180;
       const [cos, sin] = [Math.cos(a), Math.sin(a)];
       let patch;
-      if (g.handle === 'rot') patch = { rot: (round((Math.atan2(dy, dx) * 180) / Math.PI + 90, scene.grid.snap ? 15 : 1) + 360) % 360 };
+      if (g.handle === 'rot') patch = { rot: (round((Math.atan2(dy, dx) * 180) / Math.PI + 90, !scene.grid.snap ? 1 : it.look ? 45 : 15) + 360) % 360 };
       else if (it.k === 'token') patch = { size: clamp(Math.round(Math.hypot(dx, dy) / 0.45), 1, 4) };
       else if (it.k === 'circle' || it.k === 'light') patch = { r: clamp(round(Math.hypot(dx, dy), step), 0.5, 50) };
       else { // o canto oposto fica parado
@@ -747,7 +751,7 @@
         });
         return;
       }
-      if (arrow && selected.size) { act(() => change(chosen(), (it) => ({ x: it.x + arrow[0], y: it.y + arrow[1] }))); return; }
+      if (arrow && selected.size) { act(() => change(chosen(), (it) => walk(it, arrow[0], arrow[1]))); return; }
       if (key === '+' || key === '=') { act(() => stepZoom(1)); return; }
       if (key === '-') { act(() => stepZoom(-1)); return; }
       if (key === '0') { act(fit); return; }
@@ -939,7 +943,7 @@
       else if (tool === 'light') list = [tag('Cor', colorInput(opt.light, (v) => { opt.light = v; })), tag('Alcance', slider(opt.radius, 1, 20, 0.5, (v) => { opt.radius = v; }, () => {}))];
       else if (tool === 'select' && selected.size && !wide.matches) {
         const one = selected.size === 1 && chosen()[0];
-        list = [h('strong', 'mp-opt', one ? nameOf(one) : ctx.plural(selected.size, 'item', 'itens')), small('rotate', 'Girar', () => turnSelected(1, false)), small('flip', 'Espelhar', () => turnSelected(0, true)), small('copy', 'Duplicar', () => copies(chosen(), 1)), small('trash', 'Apagar', removeSelected),
+        list = [h('strong', 'mp-opt', one ? nameOf(one) : ctx.plural(selected.size, 'item', 'itens')), chosen().some(turns) && small('rotate', 'Girar', () => turnSelected(1, false)), chosen().some(turns) && small('flip', 'Espelhar', () => turnSelected(0, true)), small('copy', 'Duplicar', () => copies(chosen(), 1)), small('trash', 'Apagar', removeSelected),
           ghost('Ajustar', () => { part = 'move'; tab = 'sel'; showDrawer(true); })];
       }
       const nodes = !wide.matches && box.classList.contains('is-open') && tool !== 'stamp' ? [] : list.filter(Boolean); // com a gaveta aberta sobra pouco mapa
@@ -956,7 +960,8 @@
       if (hit) {
         if (s.gm && hit.k === 'door' && d && d.states) Object.entries(d.states).filter(([id]) => id !== hit.state).forEach(([id, text]) => acts.push(['Deixar ' + text.toLowerCase(), () => change([hit], { state: id })]));
         if (items.length === 1 && (hit.k === 'light' || (d && d.light))) acts.push([hit.off ? 'Acender' : 'Apagar a luz', () => flick(itemNow(hit))]);
-        acts.push(['Girar 90°', () => turnSelected(1, false)], ['Espelhar', () => turnSelected(0, true)], ['Duplicar', () => copies(chosen(), 1)], ['Copiar', copySelected], ['Trazer para a frente', () => reorder(true)], ['Mandar para trás', () => reorder(false)]);
+        if (items.some(turns)) acts.push([hit.look && items.length === 1 ? 'Virar' : 'Girar 90°', () => turnSelected(1, false)], ['Espelhar', () => turnSelected(0, true)]);
+        acts.push(['Duplicar', () => copies(chosen(), 1)], ['Copiar', copySelected], ['Trazer para a frente', () => reorder(true)], ['Mandar para trás', () => reorder(false)]);
         if (s.gm) { const all = items.every((it) => it.hidden); acts.push([all ? 'Mostrar aos jogadores' : 'Esconder dos jogadores', () => change(chosen(), { hidden: !all })]); }
         acts.push(['Guardar na biblioteca', saveToLibrary], ['Apagar', removeSelected, true]);
       } else if (clipboard.length) acts.push(['Colar aqui', () => { carryItems(clipboard, { once: true }); drop(p); }]);

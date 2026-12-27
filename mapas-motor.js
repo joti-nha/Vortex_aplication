@@ -11,7 +11,7 @@
      bg é a imagem de fundo, com o giro dela. ox e oy dizem quanto o andar está deslocado, para as escadas baterem.
    Item:  { id, k, f: andar, l: camada, z, x, y, ... }   x e y são o centro
      k: 'obj' | 'door' | 'wall' (parede traçada) | 'token' | 'light' | 'line' | 'rect' | 'circle' | 'entry'
-     a: qual peça do acervo (obj e door)
+     a: qual peça do acervo (obj e door) · look: qual boneco do acervo (token), com dye, as cores dele. rot diz para onde ele olha: 0 é para baixo
    Índice: 1 Casas · 2 Mapas antigos · 3 Geradores · 4 Itens · 5 Girar, espelhar e medir
            6 Guardar · 7 Grade · 8 Imagens · 9 Luz · 10 Desenho da cena · 11 Dungeondraft · 12 Dados
    ===================================================================== */
@@ -30,6 +30,7 @@
   const isWall = (c) => c >= 'A' && c <= 'Z';
   const art = () => window.VORTEX_MAPAS_ARTE;
   const defOf = (it) => (it.a && art() ? (it.k === 'door' ? art().DOORS : art().PIECES)[it.a] : null) || null;
+  const figureOf = (it) => (it.look && art() ? art().FIGURES[it.look] : null) || null;
 
   const emptyRows = (cols, rows) => Array.from({ length: rows }, () => EMPTY.repeat(cols));
   const sizeOf = (floor) => ({ cols: floor.rows[0].length, rows: floor.rows.length });
@@ -320,6 +321,8 @@
 
   /* ---------- 4. ITENS ---------- */
   const tokenRadius = (it) => (it.size || 1) * 0.45;
+  // Para onde um boneco olha depois de andar (dx, dy): uma de oito direções
+  const facing = (dx, dy) => (Math.round(Math.atan2(-dx, dy) / (Math.PI / 4)) * 45 + 360) % 360;
   const lying = (it) => Math.round((it.rot || 0) / 90) % 2 !== 0; // virado de lado: largura e altura trocam
   // Quanto o item ocupa na grade, já girado
   const spanOf = (it) => (it.k === 'token' ? [it.size || 1, it.size || 1] : it.w ? (lying(it) ? [it.h, it.w] : [it.w, it.h]) : [1, 1]);
@@ -417,13 +420,13 @@
     const o = Object.assign({}, it, { x: round2(W - it.x) });
     if (it.pts) o.pts = it.pts.map((v, i) => (i % 2 ? v : -v));
     if (it.rot) o.rot = (360 - it.rot) % 360;
-    if (it.k === 'obj' || it.k === 'door') o.flip = !it.flip;
+    if (it.k === 'obj' || it.k === 'door' || it.look) o.flip = !it.flip;
     return o;
   };
   const turnItem = (it, H) => { // um quarto de volta no sentido do relógio
     const o = Object.assign({}, it, { x: round2(H - it.y), y: it.x });
     if (it.pts) o.pts = it.pts.map((_, n) => (n % 2 ? it.pts[n - 1] : -it.pts[n + 1]));
-    if (it.k === 'rect') { o.w = it.h; o.h = it.w; } else if (it.w) o.rot = ((it.rot || 0) + 90) % 360;
+    if (it.k === 'rect') { o.w = it.h; o.h = it.w; } else if (it.w || it.look) o.rot = ((it.rot || 0) + 90) % 360;
     return o;
   };
   // Gira ou espelha itens em volta do ponto 0,0
@@ -679,13 +682,21 @@
   const rgba = (hex, a) => 'rgba(' + parseInt(hex.slice(1, 3), 16) + ',' + parseInt(hex.slice(3, 5), 16) + ',' + parseInt(hex.slice(5, 7), 16) + ',' + a + ')';
   const seedOf = (it) => { if (it.seed !== undefined) return it.seed; let n = 7; const s = String(it.id || it.a || ''); for (let i = 0; i < s.length; i++) n = (n * 31 + s.charCodeAt(i)) % 9973; return n; };
 
+  const CUTS = { NPC: 2, Inimigo: 4, Criatura: 8 }; // cortes no anel embaixo do boneco; o de um aliado é inteiro
   function drawItem(c, it, getImage, o) { // o: { gm, wall: cor da parede em volta da porta }
     if (it.k === 'light') return;
+    const put = (s, zoom) => c.drawImage(s.cv, Math.round(it.x * CELL - (s.w * zoom) / 2) / CELL, Math.round(it.y * CELL - (s.h * zoom) / 2) / CELL, (s.w * zoom) / CELL, (s.h * zoom) / CELL);
     const def = defOf(it);
     if (def) {
       if (looksWall(it, o && o.gm) && !(o && o.gm)) return;
-      const s = art().sprite(def, { w: it.w, h: it.h, rot: it.rot, flip: it.flip, tint: it.k === 'door' ? (o && o.wall) || '#8d99a9' : it.tint, seed: seedOf(it), state: it.state, gm: o && o.gm });
-      c.drawImage(s.cv, Math.round(it.x * CELL - s.w / 2) / CELL, Math.round(it.y * CELL - s.h / 2) / CELL, s.w / CELL, s.h / CELL);
+      put(art().sprite(def, { w: it.w, h: it.h, rot: it.rot, flip: it.flip, tint: it.k === 'door' ? (o && o.wall) || '#8d99a9' : it.tint, seed: seedOf(it), state: it.state, gm: o && o.gm }), 1);
+      return;
+    }
+    const figure = figureOf(it);
+    if (figure) {
+      const size = it.size || 1;
+      put(art().ring(size, it.color || '#2b7896', CUTS[it.cat] || 0), 1);
+      put(art().sprite(figure, { rot: it.rot, flip: it.flip, dye: it.dye }), size / figure.w);
       return;
     }
     c.save();
@@ -758,8 +769,12 @@
     c.translate(it.x, it.y + r + (bar ? 17 : 12) * px);
     c.scale(px, px);
     c.font = '600 12px Figtree, system-ui, sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle';
-    c.lineWidth = 3; c.lineJoin = 'round'; c.strokeStyle = 'rgba(0,0,0,0.85)'; c.strokeText(it.name, 0, 0);
-    c.fillStyle = '#ffffff'; c.fillText(it.name, 0, 0);
+    // nome comprido demais é cortado, para não cobrir o do vizinho
+    const room = Math.max(64, (r * 2 + 1) / px);
+    let text = it.name;
+    if (c.measureText(text).width > room) { while (text && c.measureText(text + '…').width > room) text = text.slice(0, -1).trimEnd(); text += '…'; }
+    c.lineWidth = 3; c.lineJoin = 'round'; c.strokeStyle = 'rgba(0,0,0,0.85)'; c.strokeText(text, 0, 0);
+    c.fillStyle = '#ffffff'; c.fillText(text, 0, 0);
     c.restore();
   }
   function gridPath(type, cols, rows) {
@@ -950,7 +965,7 @@
       const near = (it) => { const b = boundsOf(it); return b.x < area.x1 + 2 && b.y < area.y1 + 2 && b.x + b.w > area.x0 - 2 && b.y + b.h > area.y0 - 2; };
       visible.forEach((it) => {
         if (!near(it)) return;
-        c.imageSmoothingEnabled = !it.a || scale < CELL;
+        c.imageSmoothingEnabled = !(it.a || it.look) || scale < CELL;
         c.globalAlpha = secret(it) ? 0.45 : 1;
         drawItem(c, it, getImage, { gm: o.gm, wall: it.k === 'door' ? wallColor(floor.rows, it) : '' });
       });
@@ -1117,7 +1132,7 @@
   window.VORTEX_MAPAS_MOTOR = {
     EMPTY, MIN_SIDE, MAX_SIDE, MAX_FLOORS, LIMITS, GENERATORS,
     clamp, isFloor, isWall, defOf, emptyRows, sizeOf, cellAt, fillRect, paintLine, wallAround, flood, dress, upgrade, fromEmoji, randomFrom,
-    looksWall, tokenRadius, spanOf, boundsOf, hits, lineFrom, sortedItems, structureFrom, doorCells, pieceItem, turnItems, turnPart, turnScene, alignStairs, reframe, contentBox,
+    looksWall, tokenRadius, figureOf, facing, spanOf, boundsOf, hits, lineFrom, sortedItems, structureFrom, doorCells, pieceItem, turnItems, turnPart, turnScene, alignStairs, reframe, contentBox,
     fitSide, slimItem, fullItem, packScene, openScene, snap, imageCache, createPainter, snapshot, drawItem, readVtt, rollDice
   };
 })();

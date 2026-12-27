@@ -56,6 +56,7 @@
     [c, lit] = old;
   }
   const r = (x, y, w, h, col) => { c.fillStyle = PAL[col] || col; c.fillRect(x, y, w, h); };
+  const inside = (fn) => { c.globalCompositeOperation = 'source-atop'; fn(); c.globalCompositeOperation = 'source-over'; }; // só pinta por cima do que já foi desenhado
   const dots = (list, col, w, h) => list.forEach(([x, y]) => r(x, y, w || 1, h || 1, col));
   function oval(x, y, w, h, col) {
     [x, y, w, h] = [Math.round(x), Math.round(y), Math.round(w), Math.round(h)];
@@ -536,13 +537,31 @@
 
   const sprites = new Map();
   const EDGE = 16; // sobra em volta do desenho: porta aberta e copa de árvore passam da casa
-  // o: { w, h (casas), rot (graus), flip, tint (número da cor) ou cor da parede, seed, state, gm }. Devolve { cv, m }: m é a sobra em volta
+  // Boneco: contorno e luz entram depois do giro, para ficarem iguais em qualquer direção
+  function contour(t, cw, ch) {
+    const img = t.getImageData(0, 0, cw, ch);
+    const px = new Uint32Array(img.data.buffer);
+    const solid = px.map((q) => ((q >>> 24) > 120 ? 1 : 0));
+    const ink = pack(K, 255);
+    const shade = (q, f) => [0, 8, 16].reduce((sum, bit) => { const v = (q >>> bit) & 255; return sum + (Math.round(f > 0 ? v + (255 - v) * f : v * (1 + f)) << bit); }, 0) + 0xff000000;
+    for (let y = 1; y < ch - 1; y++) {
+      for (let x = 1; x < cw - 1; x++) {
+        const i = y * cw + x;
+        const [up, right, down, left] = [solid[i - cw], solid[i + 1], solid[i + cw], solid[i - 1]];
+        if (!solid[i]) { if (up || right || down || left) px[i] = ink; } else if (px[i] === ink) continue; else if (!up || !left) px[i] = shade(px[i], 0.2); else if (!down || !right) px[i] = shade(px[i], -0.24);
+      }
+    }
+    t.putImageData(img, 0, 0);
+  }
+  /* o: { w, h (casas), rot (graus), flip, tint (número da cor) ou cor da parede, seed, state, gm, dye }. Devolve { cv, w, h }, com a sobra em volta.
+     dye é só dos bonecos: { roupa: 2, cabelo: 0 }, o número da cor de cada parte que troca */
   function sprite(def, o) {
     const W = Math.max(4, Math.round((def.grow ? o.w : def.w) * SIDE));
     const H = Math.max(4, Math.round((def.grow ? o.h : def.h) * SIDE));
     const rot = ((Math.round((o.rot || 0) / 5) * 5) % 360 + 360) % 360;
     const seed = def.n ? Math.abs(o.seed || 0) % def.n : 0;
-    const key = [def.id, W, H, rot, o.flip ? 1 : 0, o.tint || 0, seed, o.state || '', o.gm ? 1 : 0].join('|');
+    const dye = def.dyes ? Object.fromEntries(Object.entries(def.dyes).map(([part, list]) => [part, list[((o.dye && o.dye[part]) || 0) % list.length]])) : null; // cores de um boneco
+    const key = [def.id, W, H, rot, o.flip ? 1 : 0, o.tint || 0, seed, o.state || '', o.gm ? 1 : 0, dye ? Object.values(dye).join() : ''].join('|');
     if (sprites.has(key)) return sprites.get(key);
     if (sprites.size > 1500) sprites.clear();
     const turn = Math.round(rot / 90) % 4;
@@ -551,7 +570,7 @@
     const ctx = flat.getContext('2d');
     ctx.translate(EDGE, EDGE);
     const tint = def.tints ? def.tints[(o.tint || 0) % def.tints.length] : o.tint || '#8d99a9';
-    paintOn(ctx, turn, o.flip, () => def.d(W, H, { tint, seed, state: o.state || 'closed', gm: o.gm }));
+    paintOn(ctx, turn, o.flip, () => def.d(W, H, { tint, seed, dye, state: o.state || 'closed', gm: o.gm }));
     // vira em quartos de volta, sem borrar
     const odd = turn % 2;
     let cw = odd ? flat.height : flat.width;
@@ -582,6 +601,7 @@
       }
       t.putImageData(img, 0, 0);
     }
+    if (def.edge) contour(t, cw, ch);
     const up = def.up;
     if (up) { // sombra para baixo e para a direita, seja qual for o giro
       const img = t.getImageData(0, 0, cw, ch);
@@ -599,6 +619,31 @@
     sprites.set(key, out);
     return out;
   }
+  // Anel no chão, embaixo de um boneco, na cor do time. cuts: em quantos lugares ele é cortado, para o time não depender só da cor
+  const rings = new Map();
+  function ring(cells, color, cuts) {
+    const key = [cells, color, cuts].join('|');
+    if (rings.has(key)) return rings.get(key);
+    const d = Math.round(cells * SIDE) + 2;
+    const cv = canvas(d, d);
+    const t = cv.getContext('2d');
+    const img = t.createImageData(d, d);
+    const px = new Uint32Array(img.data.buffer);
+    for (let y = 0; y < d; y++) {
+      for (let x = 0; x < d; x++) {
+        const [ax, ay] = [x + 0.5 - d / 2, y + 0.5 - d / 2];
+        const deep = d / 2 - Math.hypot(ax, ay); // quanto falta para a beirada
+        if (deep < 0) continue;
+        const part = cuts ? ((Math.atan2(ay, ax) / (Math.PI * 2) + 1) * cuts) % 1 : 0.5;
+        px[y * d + x] = deep >= 3 || part < 0.12 || part > 0.88 ? pack(color, 56) : deep < 1 ? pack(K, 170) : pack(color, 255);
+      }
+    }
+    t.putImageData(img, 0, 0);
+    const out = { cv, w: d, h: d };
+    if (rings.size > 200) rings.clear();
+    rings.set(key, out);
+    return out;
+  }
   // Miniatura de piso ou parede para os botões
   const samples = new Map();
   function material(ch) {
@@ -614,7 +659,7 @@
   }
 
   window.VORTEX_MAPAS_ARTE = {
-    SIDE, PAL, FLOORS, WALLS, DOORS, STATES, PIECES, GROUPS, isFloor, isWall, hash, tom, canvas, paintGround, sprite, material, addPieces,
-    brush: { K, SHADE, r, dots, oval, line, bevel, slab, inset, disc, glow, stripes, text, sun, tom, hash }
+    SIDE, PAL, FLOORS, WALLS, DOORS, STATES, PIECES, GROUPS, isFloor, isWall, hash, tom, canvas, paintGround, sprite, ring, material, addPieces,
+    brush: { K, SHADE, r, dots, inside, oval, line, bevel, slab, inset, disc, glow, stripes, text, sun, tom, hash }
   };
 })();

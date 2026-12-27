@@ -6,7 +6,7 @@
 
    Junto com a página vêm mapas-motor.js (contas e desenho) e mapas-banco.js (dados).
    O resto, que é pesado, este arquivo só baixa quando alguém abre a aba (PARTS):
-     mapas-arte.js, mapas-pecas.js   pixel art
+     mapas-arte.js, mapas-pecas.js, mapas-tokens.js   pixel art
      mapas-prontos.js                mapas prontos, construções e geradores
      mapas-busca.js                  a Busca, com o motor da Oficina
      mapas-novo.js                   página Novo mapa e janela de dimensões
@@ -21,7 +21,7 @@
   const M = window.VORTEX_MAPAS_MOTOR;
   const B = window.VORTEX_MAPAS_BANCO;
   const { clamp } = M;
-  const PARTS = ['mapas-arte.js', 'mapas-pecas.js', 'mapas-prontos.js', 'mapas-busca.js', 'mapas-novo.js', 'mapas-editor.js'];
+  const PARTS = ['mapas-arte.js', 'mapas-pecas.js', 'mapas-tokens.js', 'mapas-prontos.js', 'mapas-busca.js', 'mapas-novo.js', 'mapas-editor.js'];
   const VERSION = document.currentScript.src.split('?')[1] || ''; // o mesmo ?v= da página
   let ctx = null; // utilitários do site
   let h = null;
@@ -228,11 +228,13 @@
     return h('span', 'mp-thumb', out);
   }
   const pieceThumb = (it, room) => crisp(window.VORTEX_MAPAS_ARTE.sprite(M.defOf(it), { w: it.w, h: it.h, rot: it.rot, flip: it.flip, tint: it.k === 'door' ? '#8d99a9' : it.tint, seed: it.seed || 0, state: it.state, gm: true }).cv, room || 64);
+  const figureThumb = (it, room) => crisp(window.VORTEX_MAPAS_ARTE.sprite(M.figureOf(it), { rot: it.rot, flip: it.flip, dye: it.dye }).cv, room || 64);
   const materialThumb = (ch, room) => crisp(window.VORTEX_MAPAS_ARTE.material(ch), room || 32);
   function assetThumb(a) {
     if (a.thumb) { const img = h('img', 'mp-thumb'); img.src = a.thumb; img.alt = ''; img.draggable = false; return img; }
     if (a.kind === 'map' || a.kind === 'build') return h('span', 'mp-thumb', icon(a.kind === 'map' ? 'room' : 'build'));
     if (a.kind !== 'set' && M.defOf(a.data)) return pieceThumb(a.data);
+    if (a.kind !== 'set' && M.figureOf(a.data)) return figureThumb(a.data);
     const canvas = h('canvas', 'mp-thumb');
     const side = canvas.width = canvas.height = 128;
     const paint = () => {
@@ -243,7 +245,7 @@
       c.clearRect(0, 0, side, side);
       const s = (side * 0.9) / size;
       c.setTransform(s, 0, 0, s, side / 2, side / 2);
-      items.forEach((it) => { c.imageSmoothingEnabled = !it.a; M.drawItem(c, it, getImage, { gm: true }); });
+      items.forEach((it) => { c.imageSmoothingEnabled = !(it.a || it.look); M.drawItem(c, it, getImage, { gm: true }); });
     };
     paint();
     thumbs.add({ canvas, paint });
@@ -309,6 +311,12 @@
     });
   }
 
+  // Guarda na ficha como ela aparece nos mapas. Espera a pessoa parar de trocar as cores
+  const figureWait = new Map();
+  function keepFigure(id, figure) {
+    clearTimeout(figureWait.get(id));
+    figureWait.set(id, setTimeout(() => ctx.saveFigure(id, figure).catch(report), 1200));
+  }
   /* Campos de um item, usados no painel do editor e na biblioteca.
      o: change(patch) grava (patch pode ser uma função do item atual); preview(patch) só mostra; roll(resultado) publica um teste */
   function itemForm(it, o) {
@@ -329,10 +337,22 @@
       const add = (key, x) => o.change((now) => ({ [key]: (now[key] || []).concat(x) }));
       const ATTR = [['corpo', 'Corpo'], ['precisao', 'Precisão'], ['essencia', 'Essência']];
       const test = { attr: 'corpo', skill: '' };
+      // Retrato numa moldura ou boneco em pixel art. A escolha de uma ficha da pessoa vale também nos próximos mapas
+      const figure = M.figureOf(it);
+      const wear = (look, dye) => { const next = M.figureOf({ look }); o.change((now) => Object.assign({ look, dye }, next && figure && now.name === figure.name && { name: next.name })); if (it.char && ctx.profile().chars.includes(it.char)) keepFigure(it.char, { look, dye }); };
+      const pick = figure && button('', 'mp-mat', async () => { const look = await kit.search.pickFigure(it); if (look && look !== it.look) wear(look, {}); });
+      if (pick) { pick.append(figureThumb(it, 40), h('span', '', figure.name), icon('down')); pick.setAttribute('aria-label', 'Boneco: ' + figure.name + '. Trocar'); }
+      const face = [
+        segmented('Aparência', [[false, 'Retrato'], [true, 'Boneco']], Boolean(figure), (v) => wear(v ? kit.search.lookOf(it.species) : '', {})),
+        figure && row(pick, ghost('Virar', () => o.change((now) => ({ rot: ((now.rot || 0) + 45) % 360 })))),
+        figure && h('div', 'mp-dyes', ...Object.entries(figure.dyes).map(([part, list]) => group(window.VORTEX_MAPAS_ARTE.DYES[part], swatches(list, (it.dye || {})[part], (i) => wear(it.look, Object.assign({}, it.dye, { [part]: i })))))),
+        !figure && !it.char && imageRow(512)
+      ];
       return [
         field('Nome', textInput(it.name, (v) => o.change({ name: v }))),
-        row(field('Tipo', select(B.CATEGORIES.map((c) => [c, c]), it.cat || 'Aliado', (v) => o.change({ cat: v }))), field('Tamanho', select([['1', '1 casa'], ['2', '2 casas'], ['3', '3 casas'], ['4', '4 casas']], String(it.size || 1), (v) => o.change({ size: Number(v) }))), field('Cor', colorInput(it.color || '#2b7896', (v) => o.change({ color: v })))),
-        it.char ? row(ghost('Abrir a ficha', () => window.open('#/character/' + encodeURIComponent(it.char), '_blank'))) : imageRow(512),
+        row(field('Tipo', select(B.CATEGORIES.map((c) => [c, c]), it.cat || 'Aliado', (v) => o.change((now) => Object.assign({ cat: v }, Object.values(B.TEAM).includes(now.color) && { color: B.TEAM[v] })))), field('Tamanho', select([['1', '1 casa'], ['2', '2 casas'], ['3', '3 casas'], ['4', '4 casas']], String(it.size || 1), (v) => o.change({ size: Number(v) }))), field('Cor', colorInput(it.color || '#2b7896', (v) => o.change({ color: v })))),
+        ...face,
+        it.char && row(ghost('Abrir a ficha', () => window.open('#/character/' + encodeURIComponent(it.char), '_blank'))),
         it.creature && source(it.creature, 'Ver a criatura'),
         h('h3', 'mp-sub', 'Barras'),
         ...bars.map((b, i) => h('div', 'mp-bar mp-bar--wrap',
@@ -612,7 +632,7 @@
      ===================================================================== */
   const KIND = { token: 'Token', obj: 'Objeto', set: 'Conjunto', build: 'Construção' };
   const BLANK = {
-    token: () => ({ k: 'token', name: 'Novo token', cat: 'Aliado', size: 1, color: '#2b7896', bars: [{ name: 'Vida', now: 10, max: 10 }] }),
+    token: () => ({ k: 'token', name: 'Novo token', cat: 'Aliado', size: 1, color: B.TEAM.Aliado, look: kit.search.lookOf(''), bars: [{ name: 'Vida', now: 10, max: 10 }] }),
     obj: () => ({ k: 'obj', name: 'Novo objeto', emoji: '📦', w: 1, h: 1 })
   };
 
@@ -969,7 +989,7 @@
     get ctx() { return ctx; }, get h() { return h; }, get root() { return root; }, get bank() { return bank; },
     pending: null, // construção que espera um mapa abrir: { map, build }
     num, same, plain, fail, report, run, icon, button, primary, ghost, danger, iconButton, field, textInput, numberInput, slider, colorInput, select, check, row, refill, segmented, group, swatches,
-    pickImage, getImage, pieceThumb, materialThumb, assetThumb, metres, sizeText, sizeOfCard, friendly, modal, ask, soon, itemForm, loading, newScene, mainFloor, sceneThumb, saveNewMap, storeScene, fetchScene, createTable, settingsOf
+    pickImage, getImage, pieceThumb, figureThumb, materialThumb, assetThumb, metres, sizeText, sizeOfCard, friendly, modal, ask, soon, itemForm, loading, newScene, mainFloor, sceneThumb, saveNewMap, storeScene, fetchScene, createTable, settingsOf
   };
   window.VORTEX_MAPAS = { init, show, leave, kit };
 })();

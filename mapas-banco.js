@@ -265,7 +265,8 @@
   }
 
   /* ---------- 3. PACKS INICIAIS ---------- */
-  const CATEGORIES = ['Aliado', 'Inimigo', 'NPC', 'Criatura'];
+  const TEAM = { Aliado: '#2b7896', Inimigo: '#b8433f', NPC: '#b9792a', Criatura: '#7a4cd0' }; // de que lado um token está, e a cor de cada lado
+  const CATEGORIES = Object.keys(TEAM);
   const NICHES = ['Fantasia', 'Masmorra', 'Natureza', 'Cidade', 'Sci-fi', 'Horror'];
   // nome, pasta, categoria, tamanho, cor, corpo, precisão, essência, perícias, vida, descrição
   const token = (name, folder, cat, size, color, corpo, precisao, essencia, skills, life, note) => ({
@@ -309,5 +310,5 @@
   SEED_PACKS.forEach((p) => { p.seed = true; p.author = 'Vortex'; p.assets.forEach((a, i) => { a.id = p.id + '-' + i; }); });
   const seedOf = (id) => SEED_PACKS.find((p) => p.id === id) || null;
 
-  window.VORTEX_MAPAS_BANCO = { cloudStore, localStore, createBank, shrinkImage, newId, clone, CATEGORIES, NICHES, SEED_PACKS };
+  window.VORTEX_MAPAS_BANCO = { cloudStore, localStore, createBank, shrinkImage, newId, clone, TEAM, CATEGORIES, NICHES, SEED_PACKS };
 })();

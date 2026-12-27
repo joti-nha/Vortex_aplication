@@ -96,6 +96,14 @@
       const colors = d.light.c ? [d.light.c] : d.tints;
       pieces.push(record('luz', 'peca:' + d.id, d.name, { item, tags: ['iluminação', d.words], facts: { cor: Array.from(new Set(colors.map(colorName))), alcance: REACH[d.light.r < 4.5 ? 0 : d.light.r < 6 ? 1 : 2], animacao: yes(d.anim) } }));
     }));
+    Object.values(ART.FIGURES).forEach((f) => {
+      const entry = f.entry && S.official().find((e) => e.id === f.entry); // criatura oficial: já vem com atributos, perícias e barras
+      const look = { look: f.id, dye: {}, rot: 0, size: f.w };
+      pieces.push(record('token', 'token:' + f.id, f.name, {
+        entry, figure: f.id, secret: f.secret, tags: [f.grp, f.species, f.words], facts: { grupo: f.grp, especime: f.species, casas: cellsOf(f.w, f.h) },
+        item: () => (entry ? creatureItem(entry, look) : Object.assign({ k: 'token', name: f.name, cat: f.cat, color: B.TEAM[f.cat], bars: [{ name: 'Vida', now: 10, max: 10 }] }, look))
+      }));
+    });
     Object.values(ART.DOORS).forEach((d) => pieces.push(record('porta', 'porta:' + d.id, d.name, {
       door: d.id, item: () => M.pieceItem(d.id, true), tags: [d.wall ? 'porta' : 'subir descer andar', d.kind],
       facts: { lugar: d.wall ? 'Na parede' : 'No chão', material: d.kind, barra: d.block ? blocksOf(d.block) : '', tranca: d.wall ? yes(d.states && d.states.locked) : '' }
@@ -157,10 +165,17 @@
     return own.map((p) => one(p, 'Meus')).concat(B.SEED_PACKS.map((p) => one(p, 'Oficial')), shared.filter((p) => p.owner !== account.owner).map((p) => one(p, 'Do banco')));
   }
 
-  const characters = async () => (await ctx.loadChars(ctx.profile().chars)).map((c) => record('personagem', 'personagem:' + c.id, c.name, {
-    src: 'Meus', char: c, tags: [c.species, c.origin], facts: { especime: c.species, origem: c.origin },
-    item: () => ({ k: 'token', name: c.name, cat: c.type === 'criatura' ? 'Criatura' : 'Aliado', size: 1, color: '#2b7896', img: c.image || c.thumb ? 'char:' + c.id : '', char: c.id })
-  }));
+  // Boneco para um espécime: o primeiro dos dois visuais dele. Sem desenho para o espécime, uma pessoa qualquer
+  const lookOf = (species) => (Object.values(ART.FIGURES).find((f) => f.species && f.species === species) || ART.FIGURES['humano-jaqueta']).id;
+  const characters = async () => (await ctx.loadChars(ctx.profile().chars)).map((c) => {
+    const picture = c.image || c.thumb;
+    const cat = c.type === 'criatura' ? 'Criatura' : 'Aliado';
+    const { look, dye } = (c.sheet && c.sheet.figure) || { look: picture ? '' : lookOf(c.species) }; // o que a pessoa escolheu para esta ficha
+    return record('personagem', 'personagem:' + c.id, c.name, {
+      src: 'Meus', char: c, tags: [c.species, c.origin], facts: { especime: c.species, origem: c.origin },
+      item: () => ({ k: 'token', name: c.name, cat, size: 1, color: B.TEAM[cat], img: picture ? 'char:' + c.id : '', char: c.id, species: c.species, look, dye: dye || {}, rot: 0 })
+    });
+  });
 
   // Criatura do bestiário: entra no mapa com atributos, perícias e barras
   const SKILLS = { luta: 'Luta', mira: 'Mira', operacoes: 'Operações', resistencia: 'Resistência', reflexos: 'Reflexos', fortitude: 'Fortitude', sentidos: 'Sentidos', iniciativa: 'Iniciativa', atletismo: 'Atletismo', tecnologia: 'Tecnologia', manha: 'Manha', pilotagem: 'Pilotagem', intelecto: 'Intelecto', oficio: 'Ofício', vontade: 'Vontade', intimidacao: 'Intimidação', furtividade: 'Furtividade', persuasao: 'Persuasão' };
@@ -168,8 +183,9 @@
     const v = e.values || {};
     const n = (key) => Math.round(Number(String(v[key] || 0).replace(',', '.'))) || 0;
     const picture = e.image || e.thumb;
+    const species = speciesOf(e);
     return Object.assign({
-      k: 'token', name: e.name, cat: 'Inimigo', size: 1, color: '#b8433f', img: picture ? 'item:' + e.id : '', creature: e.id,
+      k: 'token', name: e.name, cat: 'Inimigo', size: 1, color: B.TEAM.Inimigo, img: picture ? 'item:' + e.id : '', creature: e.id, species, look: picture || !species ? '' : lookOf(species), dye: {}, rot: 0,
       attrs: { corpo: n('corpo'), precisao: n('precisao'), essencia: n('essencia') },
       skills: Object.keys(SKILLS).filter((key) => n(key) > 0).map((key) => ({ name: SKILLS[key], val: n(key) })),
       bars: [['pv', 'Vida'], ['escudo', 'Escudo'], ['blindagem', 'Blindagem']].filter(([key]) => n(key) > 0).map(([key, name]) => ({ name, now: n(key), max: n(key) })),
@@ -194,6 +210,8 @@
     if (x.asset) return K.assetThumb(x.asset);
     if (x.card) return K.assetThumb(x.card);
     if (x.mat) return K.materialThumb(x.mat, room);
+    const figure = (x.char || x.type === 'token') && x.item();
+    if (figure && M.figureOf(figure)) return K.figureThumb(figure, room);
     const src = x.entry ? S.art(x.entry) : x.char ? x.char.thumb || x.char.image : '';
     if (src) { const img = h('img', 'mp-thumb' + (x.char ? ' mp-thumb--round' : ' mp-thumb--px')); img.src = src; img.alt = ''; img.draggable = false; return img; }
     const it = x.item && !x.entry ? x.item() : null;
@@ -377,6 +395,28 @@
     };
   }
 
+  // Janela para trocar o boneco de um token. Devolve a id do escolhido, ou nada
+  function pickFigure(it) {
+    return new Promise((resolve) => {
+      let close = null;
+      // boneco secreto só aparece para quem procura por ele ou já é daquele espécime
+      const mine = [it.species, (M.figureOf(it) || {}).species];
+      const list = acervo().filter((x) => x.figure).map((x) => Object.assign({}, x, { entry: null, secret: x.secret && !mine.includes(x.facts.especime) }));
+      const box = panel({
+        hint: 'Buscar boneco', empty: 'Nada aqui ainda.', types: ['token'], sources: [{ when: 'now', get: () => list }], enter: true,
+        act: (x) => { K.bank.use(x.id); close(x.figure); },
+        draw(x, act) {
+          const b = button('', 'mp-asset', () => act(x));
+          b.append(thumbOf(x), h('span', '', x.name));
+          return h('li', 'mp-cell', b, starOf(x));
+        }
+      });
+      const made = K.modal('Trocar boneco', [box.node], (done) => [K.ghost('Fechar', () => done(''))], resolve);
+      close = made.close;
+      made.dlg.classList.add('mp-dialog--pick');
+    });
+  }
+
   /* ---------- 5. BUSCA RÁPIDA ----------
      Só o campo e a lista, por cima do mapa. As setas escolhem e Enter usa. o:
        records()  o que já está na mão · more()  promessa com o resto · here()  o que há no mapa aberto
@@ -457,5 +497,5 @@
     find.focus();
   }
 
-  Object.assign(K, { search: { TYPES, record, acervo, library, readyMaps, buildings, myMaps, tables, packs, characters, creatures, officialItems, bankItems, sceneOf, ofAsset, ofPlace, creatureItem, thumbOf, says, tells, starOf, panel, quick } });
+  Object.assign(K, { search: { TYPES, record, acervo, library, readyMaps, buildings, myMaps, tables, packs, characters, creatures, officialItems, bankItems, sceneOf, ofAsset, ofPlace, creatureItem, lookOf, thumbOf, says, tells, starOf, panel, pickFigure, quick } });
 })();
