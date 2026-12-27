@@ -257,15 +257,16 @@
     try {
       const img = new Image();
       await new Promise((resolve, reject) => { img.onload = resolve; img.onerror = () => reject(Object.assign(new Error('Não consegui abrir essa imagem. Use JPG, PNG ou WebP.'), { shown: true })); img.src = url; });
-      let side = Math.min(maxSide, Math.max(img.naturalWidth, img.naturalHeight));
+      const [w, hh] = [img.naturalWidth || 512, img.naturalHeight || 512]; // SVG pode vir sem tamanho
+      let side = Math.min(maxSide, Math.max(w, hh));
       let quality = 0.85;
       for (;;) {
-        const fit = side / Math.max(img.naturalWidth, img.naturalHeight);
+        const fit = side / Math.max(w, hh);
         const cv = document.createElement('canvas');
-        cv.width = Math.max(1, Math.round(img.naturalWidth * fit));
-        cv.height = Math.max(1, Math.round(img.naturalHeight * fit));
+        cv.width = Math.max(1, Math.round(w * fit));
+        cv.height = Math.max(1, Math.round(hh * fit));
         cv.getContext('2d').drawImage(img, 0, 0, cv.width, cv.height);
-        const data = cv.toDataURL(transparent ? 'image/webp' : 'image/jpeg', quality);
+        const data = cv.toDataURL(!transparent ? 'image/jpeg' : side <= 256 ? 'image/png' : 'image/webp', quality); // figura pequena costuma ser pixel art, que o WebP borra
         if (data.length <= MAX_BODY) return data;
         if (quality > 0.6) quality -= 0.12; else side = Math.round(side * 0.8);
       }

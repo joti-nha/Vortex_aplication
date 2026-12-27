@@ -15,9 +15,11 @@
      mapas-busca.js                  a Busca, com o motor da Oficina
      mapas-medidas.js                opções de tamanho e de andares em forma de desenho
      mapas-andares.js                a lista de andares e as estruturas
+     mapas-camadas.js                em cima ou embaixo de que peça
+     mapas-imagens.js                imagem do aparelho que vira peça, e peça que vira imagem
      mapas-novo.js                   página Novo mapa e a lista de lugares do editor
      mapas-editor.js                 editor
-   Os cinco últimos usam as peças de tela daqui por VORTEX_MAPAS.kit.
+   Os sete últimos usam as peças de tela daqui por VORTEX_MAPAS.kit.
    Índice: 1 Peças de tela · 2 Formulários · 3 Início · 4 Biblioteca e packs
            5 Abrir mapa ou mesa · 6 Navegação
    ===================================================================== */
@@ -27,7 +29,7 @@
   const M = window.VORTEX_MAPAS_MOTOR;
   const B = window.VORTEX_MAPAS_BANCO;
   const { clamp } = M;
-  const PARTS = ['mapas-arte.js', 'mapas-terreno.js', 'mapas-pecas.js', 'mapas-encaixe.js', 'mapas-tokens.js', 'mapas-prancheta.js', 'mapas-geradores.js', 'mapas-prontos.js', 'mapas-construcoes.js', 'mapas-busca.js', 'mapas-medidas.js', 'mapas-andares.js', 'mapas-novo.js', 'mapas-editor.js'];
+  const PARTS = ['mapas-arte.js', 'mapas-terreno.js', 'mapas-pecas.js', 'mapas-encaixe.js', 'mapas-tokens.js', 'mapas-prancheta.js', 'mapas-geradores.js', 'mapas-prontos.js', 'mapas-construcoes.js', 'mapas-busca.js', 'mapas-medidas.js', 'mapas-andares.js', 'mapas-camadas.js', 'mapas-imagens.js', 'mapas-novo.js', 'mapas-editor.js'];
   const VERSION = document.currentScript.src.split('?')[1] || ''; // o mesmo ?v= da página
   let ctx = null; // utilitários do site
   let h = null;
@@ -59,19 +61,19 @@
   const ICONS = {
     select: 'M5 3l14 8-6 2-3 6z', pan: 'M12 3v18M3 12h18M12 3l-3 3M12 3l3 3M12 21l-3-3M12 21l3-3M3 12l3-3M3 12l3 3M21 12l-3-3M21 12l-3 3',
     paint: 'M14 4l6 6-8 8-6-6zM6 12l-2 8 8-2', room: 'M4 5h16v14H4zM4 9h.01M4 9l5-4M4 15L16 5M7 19L20 8M14 19l6-5', wall: 'M3 5h18v14H3zM3 9.7h18M3 14.3h18M9 5v4.7M15.5 9.7v4.6M9 14.3V19',
-    door: 'M6 21V4h12v17M3 21h18M14.5 12.2v1.3', fill: 'M10.5 4.5l8 8-7 7-7.5-7.5zM8 2v5M4.5 12h13.5M20.5 16.5c1 1.4 1.3 2.1 1.3 2.7a1.3 1.3 0 0 1-2.6 0c0-.6.3-1.3 1.3-2.7z',
+    door: 'M6 21V4h12v17M3 21h18M14.5 12.2v1.3', make: 'M9 7l3.5-3.5 8 8L17 15zM13 11l-9 9', fill: 'M10.5 4.5l8 8-7 7-7.5-7.5zM8 2v5M4.5 12h13.5M20.5 16.5c1 1.4 1.3 2.1 1.3 2.7a1.3 1.3 0 0 1-2.6 0c0-.6.3-1.3 1.3-2.7z',
     pick: 'M12.5 5.5l6 6M17.3 3.3a2.4 2.4 0 0 1 3.4 3.4L17 10.5 13.5 7zM14 9l-9 9v2.5h2.5l9-9', build: 'M4 21V6.5L12 3v18M12 9h8v12M2.5 21h19M8 9v.01M8 13v.01M8 17v.01M16 13v.01M16 17v.01',
     pen: 'M4 20l4-1L20 7l-3-3L5 16zM14 7l3 3', rect: 'M4 6h16v12H4z', circle: 'M12 4a8 8 0 1 0 .01 0z', light: 'M9 18h6M10 21h4M12 3a6 6 0 0 0-4 10c1 1 1 2 1 3h6c0-1 0-2 1-3a6 6 0 0 0-4-10z',
     measure: 'M3 16L16 3l5 5L8 21zM7 12l2 2M10 9l3 3M13 6l2 2', undo: 'M9 7L4 12l5 5M4 12h10a6 6 0 0 1 6 6', redo: 'M15 7l5 5-5 5M20 12H10a6 6 0 0 0-6 6',
     back: 'M15 5l-7 7 7 7', plus: 'M12 5v14M5 12h14', minus: 'M5 12h14', fit: 'M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5', close: 'M6 6l12 12M18 6L6 18', more: 'M5 12h.01M12 12h.01M19 12h.01', check: 'M5 12.5l4.5 4.5L19 7.5',
     rotate: 'M19.5 12.5a7.5 7.5 0 1 1-2.3-5.9M19.5 3v4.5H15', flip: 'M12 3v18M9 7L3 17h6zM15 7l6 10h-6z', copy: 'M8.5 8.5H20V20H8.5zM15.5 8.5V4H4v11.5h4.5',
-    pieces: 'M4 4h7v7H4zM14 4h6v7h-6zM4 14h7v6H4zM14 14h6v6h-6z', people: 'M9 11a3.5 3.5 0 1 0-.01 0zM2.5 20c0-3.5 3-5.8 6.5-5.8s6.5 2.3 6.5 5.8M15.5 11a3.3 3.3 0 1 0-1-6.3M18 14.6c2.2.7 3.5 2.7 3.5 5.4',
+    box: 'M4 7.8l8-4.3 8 4.3v8.4l-8 4.3-8-4.3zM4 7.8l8 4.4 8-4.4M12 12.2v8.3', pieces: 'M4 4h7v7H4zM14 4h6v7h-6zM4 14h7v6H4zM14 14h6v6h-6z', people: 'M9 11a3.5 3.5 0 1 0-.01 0zM2.5 20c0-3.5 3-5.8 6.5-5.8s6.5 2.3 6.5 5.8M15.5 11a3.3 3.3 0 1 0-1-6.3M18 14.6c2.2.7 3.5 2.7 3.5 5.4',
     image: 'M4 5h16v14H4zM4 16.5l5-5 4 4 2.5-2.5 4.5 4.5M15.5 9.3v.01', map: 'M9 4L3 6.5V20l6-2.5 6 2.5 6-2.5V4l-6 2.5zM9 4v13.5M15 6.5V20',
     eye: 'M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12zM12 9a3 3 0 1 0 .01 0z', eyeoff: 'M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12zM4 4l16 16',
     search: 'M10.5 4a6.5 6.5 0 1 0 .01 0zM15.3 15.3L21 21', star: 'M12 3.5l2.6 5.4 6 .8-4.4 4.1 1.1 5.9-5.3-2.9-5.3 2.9 1.1-5.9-4.4-4.1 6-.8z', clock: 'M12 3.5a8.5 8.5 0 1 0 .01 0zM12 7.5V12l3.2 2', filter: 'M3.5 5h17l-6.6 7.6v6l-3.8 1.9v-7.9z', bolt: 'M13 2.5L5 13.5h6l-.5 8L19 10.5h-6.5z',
     lock: 'M6 11h12v9H6zM8 11V8a4 4 0 0 1 8 0v3', unlock: 'M6 11h12v9H6zM8 11V8a4 4 0 0 1 7.5-2', up: 'M6 15l6-6 6 6', down: 'M6 9l6 6 6-6', left: 'M15 6l-6 6 6 6', right: 'M9 6l6 6-6 6', trash: 'M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13',
     floors: 'M3 20.5h4.7v-4.7h4.6v-4.6h4.7V6.5H21', layers: 'M12 3.5l9 4.7-9 4.7-9-4.7zM3.5 12.3l8.5 4.4 8.5-4.4M3.5 16.3l8.5 4.4 8.5-4.4', size: 'M9.5 4H4v5.5M4 4l6.5 6.5M14.5 20H20v-5.5M20 20l-6.5-6.5', dice: 'M5 5h14v14H5zM9 9h.01M15 9h.01M12 12h.01M9 15h.01M15 15h.01', line: 'M5 19L19 5',
-    grip: 'M4 8h16M4 12h16M4 16h16', outline: 'M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5M8.5 8.5h7v7h-7z', merge: 'M12 3v9M8.5 8.5L12 12l3.5-3.5M4 16h16M4 20h16', clear: 'M8 20h12M5.5 14.5l9-9 5 5L11 19H8.5l-3-3a1 1 0 0 1 0-1.5zM10 10l5 5'
+    top: 'M5 4.5h14M12 20V8.5M7 13l5-5 5 5', bottom: 'M5 19.5h14M12 4v11.5M7 11l5 5 5-5', grip: 'M4 8h16M4 12h16M4 16h16', outline: 'M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5M8.5 8.5h7v7h-7z', merge: 'M12 3v9M8.5 8.5L12 12l3.5-3.5M4 16h16M4 20h16', clear: 'M8 20h12M5.5 14.5l9-9 5 5L11 19H8.5l-3-3a1 1 0 0 1 0-1.5zM10 10l5 5'
   };
   function icon(name) {
     const NS = 'http://www.w3.org/2000/svg';
@@ -201,15 +203,15 @@
   window.addEventListener('pointerdown', () => { pressing = true; }, true);
   ['pointerup', 'pointercancel'].forEach((type) => window.addEventListener(type, () => { pressing = false; }, true));
   const soon = (fn) => setTimeout(() => { if (pressing) ['pointerup', 'pointercancel'].forEach((type) => window.addEventListener(type, () => soon(fn), { once: true })); else fn(); });
-  const pickFile = (accept) => new Promise((resolve) => {
+  const pickFiles = (accept, many) => new Promise((resolve) => { // lista vazia: a pessoa desistiu
     const i = h('input', '');
-    i.type = 'file'; i.accept = accept;
-    i.addEventListener('change', () => resolve(i.files[0] || null));
-    i.addEventListener('cancel', () => resolve(null));
+    i.type = 'file'; i.accept = accept; i.multiple = Boolean(many);
+    i.addEventListener('change', () => resolve(Array.from(i.files)));
+    i.addEventListener('cancel', () => resolve([]));
     i.click();
   });
   async function pickImage(maxSide, transparent) {
-    const file = await pickFile('image/*');
+    const [file] = await pickFiles('image/*');
     if (!file) return null;
     ctx.toast('Enviando a imagem...');
     return { ref: await bank.addImage(await B.shrinkImage(file, maxSide, transparent)), name: file.name.replace(/\.[^.]+$/, '').slice(0, 60) };
@@ -365,11 +367,13 @@
         segmented('Aparência', [[false, 'Retrato'], [true, 'Boneco']], Boolean(figure), (v) => wear(v ? kit.search.lookOf(it.species) : '', {})),
         figure && row(pick, ghost('Virar', () => o.change((now) => ({ rot: ((now.rot || 0) + 45) % 360 })))),
         figure && h('div', 'mp-dyes', ...Object.entries(figure.dyes).map(([part, list]) => group(window.VORTEX_MAPAS_ARTE.DYES[part], swatches(list, (it.dye || {})[part], (i) => wear(it.look, Object.assign({}, it.dye, { [part]: i })))))),
-        !figure && !it.char && imageRow(512)
+        !figure && !it.char && imageRow(512),
+        !figure && it.img && segmented('Moldura', [[false, 'Redonda'], [true, 'Sem moldura']], Boolean(it.bare), (v) => o.change({ bare: v || undefined }))
       ];
       return [
         field('Nome', textInput(it.name, (v) => o.change({ name: v }))),
-        row(field('Tipo', select(B.CATEGORIES.map((c) => [c, c]), it.cat || 'Aliado', (v) => o.change((now) => Object.assign({ cat: v }, Object.values(B.TEAM).includes(now.color) && { color: B.TEAM[v] })))), field('Tamanho', select([['1', '1 casa'], ['2', '2 casas'], ['3', '3 casas'], ['4', '4 casas']], String(it.size || 1), (v) => o.change({ size: Number(v) }))), field('Cor', colorInput(it.color || '#2b7896', (v) => o.change({ color: v })))),
+        row(field('Tipo', select(B.CATEGORIES.map((c) => [c, c]), it.cat || 'Aliado', (v) => o.change((now) => Object.assign({ cat: v }, Object.values(B.TEAM).includes(now.color) && { color: B.TEAM[v] })))), field('Cor', colorInput(it.color || '#2b7896', (v) => o.change({ color: v })))),
+        group('Tamanho', tiles(kit.SIZES.map((n) => ({ id: n, name: n + ' × ' + n, thumb: () => kit.footprint([n, n]) })), it.size || 1, (size) => o.change({ size }), 'mp-tiles--six')),
         ...face,
         it.char && row(ghost('Abrir a ficha', () => window.open('#/character/' + encodeURIComponent(it.char), '_blank'))),
         it.creature && source(it.creature, 'Ver a criatura'),
@@ -606,7 +610,7 @@
       kind: 'meu', get: kit.search.myMaps, rest: (x) => x.type === 'meu',
       empty: 'Nenhum mapa ainda. Em "Novo mapa" você começa em branco, gera um lugar pronto ou parte de um exemplo.',
       actions: [primary('Novo mapa', () => ctx.go('mapas', 'novo')), ghost('Importar do Dungeondraft', async () => {
-        const file = await pickFile('.dd2vtt,.uvtt,.df2vtt,.json');
+        const [file] = await pickFiles('.dd2vtt,.uvtt,.df2vtt,.json');
         if (!file) return;
         let vtt;
         try { vtt = M.readVtt(await file.text()); } catch (e) { throw fail(e.message); }
@@ -684,7 +688,7 @@
     const make = (kind) => async () => { const a = await editAsset({ kind, folder: '', data: BLANK[kind]() }); if (a) { await bank.saveAsset(a); return homeLibrary(); } };
     home('biblioteca', {
       get: kit.search.library, rest: (x) => Boolean(x.asset) && !x.pack, sections: byFolder,
-      actions: [primary('Novo token', make('token')), ghost('Novo objeto', make('obj'))],
+      actions: [primary('Novo token', make('token')), ghost('Novo objeto', make('obj')), ghost('Trazer imagens', async () => { if (await kit.bringImages({ kind: 'token', ok: 'Guardar', home: true })) return homeLibrary(); })],
       empty: 'Sua biblioteca está vazia. Crie tokens e objetos aqui, ou guarde peças e partes de um mapa pelo editor.'
     });
   }
@@ -1020,7 +1024,7 @@
     get ctx() { return ctx; }, get h() { return h; }, get root() { return root; }, get bank() { return bank; },
     pending: null, // construção que espera um mapa abrir: { map, build }
     motion, num, same, plain, fail, report, run, icon, button, primary, ghost, danger, iconButton, field, textInput, numberInput, slider, colorInput, select, check, row, refill, segmented, group, swatches, tiles,
-    pickImage, getImage, pieceThumb, figureThumb, materialThumb, assetThumb, metres, sizeText, sizeOfCard, friendly, modal, ask, soon, itemForm, loading, newScene, mainFloor, sceneThumb, saveNewMap, storeScene, fetchScene, createTable, settingsOf
+    pickFiles, pickImage, getImage, pieceThumb, figureThumb, materialThumb, assetThumb, metres, sizeText, sizeOfCard, friendly, modal, ask, soon, itemForm, loading, newScene, mainFloor, sceneThumb, saveNewMap, storeScene, fetchScene, createTable, settingsOf
   };
   window.VORTEX_MAPAS = { init, show, leave, kit };
 })();

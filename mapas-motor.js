@@ -210,6 +210,7 @@
 
   /* ---------- 3. ITENS ---------- */
   const tokenRadius = (it) => (it.size || 1) * 0.45;
+  const turns = (it) => it.k !== 'token' || Boolean(it.look || (it.bare && it.img)); // boneco e imagem sem moldura giram; retrato, não
   // Para onde um boneco olha depois de andar (dx, dy): uma de oito direções
   const facing = (dx, dy) => (Math.round(Math.atan2(-dx, dy) / (Math.PI / 4)) * 45 + 360) % 360;
   const lying = (it) => Math.round((it.rot || 0) / 90) % 2 !== 0; // virado de lado: largura e altura trocam
@@ -261,13 +262,13 @@
     const round = (v) => Math.round(v * 100) / 100;
     return { x: round(x), y: round(y), pts: pts.map((v, i) => round(v - (i % 2 ? y : x))) };
   }
-  // Tapete, mancha e escada ficam embaixo dos móveis; porta fica entre os dois
-  const band = (it) => { if (it.k === 'door') return 1; const d = defOf(it); return d && d.up === 0 && d.grp !== 'luzes' ? 0 : 2; };
+  // Tapete, mancha e escada ficam embaixo dos móveis; porta fica entre os dois. it.band: a pessoa pôs a peça em cima ou embaixo de uma do outro nível
+  const bandOf = (it) => { if (it.k === 'door') return 1; if (it.band !== undefined) return it.band; const d = defOf(it); return d && d.up === 0 && d.grp !== 'luzes' ? 0 : 2; };
   // Da mais ao fundo para a mais à frente, só nos andares pedidos
   function sortedItems(scene, floorIds) {
     const order = new Map(scene.layers.map((l, i) => [l.id, i]));
     return scene.items.filter((it) => floorIds.includes(it.f))
-      .sort((a, b) => (order.get(a.l) || 0) - (order.get(b.l) || 0) || band(a) - band(b) || (a.z || 0) - (b.z || 0));
+      .sort((a, b) => (order.get(a.l) || 0) - (order.get(b.l) || 0) || bandOf(a) - bandOf(b) || (a.z || 0) - (b.z || 0));
   }
   function structureFrom(items) { // itens viram um conjunto com o centro em 0,0
     const boxes = items.map(boundsOf);
@@ -566,13 +567,13 @@
     const o = Object.assign({}, it, { x: round2(W - it.x) });
     if (it.pts) o.pts = it.pts.map((v, i) => (i % 2 ? v : -v));
     if (it.rot) o.rot = (360 - it.rot) % 360;
-    if (it.k === 'obj' || it.k === 'door' || it.look) o.flip = !it.flip;
+    if (it.k === 'obj' || it.k === 'door' || (it.k === 'token' && turns(it))) o.flip = !it.flip;
     return o;
   };
   const turnItem = (it, H) => { // um quarto de volta no sentido do relógio
     const o = Object.assign({}, it, { x: round2(H - it.y), y: it.x });
     if (it.pts) o.pts = it.pts.map((_, n) => (n % 2 ? it.pts[n - 1] : -it.pts[n + 1]));
-    if (it.k === 'rect') { o.w = it.h; o.h = it.w; } else if (it.w || it.look) o.rot = ((it.rot || 0) + 90) % 360;
+    if (it.k === 'rect') { o.w = it.h; o.h = it.w; } else if (it.w || (it.k === 'token' && turns(it))) o.rot = ((it.rot || 0) + 90) % 360;
     return o;
   };
   // Gira ou espelha itens em volta do ponto 0,0
@@ -861,14 +862,24 @@
       return;
     }
     const figure = figureOf(it);
-    if (figure) {
-      const size = it.size || 1;
+    const bare = !figure && it.k === 'token' && it.bare && it.img; // a imagem inteira, sem moldura
+    const size = it.size || 1;
+    if (figure || bare) {
+      const soft = c.imageSmoothingEnabled; // o anel é pixel art, mesmo embaixo de uma foto
+      if (bare && c.getTransform().a >= CELL) c.imageSmoothingEnabled = false;
       put(art().ring(size, it.color || '#2b7896', CUTS[it.cat] || 0), 1);
-      put(art().sprite(figure, { rot: it.rot, flip: it.flip, dye: it.dye }), size / figure.w);
-      return;
+      c.imageSmoothingEnabled = soft;
     }
+    if (figure) { put(art().sprite(figure, { rot: it.rot, flip: it.flip, dye: it.dye }), size / figure.w); return; }
     c.save();
     c.translate(it.x, it.y);
+    const picture = (img, w, hh) => { // cabe inteira na caixa e gira com o item
+      const s = Math.min(w / img.width, hh / img.height);
+      c.rotate(((it.rot || 0) * Math.PI) / 180);
+      if (it.flip) c.scale(-1, 1);
+      if (Math.max(img.width, img.height) <= 64) c.imageSmoothingEnabled = false; // figura pequena é pixel art
+      c.drawImage(img, (-img.width * s) / 2, (-img.height * s) / 2, img.width * s, img.height * s);
+    };
     if (it.k === 'line') {
       c.globalAlpha *= it.alpha || 1;
       c.strokeStyle = it.color; c.lineWidth = it.width || 0.1; c.lineCap = c.lineJoin = 'round';
@@ -890,14 +901,12 @@
       c.beginPath(); c.arc(0, 0, 0.4, 0, 7); c.fill(); c.setLineDash([0.2, 0.12]); c.stroke();
       c.fillStyle = '#ffffff'; c.beginPath(); c.moveTo(-0.17, -0.12); c.lineTo(0.17, -0.12); c.lineTo(0, 0.18); c.fill();
     } else if (it.k === 'obj') {
-      c.rotate(((it.rot || 0) * Math.PI) / 180);
-      if (it.flip) c.scale(-1, 1);
       const img = getImage(it.img);
-      if (img) {
-        const fit = Math.min(it.w / img.width, it.h / img.height);
-        if (Math.max(img.width, img.height) <= 64) c.imageSmoothingEnabled = false; // figura pequena é pixel art
-        c.drawImage(img, (-img.width * fit) / 2, (-img.height * fit) / 2, img.width * fit, img.height * fit);
-      } else if (!it.img) glyph(c, it.emoji || '📦', Math.min(it.w, it.h) * 0.8);
+      if (img) picture(img, it.w, it.h);
+      else if (!it.img) { c.rotate(((it.rot || 0) * Math.PI) / 180); if (it.flip) c.scale(-1, 1); glyph(c, it.emoji || '📦', Math.min(it.w, it.h) * 0.8); }
+    } else if (bare) {
+      const img = getImage(it.img);
+      if (img) picture(img, size, size);
     } else if (it.k === 'token') {
       const r = tokenRadius(it);
       c.fillStyle = 'rgba(0,0,0,0.45)'; c.beginPath(); c.arc(0, r * 0.1, r, 0, 7); c.fill();
@@ -1533,7 +1542,7 @@
   window.VORTEX_MAPAS_MOTOR = {
     EMPTY, MIN_SIDE, MAX_SIDE, MAX_FLOORS, LIMITS,
     clamp, isFloor, isWall, defOf, emptyRows, sizeOf, cellAt, fillRect, strokeRect, paintLine, outsideOf, wallAround, unwall, flood, dress, upgrade, fromEmoji,
-    looksWall, tokenRadius, figureOf, facing, spanOf, boundsOf, hits, lineFrom, sortedItems, structureFrom, doorCells, pieceItem, turnItems, turnPart, turnScene, alignStairs, reframe, contentBox,
+    looksWall, tokenRadius, turns, figureOf, facing, spanOf, boundsOf, hits, lineFrom, bandOf, sortedItems, structureFrom, doorCells, pieceItem, turnItems, turnPart, turnScene, alignStairs, reframe, contentBox,
     autoName, areaOf, areaFrom, shiftArea, contour, buildingAt, overlay, ground, heights, groupOf, inScope, isHidden, covers, bgBox, stackOf, floorAt, landing, shellOf, within, footprint, raise, tidy, slimFloor,
     fitSide, slimItem, fullItem, packScene, openScene, snap, imageCache, createPainter, snapshot, drawItem, readVtt, rollDice
   };
