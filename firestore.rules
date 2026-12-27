@@ -9,6 +9,7 @@ rules_version = '2';
 //  - Qualquer pessoa logada LÊ e EDITA qualquer ficha.
 //  - Só o dono pode EXCLUIR a ficha: quem a criou (ownerUid) ou um aparelho que entrou
 //    no perfil dono dela (ownerProfile; o perfil guarda esses aparelhos em uids).
+//  - A campanha é mestrada por quem a criou, em qualquer aparelho que entrou no perfil dele.
 //  - Para restringir a edição só ao dono, troque a regra "allow update" de /characters.
 service cloud.firestore {
   match /databases/{database}/documents {
@@ -19,14 +20,23 @@ service cloud.firestore {
     function campaignRef(id) {
       return /databases/$(database)/documents/campaigns/$(id);
     }
-    function isCampaignOwner(id) {
+    function profileRef(code) {
+      return /databases/$(database)/documents/profiles/$(code);
+    }
+    // o aparelho que criou a campanha
+    function isCampaignCreator(id) {
       return get(campaignRef(id)).data.ownerUid == request.auth.uid;
+    }
+    // um aparelho que entrou no perfil do mestre (o código do perfil fica em private/owner)
+    function isGmDevice(id) {
+      let ref = /databases/$(database)/documents/campaigns/$(id)/private/owner;
+      return exists(ref) && request.auth.uid in get(profileRef(get(ref).data.profile)).data.get('uids', []);
+    }
+    function isCampaignOwner(id) {
+      return isCampaignCreator(id) || isGmDevice(id);
     }
     function isCampaignMember(id) {
       return request.auth.uid in get(campaignRef(id)).data.memberUids;
-    }
-    function profileRef(code) {
-      return /databases/$(database)/documents/profiles/$(code);
     }
     // a ficha tem perfil dono e este aparelho já entrou nele
     function inOwnerProfile(d) {
@@ -69,24 +79,38 @@ service cloud.firestore {
     }
 
     // ---------- Mapas ----------
-    // Um item da biblioteca: mapa, token, objeto ou estrutura. body é o conteúdo em JSON.
+    // Um campo de texto que pode faltar, com tamanho máximo
+    function optText(d, field, max) {
+      return d.get(field, '') is string && d.get(field, '').size() <= max;
+    }
+    // Um item da biblioteca: token, peça, conjunto, construção, material... body é o conteúdo em JSON.
+    // De um mapa fica só o cartão (size: "largura x altura x andares"); o conteúdo vai para mapBodies.
     function validMapAsset() {
       let d = request.resource.data;
-      return d.keys().hasOnly(['kind', 'name', 'folder', 'thumb', 'body', 'updatedAt'])
-          && d.kind in ['map', 'token', 'obj', 'set']
+      return d.keys().hasOnly(['kind', 'name', 'folder', 'thumb', 'size', 'tags', 'body', 'updatedAt'])
+          && d.kind in ['map', 'token', 'obj', 'set', 'build', 'floor', 'wall', 'door', 'light']
           && d.name is string && d.name.size() <= 80
           && d.folder is string && d.folder.size() <= 80
           && d.thumb is string && d.thumb.size() <= 60000
+          && optText(d, 'size', 20) && optText(d, 'tags', 200)
           && d.body is string && d.body.size() <= 900000;
+    }
+    function validMapBody() {
+      let d = request.resource.data;
+      return d.keys().hasOnly(['body', 'updatedAt']) && d.body is string && d.body.size() <= 900000;
     }
     // Do perfil: quem sabe o código abre, como o próprio perfil. O dono é um id sorteado e não muda.
     match /profiles/{code}/mapData/account {
       function validAccount() {
         let d = request.resource.data;
-        return d.keys().hasOnly(['owner', 'tables', 'packs'])
+        return d.keys().hasOnly(['owner', 'tables', 'packs', 'sizes', 'favs', 'recents', 'palette'])
             && d.owner is string && d.owner.size() <= 40
             && d.tables is list && d.tables.size() <= 60
-            && d.packs is list && d.packs.size() <= 100;
+            && d.packs is list && d.packs.size() <= 100
+            && d.get('sizes', []) is list && d.get('sizes', []).size() <= 40
+            && d.get('favs', []) is list && d.get('favs', []).size() <= 300
+            && d.get('recents', []) is list && d.get('recents', []).size() <= 60
+            && d.get('palette', []) is list && d.get('palette', []).size() <= 64;
       }
       allow get: if signedIn();
       allow create: if signedIn() && validAccount();
@@ -96,20 +120,53 @@ service cloud.firestore {
       allow read, delete: if signedIn();
       allow create, update: if signedIn() && validMapAsset();
     }
+    match /profiles/{code}/mapBodies/{id} {
+      allow read, delete: if signedIn();
+      allow create, update: if signedIn() && validMapBody();
+    }
+    // O que o mestre ainda não revelou de uma mesa fica aqui, e o aparelho do jogador nem baixa
+    match /profiles/{code}/mapSecrets/{id} {
+      allow read, delete: if signedIn();
+      allow create, update: if signedIn() && validMapBody();
+    }
 
     // Mesas ao vivo: entra quem tem o código da mesa. Listar é proibido, para ninguém varrer os códigos.
     match /mapTables/{code} {
       allow get, delete: if signedIn();
       allow create: if signedIn() && code.matches('[A-Z2-9]{6}') && request.resource.data.owner is string;
       allow update: if signedIn() && request.resource.data.owner == resource.data.owner
-                    && request.resource.data.name is string && request.resource.data.name.size() <= 80;
+                    && request.resource.data.name is string && request.resource.data.name.size() <= 80
+                    && optText(request.resource.data, 'campaign', 12);
+      // Um andar inteiro: rows (piso e parede, uma letra por casa), heights (altura de cada casa), roof (teto) e props (móveis)
       match /floors/{id} {
         allow read, delete: if signedIn();
-        allow create, update: if signedIn() && request.resource.data.rows is string && request.resource.data.rows.size() <= 11000;
+        allow create, update: if signedIn()
+                              && request.resource.data.rows is string && request.resource.data.rows.size() <= 45000
+                              && optText(request.resource.data, 'heights', 45000)
+                              && optText(request.resource.data, 'roof', 45000)
+                              && optText(request.resource.data, 'props', 400000);
       }
+      // O que se mexe durante o jogo, um documento para cada
       match /items/{id} {
         allow read, delete: if signedIn();
-        allow create, update: if signedIn() && request.resource.data.k in ['obj', 'token', 'light', 'line', 'rect', 'circle'];
+        allow create, update: if signedIn()
+                              && request.resource.data.k in ['obj', 'token', 'light', 'line', 'rect', 'circle', 'text', 'door', 'wall',
+                                                             'entry', 'link', 'area', 'loot', 'vault', 'shop', 'note'];
+      }
+      // Névoa: o que cada jogador (by) já explorou e o que o mestre abriu ou fechou à mão
+      match /fog/{id} {
+        allow read, delete: if signedIn();
+        allow create, update: if signedIn()
+                              && request.resource.data.by is string && request.resource.data.by.size() <= 40
+                              && request.resource.data.cells is string && request.resource.data.cells.size() <= 90000;
+      }
+      // Avisos rápidos entre as telas: apontar um lugar, dividir a régua, reunir a vista, barulho
+      match /signals/{id} {
+        allow read, delete: if signedIn();
+        allow create, update: if signedIn()
+                              && request.resource.data.by is string && request.resource.data.by.size() <= 40
+                              && request.resource.data.kind is string && request.resource.data.kind.size() <= 20
+                              && optText(request.resource.data, 'data', 4000);
       }
       match /rolls/{id} {
         allow read, delete: if signedIn();
@@ -243,7 +300,7 @@ service cloud.firestore {
 
       allow update: if signedIn() && (
         // o mestre edita a própria campanha
-        (resource.data.ownerUid == request.auth.uid
+        ((resource.data.ownerUid == request.auth.uid || isGmDevice(campaignId))
           && request.resource.data.ownerUid == resource.data.ownerUid)
         ||
         // qualquer pessoa logada pode entrar ou sair (só mexe em memberUids, e só no próprio uid)
@@ -258,6 +315,30 @@ service cloud.firestore {
               && request.resource.data.memberUids.size() >= resource.data.memberUids.size() - 1)
           ))
       );
+
+      // ---------- Perfil do mestre: a campanha passa a valer em todos os aparelhos dele ----------
+      // Guarda o código do perfil, que é o que abre a conta: por isso só o mestre lê.
+      // Só quem criou a campanha grava, e só com um perfil em que este aparelho entrou.
+      match /private/{docId} {
+        allow get: if signedIn() && docId == 'owner' && isCampaignOwner(campaignId);
+        allow create, update: if signedIn() && docId == 'owner' && isCampaignCreator(campaignId)
+                              && request.resource.data.keys().hasOnly(['profile'])
+                              && request.resource.data.profile is string
+                              && request.resource.data.profile.matches('[0-9]{1,6}')
+                              && request.auth.uid in get(profileRef(request.resource.data.profile)).data.get('uids', []);
+        allow delete: if signedIn() && docId == 'owner' && isCampaignCreator(campaignId);
+      }
+
+      // ---------- Mapas da campanha: o mestre guarda até 30 e escolhe o que está em cena ----------
+      // O documento é só o cartão; o mapa vive na mesa de mesmo código, em /mapTables.
+      match /maps/{mapId} {
+        allow read: if signedIn() && (isCampaignMember(campaignId) || isCampaignOwner(campaignId));
+        allow create, update: if signedIn() && isCampaignOwner(campaignId)
+                              && request.resource.data.name is string && request.resource.data.name.size() <= 80
+                              && optText(request.resource.data, 'thumb', 60000)
+                              && optText(request.resource.data, 'size', 20);
+        allow delete: if signedIn() && isCampaignOwner(campaignId);
+      }
 
       // ---------- Candidatos: só o vínculo (a ficha é lida direto de /characters) ----------
       match /members/{characterId} {

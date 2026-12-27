@@ -1,11 +1,18 @@
 /* =====================================================================
    VORTEX | mapas.js
-   Telas da aba Mapas: início (mapas, mesas, biblioteca, packs) e o editor,
-   que serve para um mapa do perfil e para uma mesa ao vivo.
-   Usa mapas-motor.js (desenho) e mapas-banco.js (dados). O app.js entrega os
-   utilitários do site em init() e chama show() e leave() pela navegação.
-   Índice: 1 Peças · 2 Formulários · 3 Início · 4 Biblioteca e packs
-           5 Abrir mapa ou mesa · 6 Editor · 7 Navegação
+   Telas da aba Mapas: início (mapas, mesas, biblioteca, packs) e a abertura de um
+   mapa do perfil ou de uma mesa ao vivo. O app.js entrega os utilitários do site em
+   init() e chama show() e leave() pela navegação.
+
+   Junto com a página vêm mapas-motor.js (contas e desenho) e mapas-banco.js (dados).
+   O resto, que é pesado, este arquivo só baixa quando alguém abre a aba (PARTS):
+     mapas-arte.js, mapas-pecas.js   pixel art
+     mapas-prontos.js                mapas prontos, construções e geradores
+     mapas-novo.js                   página Novo mapa e janela de dimensões
+     mapas-editor.js                 editor
+   Os dois últimos usam as peças de tela daqui por VORTEX_MAPAS.kit.
+   Índice: 1 Peças de tela · 2 Formulários · 3 Início · 4 Biblioteca e packs
+           5 Abrir mapa ou mesa · 6 Navegação
    ===================================================================== */
 (function () {
   'use strict';
@@ -13,6 +20,8 @@
   const M = window.VORTEX_MAPAS_MOTOR;
   const B = window.VORTEX_MAPAS_BANCO;
   const { clamp } = M;
+  const PARTS = ['mapas-arte.js', 'mapas-pecas.js', 'mapas-prontos.js', 'mapas-novo.js', 'mapas-editor.js'];
+  const VERSION = document.currentScript.src.split('?')[1] || ''; // o mesmo ?v= da página
   let ctx = null; // utilitários do site
   let h = null;
   let root = null;
@@ -21,13 +30,12 @@
   let editor = null; // editor aberto: { destroy }
   let turn = 0; // muda a cada navegação: resposta atrasada de outra tela é descartada
   let saving = Promise.resolve(); // último salvamento em andamento
-  let clipboard = [];
   let search = '';
+  let parts = null; // promessa dos arquivos de PARTS
 
   /* =====================================================================
-     1. PEÇAS
+     1. PEÇAS DE TELA
      ===================================================================== */
-  const round = (v, step) => Math.round(v / step) * step;
   const num = (v, min, max, fallback) => { const n = parseFloat(String(v).replace(',', '.')); return Number.isFinite(n) ? clamp(n, min, max) : fallback; };
   const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
   const plain = (s) => String(s).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
@@ -39,14 +47,20 @@
     return ctx.errorMessage(err);
   }
   const report = (err) => ctx.toast(friendly(err));
-  const run = (fn) => (...args) => Promise.resolve().then(() => fn(...args)).catch(report);
+  // Roda na hora e mostra o erro, seja ele imediato ou de uma promessa
+  const run = (fn) => (...args) => { try { return Promise.resolve(fn(...args)).catch(report); } catch (err) { report(err); return Promise.resolve(); } };
 
   const ICONS = {
     select: 'M5 3l14 8-6 2-3 6z', pan: 'M12 3v18M3 12h18M12 3l-3 3M12 3l3 3M12 21l-3-3M12 21l3-3M3 12l3-3M3 12l3 3M21 12l-3-3M21 12l-3 3',
-    paint: 'M14 4l6 6-8 8-6-6zM6 12l-2 8 8-2', room: 'M4 5h16v14H4zM4 12h7M15 12h5M12 5v3', pen: 'M4 20l4-1L20 7l-3-3L5 16zM14 7l3 3',
-    rect: 'M4 6h16v12H4z', circle: 'M12 4a8 8 0 1 0 .01 0z', light: 'M9 18h6M10 21h4M12 3a6 6 0 0 0-4 10c1 1 1 2 1 3h6c0-1 0-2 1-3a6 6 0 0 0-4-10z',
+    paint: 'M14 4l6 6-8 8-6-6zM6 12l-2 8 8-2', room: 'M4 5h16v14H4zM4 9h.01M4 9l5-4M4 15L16 5M7 19L20 8M14 19l6-5', wall: 'M3 5h18v14H3zM3 9.7h18M3 14.3h18M9 5v4.7M15.5 9.7v4.6M9 14.3V19',
+    door: 'M6 21V4h12v17M3 21h18M14.5 12.2v1.3', fill: 'M10.5 4.5l8 8-7 7-7.5-7.5zM8 2v5M4.5 12h13.5M20.5 16.5c1 1.4 1.3 2.1 1.3 2.7a1.3 1.3 0 0 1-2.6 0c0-.6.3-1.3 1.3-2.7z',
+    pick: 'M12.5 5.5l6 6M17.3 3.3a2.4 2.4 0 0 1 3.4 3.4L17 10.5 13.5 7zM14 9l-9 9v2.5h2.5l9-9', build: 'M4 21V6.5L12 3v18M12 9h8v12M2.5 21h19M8 9v.01M8 13v.01M8 17v.01M16 13v.01M16 17v.01',
+    pen: 'M4 20l4-1L20 7l-3-3L5 16zM14 7l3 3', rect: 'M4 6h16v12H4z', circle: 'M12 4a8 8 0 1 0 .01 0z', light: 'M9 18h6M10 21h4M12 3a6 6 0 0 0-4 10c1 1 1 2 1 3h6c0-1 0-2 1-3a6 6 0 0 0-4-10z',
     measure: 'M3 16L16 3l5 5L8 21zM7 12l2 2M10 9l3 3M13 6l2 2', undo: 'M9 7L4 12l5 5M4 12h10a6 6 0 0 1 6 6', redo: 'M15 7l5 5-5 5M20 12H10a6 6 0 0 0-6 6',
-    back: 'M15 5l-7 7 7 7', plus: 'M12 5v14M5 12h14', minus: 'M5 12h14', fit: 'M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5',
+    back: 'M15 5l-7 7 7 7', plus: 'M12 5v14M5 12h14', minus: 'M5 12h14', fit: 'M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5', close: 'M6 6l12 12M18 6L6 18', more: 'M5 12h.01M12 12h.01M19 12h.01', check: 'M5 12.5l4.5 4.5L19 7.5',
+    rotate: 'M19.5 12.5a7.5 7.5 0 1 1-2.3-5.9M19.5 3v4.5H15', flip: 'M12 3v18M9 7L3 17h6zM15 7l6 10h-6z', copy: 'M8.5 8.5H20V20H8.5zM15.5 8.5V4H4v11.5h4.5',
+    pieces: 'M4 4h7v7H4zM14 4h6v7h-6zM4 14h7v6H4zM14 14h6v6h-6z', people: 'M9 11a3.5 3.5 0 1 0-.01 0zM2.5 20c0-3.5 3-5.8 6.5-5.8s6.5 2.3 6.5 5.8M15.5 11a3.3 3.3 0 1 0-1-6.3M18 14.6c2.2.7 3.5 2.7 3.5 5.4',
+    image: 'M4 5h16v14H4zM4 16.5l5-5 4 4 2.5-2.5 4.5 4.5M15.5 9.3v.01',
     eye: 'M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12zM12 9a3 3 0 1 0 .01 0z', eyeoff: 'M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12zM4 4l16 16',
     lock: 'M6 11h12v9H6zM8 11V8a4 4 0 0 1 8 0v3', unlock: 'M6 11h12v9H6zM8 11V8a4 4 0 0 1 7.5-2', up: 'M6 15l6-6 6 6', down: 'M6 9l6 6 6-6', trash: 'M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13'
   };
@@ -126,6 +140,34 @@
     return h('label', 'mp-check', i, label);
   }
   const row = (...kids) => h('div', 'mp-row', ...kids);
+  // Escolha entre poucas opções, todas à vista: options [[valor, nome], ...]
+  function segmented(label, options, value, onChange) {
+    const box = h('div', 'mp-seg', ...options.map(([v, text]) => {
+      const b = button(text, 'mp-seg__item', () => { Array.from(box.children).forEach((x) => x.setAttribute('aria-pressed', String(x === b))); return onChange(v); });
+      b.setAttribute('aria-pressed', String(v === value));
+      return b;
+    }));
+    return group(label, box);
+  }
+  // Rótulo por cima de algo que não é um campo só
+  function group(label, box, hint) {
+    const l = h('span', 'field__label', label);
+    l.id = 'mp-f' + (++fieldId);
+    box.setAttribute('role', 'group');
+    box.setAttribute('aria-labelledby', l.id);
+    return h('div', 'field', l, box, hint && h('p', 'field__hint', hint));
+  }
+  // Cores de uma peça do acervo
+  function swatches(tints, value, onChange) {
+    const box = h('div', 'mp-tints', ...tints.map((color, i) => {
+      const b = button('', 'mp-tint', () => { Array.from(box.children).forEach((x) => x.setAttribute('aria-pressed', String(x === b))); return onChange(i); });
+      b.style.setProperty('--dot', window.VORTEX_MAPAS_ARTE.PAL[color] || color);
+      b.setAttribute('aria-label', 'Cor ' + (i + 1) + ' de ' + tints.length);
+      b.setAttribute('aria-pressed', String(i === (value || 0)));
+      return b;
+    }));
+    return box;
+  }
   // Troca o conteúdo mantendo o foco no campo que ocupa o mesmo lugar
   function refill(box, nodes) {
     const fields = () => Array.from(box.querySelectorAll('input, textarea, select, button'));
@@ -134,6 +176,11 @@
     const next = at >= 0 && fields()[at];
     if (next) { next.focus({ preventScroll: true }); if (next.select && next.type !== 'range' && next.type !== 'color') next.select(); }
   }
+  // Roda fn quando o foco já passou ao próximo campo, e nunca com o botão do mouse apertado: o clique cairia num botão que já não existe
+  let pressing = false;
+  window.addEventListener('pointerdown', () => { pressing = true; }, true);
+  ['pointerup', 'pointercancel'].forEach((type) => window.addEventListener(type, () => { pressing = false; }, true));
+  const soon = (fn) => setTimeout(() => { if (pressing) ['pointerup', 'pointercancel'].forEach((type) => window.addEventListener(type, () => soon(fn), { once: true })); else fn(); });
   const pickFile = (accept) => new Promise((resolve) => {
     const i = h('input', '');
     i.type = 'file'; i.accept = accept;
@@ -158,8 +205,31 @@
     if (editor) editor.draw();
     thumbs.forEach((t) => { if (t.canvas.isConnected) t.paint(); else thumbs.delete(t); });
   });
+  // Desenho pequeno de peça ou material, sem a margem vazia e ampliado em pixels inteiros da tela para não borrar
+  function crisp(cv, room) {
+    const { width: w, height: hh } = cv;
+    const px = cv.getContext('2d').getImageData(0, 0, w, hh).data;
+    let [x0, y0, x1, y1] = [w, hh, 0, 0];
+    for (let y = 0; y < hh; y++) for (let x = 0; x < w; x++) if (px[(y * w + x) * 4 + 3] > 40) { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x + 1); y1 = Math.max(y1, y + 1); }
+    const [cw, ch] = [Math.max(1, x1 - x0), Math.max(1, y1 - y0)];
+    const ratio = window.devicePixelRatio || 1;
+    const out = h('canvas', '');
+    out.width = cw;
+    out.height = ch;
+    out.getContext('2d').drawImage(cv, -x0, -y0);
+    const fit = (room * ratio) / Math.max(cw, ch); // pixels da tela para cada pixel do desenho
+    const zoom = (fit > 1 ? Math.floor(fit) : fit) / ratio;
+    out.style.width = cw * zoom + 'px';
+    out.style.height = ch * zoom + 'px';
+    if (fit < 1) out.style.imageRendering = 'auto';
+    return h('span', 'mp-thumb', out);
+  }
+  const pieceThumb = (it, room) => crisp(window.VORTEX_MAPAS_ARTE.sprite(M.defOf(it), { w: it.w, h: it.h, rot: it.rot, flip: it.flip, tint: it.k === 'door' ? '#8d99a9' : it.tint, seed: it.seed || 0, state: it.state, gm: true }).cv, room || 64);
+  const materialThumb = (ch, room) => crisp(window.VORTEX_MAPAS_ARTE.material(ch), room || 32);
   function assetThumb(a) {
     if (a.thumb) { const img = h('img', 'mp-thumb'); img.src = a.thumb; img.alt = ''; img.draggable = false; return img; }
+    if (a.kind === 'map' || a.kind === 'build') return h('span', 'mp-thumb', icon(a.kind === 'map' ? 'room' : 'build'));
+    if (a.kind !== 'set' && M.defOf(a.data)) return pieceThumb(a.data);
     const canvas = h('canvas', 'mp-thumb');
     const side = canvas.width = canvas.height = 128;
     const paint = () => {
@@ -170,12 +240,14 @@
       c.clearRect(0, 0, side, side);
       const s = (side * 0.9) / size;
       c.setTransform(s, 0, 0, s, side / 2, side / 2);
-      items.forEach((it) => M.drawItem(c, it, getImage));
+      items.forEach((it) => { c.imageSmoothingEnabled = !it.a; M.drawItem(c, it, getImage, { gm: true }); });
     };
     paint();
     thumbs.add({ canvas, paint });
     return canvas;
   }
+  const metres = (cells, unit) => String(Math.round(cells * (unit || 1.5) * 10) / 10).replace('.', ',');
+  const sizeText = (cols, rows, unit) => cols + ' × ' + rows + ' casas · ' + metres(cols, unit) + ' × ' + metres(rows, unit) + ' m';
 
   /* =====================================================================
      2. FORMULÁRIOS
@@ -223,44 +295,6 @@
       });
       const first = dlg.querySelector('input:not([type="checkbox"]), select');
       if (first) { first.focus(); if (first.select) first.select(); }
-    });
-  }
-
-  // Escolhe gerador, tamanho e tema com prévia. base: { theme, cols, rows }; full: também pergunta nome e tema
-  function askMap(title, base, full, ok) {
-    return new Promise((resolve) => {
-      const SIZES = [['20x15', 'Pequeno (20 × 15)'], ['30x20', 'Médio (30 × 20)'], ['40x30', 'Grande (40 × 30)'], ['60x40', 'Enorme (60 × 40)'], ['', 'Outro tamanho']];
-      const v = { name: '', theme: base.theme, gen: 'dungeon', cols: base.cols, rows: base.rows, rooms: 9, water: true, seed: Math.floor(Math.random() * 1e6) };
-      let rows = null;
-      const canvas = h('canvas', 'mp-preview');
-      const box = h('div', 'mp-form');
-      const refresh = () => {
-        const gen = M.GENERATORS.find((g) => g.id === v.gen);
-        rows = gen ? gen.make(v.cols, v.rows, v.seed, v) : M.emptyRows(v.cols, v.rows);
-        const floor = { id: 'p', rows };
-        M.snapshot({ theme: v.theme, texture: true, dark: 0, grid: { show: true, type: 'square', color: '#000000', alpha: 0.15 }, layers: [], floors: [floor], items: [] }, 'p', 560, getImage, canvas);
-      };
-      const set = (key) => (value) => { v[key] = value; refresh(); };
-      const build = () => {
-        const size = v.cols + 'x' + v.rows;
-        const known = !v.custom && SIZES.some((s) => s[0] === size);
-        const parts = [];
-        if (full) parts.push(field('Nome', textInput(v.name, (t) => { v.name = t; }, { placeholder: 'Ex.: Cripta do Porto' })));
-        parts.push(row(
-          field('Começar com', select(M.GENERATORS.map((g) => [g.id, g.name]).concat([['', 'Mapa vazio']]), v.gen, (g) => { v.gen = g; build(); refresh(); })),
-          field('Tamanho em casas', select(SIZES, known ? size : '', (t) => { v.custom = !t; if (t) [v.cols, v.rows] = t.split('x').map(Number); build(); refresh(); }))
-        ));
-        if (!known) parts.push(row(field('Largura', numberInput(v.cols, M.MIN_SIDE, M.MAX_SIDE, 1, (n) => set('cols')(Math.round(n)))), field('Altura', numberInput(v.rows, M.MIN_SIDE, M.MAX_SIDE, 1, (n) => set('rows')(Math.round(n))))));
-        if (full) parts.push(field('Tema', select(Object.keys(M.THEMES).map((t) => [t, M.THEMES[t].name]), v.theme, set('theme'))));
-        if (v.gen === 'dungeon') parts.push(field('Salas', numberInput(v.rooms, 2, 30, 1, (n) => set('rooms')(Math.round(n)))));
-        if (v.gen === 'cave') parts.push(check('Com poças de água', v.water, set('water')));
-        if (v.gen) parts.push(row(field('Semente', numberInput(v.seed, 0, 999999, 1, (n) => set('seed')(Math.round(n))), 'O mesmo número dá sempre o mesmo mapa.'), h('div', 'mp-row__end', ghost('Sortear outro', () => { v.seed = Math.floor(Math.random() * 1e6); build(); refresh(); }))));
-        box.replaceChildren(...parts);
-      };
-      build();
-      const { dlg } = modal(title, [h('div', 'mp-newmap', box, canvas)], (done) => [ghost('Cancelar', () => done(null)), primary(ok, () => done({ name: v.name || 'Mapa sem nome', theme: v.theme, rows }))], resolve);
-      dlg.classList.add('mp-dialog--wide');
-      refresh();
     });
   }
 
@@ -312,9 +346,34 @@
         field('Anotações', textInput(it.note, (v) => o.change({ note: v }), { long: true, max: 1000 }))
       ].filter(Boolean);
     }
-    if (it.k === 'obj') {
+    const def = M.defOf(it);
+    const name = field('Nome', textInput(it.name, (v) => o.change({ name: v || (def ? def.name : it.name) })));
+    const quarter = (key) => row(ghost('Girar 90°', () => o.change((now) => ({ rot: ((now.rot || 0) + 90) % 360 }))), ghost('Espelhar', () => o.change((now) => ({ flip: !now.flip }))), key);
+    if (it.k === 'door' && def) {
+      const same = Object.values(window.VORTEX_MAPAS_ARTE.DOORS).filter((d) => Boolean(d.wall) === Boolean(def.wall));
       return [
-        field('Nome', textInput(it.name, (v) => o.change({ name: v }))),
+        row(field('Tipo', select(same.map((d) => [d.id, d.name]), it.a, (v) => o.change((now) => { const p = M.pieceItem(v, true); return { a: v, name: p.name, w: p.w, h: p.h, state: p.state, x: now.x, y: now.y }; }))),
+          def.states && field('Estado', select(Object.entries(def.states), it.state, (v) => o.change({ state: v })))),
+        it.a === 'secreta' && h('p', 'field__hint', 'Fechada, ela é uma parede para quem joga.'),
+        def.grow && row(field('Largura', numberInput(it.w, 1, 8, 1, (v) => o.change({ w: Math.round(v) }))), !def.wall && field('Altura', numberInput(it.h, 1, 8, 1, (v) => o.change({ h: Math.round(v) })))),
+        quarter()
+      ].filter(Boolean);
+    }
+    if (it.k === 'obj' && def) {
+      return [
+        name,
+        def.tints && group('Cor', swatches(def.tints, it.tint, (v) => o.change({ tint: v }))),
+        def.grow ? row(field('Largura', numberInput(it.w, 0.5, 40, 0.5, (v) => o.change({ w: v }))), field('Altura', numberInput(it.h, 0.5, 40, 0.5, (v) => o.change({ h: v })))) : h('p', 'field__hint', 'Ocupa ' + sizeText(it.w, it.h)),
+        quarter(),
+        field('Rotação', live('rot', it.rot || 0, 0, 345, 15)),
+        def.light && check('Aceso', !it.off, (v) => o.change({ off: !v }))
+      ].filter(Boolean);
+    }
+    if (it.k === 'obj') {
+      const swap = M.fromEmoji(it);
+      return [
+        name,
+        swap && row(primary('Trocar por ' + M.defOf(swap).name + ' em pixel art', () => o.change((now) => Object.assign(M.fromEmoji(now), { emoji: undefined })))),
         !it.img && field('Emoji', textInput(it.emoji, (v) => o.change({ emoji: v || '📦' }), { max: 12 }), 'Aparece enquanto o objeto não tem imagem.'),
         imageRow(768),
         row(field('Largura', numberInput(it.w, 0.25, 40, 0.25, (v) => o.change({ w: v }))), field('Altura', numberInput(it.h, 0.25, 40, 0.25, (v) => o.change({ h: v })))),
@@ -322,12 +381,19 @@
       ].filter(Boolean);
     }
     if (it.k === 'light') return [
+      check('Acesa', !it.off, (v) => o.change({ off: !v })),
       row(field('Cor', colorInput(it.color, (v) => o.change({ color: v }))), field('Alcance em casas', live('r', it.r, 1, 20, 0.5))),
       field('Força', live('power', it.power || 1, 0.1, 1, 0.1))
     ];
+    if (it.k === 'wall') return [
+      field('Material', select(Object.entries(window.VORTEX_MAPAS_ARTE.WALLS).filter(([, w]) => !w.leaves).map(([ch, w]) => [ch, w.name]), it.mat, (v) => o.change({ mat: v }))),
+      check('Aparece no mapa', it.show, (v) => o.change({ show: v })),
+      h('p', 'field__hint', 'Barra a luz mesmo sem aparecer. Serve para acompanhar as paredes de uma imagem de fundo.')
+    ];
+    if (it.k === 'entry') return [name, h('p', 'field__hint', 'Marca por onde o grupo entra. Só quem mestra vê.')];
     return [ // traço, retângulo e círculo
       row(field('Cor', colorInput(it.color, (v) => o.change({ color: v }))), field('Espessura', live('width', it.width || 0.1, 0.05, 3, 0.05))),
-      it.k === 'rect' && row(field('Largura', numberInput(it.w, 0.25, 100, 0.25, (v) => o.change({ w: v }))), field('Altura', numberInput(it.h, 0.25, 100, 0.25, (v) => o.change({ h: v })))),
+      it.k === 'rect' && row(field('Largura', numberInput(it.w, 0.25, 200, 0.25, (v) => o.change({ w: v }))), field('Altura', numberInput(it.h, 0.25, 200, 0.25, (v) => o.change({ h: v })))),
       it.k === 'circle' && field('Raio', numberInput(it.r, 0.25, 50, 0.25, (v) => o.change({ r: v })))
     ].filter(Boolean);
   }
@@ -357,25 +423,46 @@
   }
   const grid = (cards, empty) => (cards.length ? h('ul', 'mp-grid', ...cards) : h('p', 'empty', empty));
 
-  function newScene(name, theme, rows) {
+  // Mapa novo. floors: [{ name, rows, level }], com o andar de entrada primeiro. Sem level, cada um fica em cima do anterior
+  function newScene(name, floors) {
     return {
-      name, theme, texture: true, dark: 0, shown: '',
-      grid: { show: true, type: 'square', color: '#000000', alpha: 0.25, snap: true, unit: 1.5 },
+      v: 2, name, dark: 0, back: '', shown: 'f1',
+      grid: { show: true, type: 'square', color: '#ffffff', alpha: 0.14, snap: true, unit: 1.5 },
       layers: [{ id: 'cena', name: 'Cenário' }, { id: 'tokens', name: 'Personagens' }, { id: 'segredos', name: 'Segredos', hidden: true }],
-      floors: [{ id: 'f1', name: 'Térreo', order: 0, rows }],
+      floors: floors.map((f, i) => ({ id: 'f' + (i + 1), name: f.name, order: f.level === undefined ? i : f.level, rows: f.rows, bg: '', ox: 0, oy: 0 })).sort((a, b) => a.order - b.order),
       items: []
     };
   }
-  const sceneThumb = (scene) => {
-    try { return M.snapshot(scene, scene.floors[0].id, 260, getImage).toDataURL('image/jpeg', 0.7); }
-    catch (e) { return ''; } // imagem de outro site: o navegador não deixa copiar
-  };
+  const mainFloor = (scene) => scene.floors.find((f) => f.id === scene.shown) || scene.floors[0];
+  // Miniatura para o cartão, em WebP; navegador que não grava WebP manda JPEG
+  function sceneThumb(scene) {
+    const f = mainFloor(scene);
+    const { cols, rows } = M.sizeOf(f);
+    try {
+      const cv = M.snapshot(scene, f.id, Math.min(480 / cols, 300 / rows, 32), getImage, { noGrid: true });
+      for (const quality of [0.8, 0.6, 0.4]) {
+        let data = cv.toDataURL('image/webp', quality);
+        if (data.indexOf('data:image/webp') !== 0) data = cv.toDataURL('image/jpeg', quality);
+        if (data.length <= 60000) return data;
+      }
+    } catch (e) { /* imagem de outro site: o navegador não deixa copiar */ }
+    return '';
+  }
+  const sceneSize = (scene) => { const { cols, rows } = M.sizeOf(mainFloor(scene)); return cols + 'x' + rows + 'x' + scene.floors.length; };
+  // "40x30x2" vira "40 × 30 casas · 2 andares"
+  function sizeOfCard(size) {
+    const [cols, rows, floors] = String(size || '').split('x').map(Number);
+    return floors ? cols + ' × ' + rows + ' casas · ' + ctx.plural(floors, 'andar', 'andares') : '';
+  }
+  const storeScene = (own, card, scene) => own.saveMap(Object.assign({}, card, { name: scene.name, thumb: sceneThumb(scene), size: sceneSize(scene) }), M.packScene(scene));
+  async function fetchScene(id) { // mapa salvo, já no formato de hoje
+    const card = await bank.map(id);
+    if (!card) throw fail('Este mapa não existe mais.');
+    return M.openScene(card.data);
+  }
 
   async function homeMaps(mine) {
-    const create = primary('Novo mapa', async () => {
-      const v = await askMap('Novo mapa', { theme: 'pedra', cols: 30, rows: 20 }, true, 'Criar mapa');
-      if (v) await saveNewMap(newScene(v.name, v.theme, v.rows));
-    });
+    const create = primary('Novo mapa', () => ctx.go('mapas', 'novo'));
     const load = ghost('Importar do Dungeondraft', async () => {
       const file = await pickFile('.dd2vtt,.uvtt,.df2vtt,.json');
       if (!file) return;
@@ -383,26 +470,26 @@
       try { vtt = M.readVtt(await file.text()); } catch (e) { throw fail(e.message); }
       ctx.toast('Importando o mapa...');
       const blob = await (await fetch(vtt.image)).blob();
-      const scene = newScene(file.name.replace(/\.[^.]+$/, '').slice(0, 60), 'pedra', M.emptyRows(vtt.cols, vtt.rows));
+      const scene = newScene(file.name.replace(/\.[^.]+$/, '').slice(0, 60), [{ name: 'Térreo', rows: M.emptyRows(vtt.cols, vtt.rows) }]);
       scene.floors[0].bg = await bank.addImage(await B.shrinkImage(blob, 2600, false));
-      scene.items = vtt.lights.map((l, i) => Object.assign(l, { id: B.newId(), f: 'f1', l: 'cena', z: i }));
+      scene.items = vtt.lights.concat(vtt.walls).map((l, i) => Object.assign(l, { id: B.newId(), f: 'f1', l: 'cena', z: i }));
       await saveNewMap(scene);
     });
     page('', [create, load], [loading()]);
-    const maps = (await bank.assets()).filter((a) => a.kind === 'map').sort((a, b) => b.updatedAt - a.updatedAt);
+    const maps = await bank.maps();
     if (mine !== turn) return;
-    page('', [create, load], [grid(maps.map((a) => card(a, 'Salvo em ' + when(a.updatedAt), () => ctx.go('mapas', 'mapa/' + a.id), [
-      ghost('Abrir mesa', () => createTable(a.data)),
-      ghost('Duplicar', async () => { const data = Object.assign(B.clone(a.data), { name: ('Cópia de ' + a.name).slice(0, 80) }); await bank.saveAsset({ kind: 'map', name: data.name, thumb: a.thumb, data }); return homeMaps(turn); }),
+    page('', [create, load], [grid(maps.map((a) => card(a, [sizeOfCard(a.size), 'Salvo em ' + when(a.updatedAt)].filter(Boolean).join(' · '), () => ctx.go('mapas', 'mapa/' + a.id), [
+      ghost('Abrir mesa', async () => createTable(await fetchScene(a.id))),
+      ghost('Duplicar', async () => { const scene = await fetchScene(a.id); await storeScene(bank, { folder: a.folder }, Object.assign(scene, { name: ('Cópia de ' + a.name).slice(0, 80) })); return homeMaps(turn); }),
       danger('Excluir', async () => {
         if (!await ctx.askConfirm({ title: 'Excluir ' + a.name + '?', text: 'O mapa some do seu perfil em todos os aparelhos.', ok: 'Excluir' })) return;
-        await bank.removeAsset(a.id);
+        await bank.removeMap(a.id);
         return homeMaps(turn);
       })
-    ])), 'Nenhum mapa ainda. Crie o primeiro em "Novo mapa": dá para gerar uma masmorra pronta e só ajustar.')]);
+    ])), 'Nenhum mapa ainda. Em "Novo mapa" você escolhe um lugar pronto, monta uma construção ou começa em branco.')]);
   }
   async function saveNewMap(scene) {
-    const id = await bank.saveAsset({ kind: 'map', name: scene.name, thumb: sceneThumb(scene), data: scene });
+    const id = await storeScene(bank, {}, scene);
     ctx.go('mapas', 'mapa/' + id);
   }
 
@@ -418,14 +505,15 @@
       if (TABLE_CODE.test(c)) ctx.go('mapas', c); else ctx.toast('O código da mesa tem 6 letras e números.');
     });
     const create = ghost('Criar mesa', async () => {
-      const maps = (await bank.assets()).filter((a) => a.kind === 'map');
+      const mapsNow = await bank.maps();
+      const ready = window.VORTEX_MAPAS_PRONTOS.MAPS;
       const v = await ask('Criar mesa', [
         { key: 'name', label: 'Nome da mesa', value: 'Mesa de ' + (ctx.profile().name || 'jogo'), required: true },
-        { key: 'map', label: 'Mapa', value: '', options: [['', 'Começar com um mapa vazio']].concat(maps.map((m) => [m.id, m.name])) }
+        { key: 'map', label: 'Mapa', value: '', options: [['', 'Só o chão, para desenhar na hora']].concat(mapsNow.map((m) => [m.id, m.name]), ready.map((m) => ['pronto:' + m.id, m.name + ' (mapa pronto)'])) }
       ], 'Criar mesa');
       if (!v) return;
-      const map = maps.find((m) => m.id === v.map);
-      const scene = map ? B.clone(map.data) : newScene('', 'pedra', M.emptyRows(30, 20).map((r) => '#'.repeat(r.length)));
+      const def = ready.find((m) => 'pronto:' + m.id === v.map);
+      const scene = def ? kit.sceneFrom(def.name, window.VORTEX_MAPAS_PRONTOS.compose(def, {})) : v.map ? await fetchScene(v.map) : newScene('', [{ name: 'Térreo', rows: M.emptyRows(30, 20).map((r) => 'a'.repeat(r.length)) }]);
       await createTable(Object.assign(scene, { name: v.name }));
     });
     const rows = account.tables.map((t) => {
@@ -446,9 +534,10 @@
   /* =====================================================================
      4. BIBLIOTECA E PACKS
      ===================================================================== */
-  const KIND = { token: 'Token', obj: 'Objeto', set: 'Estrutura', map: 'Mapa' };
+  const KIND = { token: 'Token', obj: 'Objeto', set: 'Conjunto', build: 'Construção' };
   const metaOf = (a) => [KIND[a.kind], a.kind === 'token' ? a.data.cat : '', a.folder].filter(Boolean).join(' · ');
   const matches = (a, text) => plain(a.name + ' ' + (a.folder || '') + ' ' + (a.data.cat || '')).includes(plain(text));
+  const inLibrary = (a) => a.kind !== 'build'; // construções têm a própria tela
   const BLANK = {
     token: () => ({ k: 'token', name: 'Novo token', cat: 'Aliado', size: 1, color: '#2b7896', bars: [{ name: 'Vida', now: 10, max: 10 }] }),
     obj: () => ({ k: 'obj', name: 'Novo objeto', emoji: '📦', w: 1, h: 1 })
@@ -456,9 +545,9 @@
 
   // Edita um token ou objeto da biblioteca. Devolve o item pronto para salvar, ou null.
   function editAsset(a) {
-    if (a.kind === 'set' || a.kind === 'map') {
+    if (a.kind === 'set' || a.kind === 'build') {
       return ask('Editar ' + KIND[a.kind].toLowerCase(), [{ key: 'name', label: 'Nome', value: a.name, required: true }, { key: 'folder', label: 'Pasta', value: a.folder }])
-        .then((v) => v && Object.assign({}, a, v, a.kind === 'map' ? { data: Object.assign({}, a.data, { name: v.name }) } : null));
+        .then((v) => v && Object.assign({}, a, v));
     }
     return new Promise((resolve) => {
       let data = B.clone(a.data);
@@ -469,7 +558,7 @@
       const build = () => {
         show();
         refill(box, itemForm(data, {
-          change: (p) => { data = Object.assign({}, data, typeof p === 'function' ? p(data) : p); setTimeout(build); }, // depois de o foco passar ao próximo campo
+          change: (p) => { data = Object.assign({}, data, typeof p === 'function' ? p(data) : p); soon(build); },
           preview: (p) => { data = Object.assign({}, data, p); show(); }
         }).concat(field('Pasta', textInput(folder, (v) => { folder = v; }), 'Agrupa os itens na biblioteca.')));
       };
@@ -498,12 +587,12 @@
     const make = (kind) => async () => { const a = await editAsset({ kind, folder: '', data: BLANK[kind]() }); if (a) { await bank.saveAsset(a); return again(); } };
     const actions = [primary('Novo token', make('token')), ghost('Novo objeto', make('obj'))];
     page('biblioteca', actions, [loading()]);
-    const list = (await bank.assets()).filter((a) => a.kind !== 'map');
+    const list = await bank.assets();
     if (mine !== turn) return;
     page('biblioteca', actions, assetList(list, (a) => card(a, metaOf(a), async () => { const v = await editAsset(a); if (v) { await bank.saveAsset(v); return again(); } }, [
       ghost('Pôr num pack', () => sendToPack(a)),
       danger('Excluir', async () => { if (await ctx.askConfirm({ title: 'Excluir ' + a.name + '?', text: 'Some da sua biblioteca. O que já está nos mapas continua lá.', ok: 'Excluir' })) { await bank.removeAsset(a.id); return again(); } })
-    ]), 'Sua biblioteca está vazia. Crie tokens e objetos aqui, ou selecione itens dentro de um mapa e toque em "Guardar na biblioteca".'));
+    ]), 'Sua biblioteca está vazia. Crie tokens e objetos aqui, ou guarde peças e partes de um mapa pelo editor.'));
   }
   async function sendToPack(a) {
     const packs = await bank.myPacks();
@@ -543,7 +632,7 @@
     page('packs', [create], [
       ...section('Seus packs', own.map((p) => packCard(p, p.public ? 'Publicado' : 'Só você vê'))),
       ...section('Packs do Vortex', B.SEED_PACKS.map((p) => packCard(p, p.assets.length + ' itens'))),
-      ...section('Publicados por outras pessoas', others.map((p) => packCard(p, 'por ' + p.author + (account.packs.includes(p.id) ? ' · em uso' : ''))))
+      ...section('Publicados por outras pessoas', others.map((p) => packCard(p, [p.author && 'por ' + p.author, account.packs.includes(p.id) && 'em uso'].filter(Boolean).join(' · '))))
     ]);
   }
   async function packPage(id, mine) {
@@ -559,7 +648,7 @@
     const actions = [];
     if (own) {
       actions.push(primary('Pôr itens da biblioteca', async () => {
-        const list = (await bank.assets()).filter((a) => a.kind !== 'map');
+        const list = await bank.assets();
         if (!list.length) throw fail('Sua biblioteca está vazia. Crie tokens ou objetos primeiro.');
         const v = await ask('Pôr itens em ' + p.name, list.map((a) => ({ key: a.id, label: a.name, type: 'check' })), 'Pôr no pack');
         if (!v) return;
@@ -596,29 +685,31 @@
   const TABLE_CODE = /^[A-HJ-NP-Z2-9]{6}$/;
   const message = (text) => page('', [], [h('p', 'empty', text)]);
 
-  /* Mapa do perfil: um documento só, salvo sozinho alguns segundos depois de cada mudança.
-     Enquanto não chega na nuvem, um rascunho fica neste aparelho. */
+  /* Mapa do perfil: salvo sozinho alguns segundos depois de cada mudança.
+     Enquanto não chega na nuvem, um rascunho fica neste aparelho.
+     Mapa antigo abre convertido, e o guardado só é trocado quando algo muda aqui. */
   async function openMap(id, mine) {
     message('Abrindo o mapa...');
     const own = bank; // trocar de perfil no meio de um salvamento não muda o destino
-    const asset = await own.asset(id);
+    const asset = await own.map(id);
     if (mine !== turn) return;
-    if (!asset || asset.kind !== 'map') { message('Este mapa não existe mais.'); return; }
+    if (!asset) { message('Este mapa não existe mais.'); return; }
     const draftKey = 'vortex.maps.draft/' + bankKey + '/' + id;
     let draft = null;
     try { draft = JSON.parse(localStorage.getItem(draftKey)); } catch (e) { /* rascunho ilegível: fica o salvo */ }
     const recovered = Boolean(draft && draft.at > asset.updatedAt);
-    const scene = recovered ? draft.data : asset.data;
+    const from = recovered ? draft.data : asset.data;
+    const scene = M.openScene(from);
     let dirty = recovered;
     let version = 0;
     let timer = 0;
-    const keepDraft = () => { try { localStorage.setItem(draftKey, JSON.stringify({ at: Date.now(), data: scene })); } catch (e) { /* sem espaço: vale a nuvem */ } };
+    const keepDraft = () => { try { localStorage.setItem(draftKey, '{"at":' + Date.now() + ',"data":' + M.packScene(scene) + '}'); } catch (e) { /* sem espaço: vale a nuvem */ } };
     const flush = () => {
       clearTimeout(timer);
       if (!dirty) return saving;
       const at = version;
       ed.status('Salvando...');
-      saving = saving.catch(() => {}).then(() => own.saveAsset({ id, kind: 'map', name: scene.name, folder: asset.folder, thumb: sceneThumb(scene), data: scene })).then(() => {
+      saving = saving.catch(() => {}).then(() => storeScene(own, { id, folder: asset.folder }, scene)).then(() => {
         if (at !== version) return; // mudou enquanto salvava: outro salvamento já está marcado
         dirty = false;
         localStorage.removeItem(draftKey);
@@ -630,7 +721,7 @@
       });
       return saving;
     };
-    const ed = createEditor({
+    const ed = kit.createEditor({
       kind: 'map', id, gm: true, scene, me: (await own.account()).owner, flush,
       persist() { version++; dirty = true; ed.status('Alterado'); clearTimeout(timer); timer = setTimeout(flush, 3000); },
       close() { window.removeEventListener('pagehide', onHide); if (dirty) { keepDraft(); flush(); } }
@@ -639,50 +730,107 @@
     window.addEventListener('pagehide', onHide);
     editor = ed;
     if (recovered) { ctx.toast('Recuperei as últimas mudanças deste aparelho.'); flush(); } else ed.status('Salvo');
+    if (!recovered && from.v !== 2) ctx.toast('Este mapa era do formato antigo e abriu com os materiais novos. O original só muda se você mexer em algo.');
+    if (kit.pending && kit.pending.map === id) ed.stamp(kit.pending.build); // construção escolhida na página Novo mapa
+    kit.pending = null;
   }
 
-  /* Mesa: ajustes, andares, itens e rolagens são documentos separados, ouvidos ao vivo.
-     Cada mudança grava só o que mudou. */
-  const SETTINGS = ['name', 'theme', 'texture', 'dark', 'grid', 'layers', 'shown'];
-  const packFloor = (f) => ({ name: f.name, order: f.order, bg: f.bg || '', rows: f.rows.join('\n') });
+  /* Mesa: ajustes, andares, itens e rolagens são documentos separados, ouvidos ao vivo, e cada mudança
+     grava só o que mudou. Móveis e paredes traçadas do mestre vão junto com o andar, em props;
+     o que se mexe durante o jogo e o que os jogadores puseram tem um documento para cada. */
+  const SETTINGS = ['name', 'dark', 'back', 'grid', 'layers', 'shown'];
   const settingsOf = (scene) => Object.fromEntries(SETTINGS.map((k) => [k, scene[k]]));
-  const tableBatch = (code, ops) => ops.map((op) => ({ path: 'mapTables/' + code + (op.t === 'item' ? '/items/' : '/floors/') + op.id, data: op.after && (op.t === 'item' ? op.after : packFloor(op.after)) }));
+  const fixed = (it, owner) => (it.k === 'obj' || it.k === 'wall') && (!it.by || it.by === owner);
+  function floorDoc(scene, f, owner) {
+    const props = scene.items.filter((it) => it.f === f.id && fixed(it, owner)).map((it) => M.slimItem(it, ['f', 'by']));
+    return Object.assign({ bg: '', ox: 0, oy: 0 }, f, { id: undefined, rows: f.rows.join('\n'), props: JSON.stringify(props) });
+  }
+  // Operações do editor viram gravações. scene é a cena já mudada
+  function tableWrites(base, scene, owner, ops) {
+    const floors = new Set();
+    const writes = [];
+    const touch = (it) => { if (it && fixed(it, owner)) floors.add(it.f); };
+    ops.forEach((op) => {
+      if (op.t === 'floor') { if (op.after) floors.add(op.id); else writes.push({ path: base + '/floors/' + op.id, data: null }); }
+      if (op.t !== 'item') return;
+      touch(op.before);
+      touch(op.after);
+      if (op.after && !fixed(op.after, owner)) writes.push({ path: base + '/items/' + op.id, data: op.after });
+      else if (op.before && !fixed(op.before, owner)) writes.push({ path: base + '/items/' + op.id, data: null });
+    });
+    return scene.floors.filter((f) => floors.has(f.id)).map((f) => ({ path: base + '/floors/' + f.id, data: floorDoc(scene, f, owner) })).concat(writes);
+  }
 
   async function createTable(from) {
     const scene = B.clone(from);
-    scene.shown = scene.floors[0].id;
+    scene.shown = mainFloor(scene).id;
+    scene.items.forEach((it) => { delete it.by; }); // tudo passa a ser de quem mestra
     let code = '';
     do { code = Array.from({ length: 6 }, () => ctx.CODE_ALPHABET[Math.floor(Math.random() * ctx.CODE_ALPHABET.length)]).join(''); } while (await bank.store.get('mapTables/' + code));
     const { owner } = await bank.account();
-    await bank.store.batch([{ path: 'mapTables/' + code, data: Object.assign(settingsOf(scene), { owner, createdAt: Date.now() }) }].concat(
-      tableBatch(code, scene.floors.map((f) => ({ t: 'floor', id: f.id, after: f })).concat(scene.items.map((it) => ({ t: 'item', id: it.id, after: it }))))));
+    const base = 'mapTables/' + code;
+    await bank.store.batch([{ path: base, data: Object.assign(settingsOf(scene), { v: 2, owner, createdAt: Date.now() }) }].concat(
+      tableWrites(base, scene, owner, scene.floors.map((f) => ({ t: 'floor', id: f.id, after: f })).concat(scene.items.map((it) => ({ t: 'item', id: it.id, after: it }))))));
     await bank.rememberTable({ code, name: scene.name, gm: true });
     ctx.go('mapas', code);
   }
 
   async function openTable(code, mine) {
     message('Entrando na mesa...');
-    const { owner } = await bank.account();
+    const { owner: me } = await bank.account();
     if (mine !== turn) return;
     const store = bank.store;
     const base = 'mapTables/' + code;
     const stops = [];
     const live = { table: null, floors: null, items: null, rolls: null };
     let ed = null;
+    let legacy = false; // mesa do formato antigo, convertida só na tela
+    let shift = 0; // casas que a conversão de uma mesa antiga abriu em volta do mapa
     const stop = () => { stops.forEach((f) => f()); stops.length = 0; };
     const quit = (text) => { stop(); if (mine !== turn) return; if (ed) { ed.destroy(); editor = null; ctx.fullScreen(false); } message(text); };
     const onFail = (err) => quit(friendly(err));
+    // Lê um documento de andar. O que não mudou continua sendo o mesmo objeto, para não redesenhar o andar
+    const read = new Map(); // id: { rows, grid, props, items }
+    const openFloor = (d) => {
+      const old = read.get(d.id) || {};
+      const props = d.props || '[]';
+      const now = { rows: d.rows, grid: old.rows === d.rows ? old.grid : d.rows.split('\n'), props, items: old.props === props ? old.items : JSON.parse(props).map((o) => M.fullItem(o, { f: d.id })) };
+      read.set(d.id, now);
+      const f = Object.assign({}, d, { rows: now.grid });
+      delete f.props;
+      return f;
+    };
+    const join = () => {
+      legacy = false;
+      const props = live.floors.flatMap((f) => read.get(f.id).items);
+      const known = new Set(props.map((it) => it.id));
+      const scene = Object.assign(settingsOf(live.table), { floors: live.floors, items: props.concat(live.items.filter((it) => !known.has(it.id))) });
+      // o piso de hoje usa letra minúscula, e o antigo nunca usou: vale o chão, se o ajuste da mesa chegar um instante depois
+      if (live.table.v === 2 || live.floors.some((f) => /[a-z]/.test(f.rows.join('')))) { shift = 0; return Object.assign(scene, { v: 2, back: scene.back || '' }); }
+      legacy = true;
+      const now = M.upgrade(Object.assign(scene, { theme: live.table.theme }));
+      shift = (now.floors[0].rows.length - live.floors[0].rows.length) / 2;
+      return now;
+    };
+    // Mesa do formato antigo: quem mestra grava tudo convertido, de uma vez, ao abrir
+    const convert = (scene) => store.batch(
+      tableWrites(base, scene, me, scene.floors.map((f) => ({ t: 'floor', id: f.id, after: f })).concat(scene.items.map((it) => ({ t: 'item', id: it.id, after: it }))))
+        .concat({ path: base, data: Object.assign(settingsOf(scene), { v: 2, owner: live.table.owner, createdAt: live.table.createdAt || Date.now() }) })
+        .concat(scene.items.filter((it) => fixed(it, me) && live.items.some((d) => d.id === it.id)).map((it) => ({ path: base + '/items/' + it.id, data: null }))));
     const sync = () => {
       if (mine !== turn || !live.table || !live.floors || !live.floors.length || !live.items) return;
-      const scene = Object.assign(settingsOf(live.table), { floors: live.floors, items: live.items });
+      const scene = join();
       if (ed) { ed.sync(scene); return; }
-      const gm = live.table.owner === owner;
+      const owner = live.table.owner;
+      const gm = owner === me;
       bank.rememberTable({ code, name: scene.name, gm }).catch(report);
-      ed = editor = createEditor({
-        kind: 'table', id: code, gm, scene, me: owner,
-        async persist(ops) {
+      if (gm && legacy) convert(scene).catch(report);
+      ed = editor = kit.createEditor({
+        kind: 'table', id: code, gm, scene, me,
+        async persist(ops, now) {
           const patch = Object.assign({}, ...ops.filter((op) => op.t === 'set').map((op) => op.after));
-          const writes = tableBatch(code, ops.filter((op) => op.t !== 'set'));
+          const back = (it) => (shift && it ? Object.assign({}, it, { x: it.x - shift, y: it.y - shift }) : it);
+          const writes = gm ? tableWrites(base, now, owner, ops) : ops.filter((op) => op.t === 'item').map((op) => ({ path: base + '/items/' + op.id, data: back(op.after) }));
           if (writes.length) await store.batch(writes);
           if (Object.keys(patch).length) await store.merge(base, patch);
         },
@@ -693,14 +841,7 @@
     };
     stops.push(
       store.watch(base, (d) => { if (!d) { quit(ed ? 'O mestre excluiu esta mesa.' : 'Não existe mesa com o código ' + code + '. Confira com o mestre.'); return; } live.table = d; sync(); }, onFail),
-      store.watchList(base + '/floors', null, (list) => {
-        live.floors = list.map((d) => {
-          const old = (live.floors || []).find((f) => f.id === d.id);
-          const rows = old && old.rows.join('\n') === d.rows ? old.rows : d.rows.split('\n'); // as mesmas linhas evitam redesenhar o andar
-          return { id: d.id, name: d.name, order: d.order, bg: d.bg, rows };
-        }).sort((a, b) => a.order - b.order);
-        sync();
-      }, onFail),
+      store.watchList(base + '/floors', null, (list) => { live.floors = list.map(openFloor).sort((a, b) => a.order - b.order); sync(); }, onFail),
       store.watchList(base + '/items', null, (list) => { live.items = list; sync(); }, onFail),
       store.watchList(base + '/rolls', { order: ['at', 'desc'], limit: 30 }, (list) => { live.rolls = list; if (ed) ed.rolls(list); }, onFail)
     );
@@ -708,737 +849,23 @@
   }
 
   /* =====================================================================
-     6. EDITOR
+     6. NAVEGAÇÃO (chamada pelo app.js)
      ===================================================================== */
-  const TOOLS = [
-    { id: 'select', key: 'V', name: 'Selecionar e mover' },
-    { id: 'pan', key: 'H', name: 'Mover a vista' },
-    { id: 'paint', key: 'B', name: 'Pintar piso', gm: true },
-    { id: 'room', key: 'R', name: 'Pintar um retângulo de piso', gm: true },
-    { id: 'pen', key: 'P', name: 'Desenhar traço, estrada ou rio' },
-    { id: 'rect', key: 'Q', name: 'Desenhar retângulo' },
-    { id: 'circle', key: 'C', name: 'Desenhar círculo' },
-    { id: 'light', key: 'L', name: 'Pôr luz', gm: true },
-    { id: 'measure', key: 'M', name: 'Medir distância' }
-  ];
-  const PENS = [
-    { name: 'Traço', color: '#f0b85a', width: 0.1 }, { name: 'Trilha', color: '#9a7b4f', width: 0.35 }, { name: 'Estrada', color: '#a58a63', width: 1 },
-    { name: 'Rio', color: '#3b7fc4', width: 1.2 }, { name: 'Lava', color: '#d9482b', width: 1 }, { name: 'Muro', color: '#17131c', width: 0.3 }
-  ];
-  const PAINTS = M.TERRAINS.concat([{ id: M.DOOR, name: 'Porta', color: '#8b5a2b' }, { id: M.STAIRS, name: 'Escada', color: '#cfd6dc' }, { id: M.EMPTY, name: 'Apagar', color: '' }]);
-  const ITEM_NAME = { token: 'Token', obj: 'Objeto', light: 'Luz', line: 'Traço', rect: 'Retângulo', circle: 'Círculo' };
-  const nameOf = (it) => it.name || ITEM_NAME[it.k];
-
-  /* s: { kind: 'map' | 'table', id, gm, scene, me, persist(ops), close(), flush?, roll? }
-     Toda mudança é uma lista de operações { t: 'item' | 'floor' | 'set', id, before, after }:
-     a mesma lista grava, desfaz e refaz. before ou after null = não existe. */
-  function createEditor(s) {
-    let scene = s.scene;
-    let floorId = s.gm ? (scene.floors.find((f) => f.id === scene.shown) || scene.floors[0]).id : scene.shown || scene.floors[0].id;
-    let selected = new Set();
-    let tool = 'select';
-    let view = { x: 0, y: 0, s: 30 };
-    let layerId = '';
-    let tab = 'sel';
-    let undo = [];
-    let redo = [];
-    let gesture = null;
-    let hover = null;
-    let space = false;
-    let queued = false;
-    let rolls = null;
-    const lift = new Map(); // itens mostrados fora do lugar enquanto são arrastados ou ajustados
-    const pointers = new Map();
-    const opt = { terrain: '#', brush: 0, pen: Object.assign({}, PENS[0]), shape: '#63d6e8', light: '#ffc266', radius: 5 };
-    const off = new AbortController();
-    const on = (el, type, fn, o) => el.addEventListener(type, fn, Object.assign({ signal: off.signal }, o));
-    const paintScene = M.createPainter(getImage);
-
-    /* ---------- Estado ---------- */
-    const floor = () => scene.floors.find((f) => f.id === floorId) || scene.floors[0];
-    const layer = (id) => scene.layers.find((l) => l.id === id);
-    const free = (l) => l && !l.locked && (s.gm || !l.hidden);
-    const canEdit = (it) => s.gm || it.by === s.me || (it.k === 'token' && it.cat === 'Aliado'); // jogador mexe nos aliados e no que ele mesmo pôs
-    const reachable = (it) => canEdit(it) && (s.gm || !it.hidden) && (!layer(it.l) || free(layer(it.l)));
-    const chosen = () => scene.items.filter((it) => selected.has(it.id));
-    const layerFor = (kind) => {
-      const pick = [layerId, kind === 'token' ? 'tokens' : 'cena'].map(layer).find(free) || scene.layers.find(free);
-      if (!pick) throw fail('Todas as camadas estão travadas. Destrave uma para pôr itens.');
-      return pick.id;
-    };
-
-    function apply(ops, key) {
-      ops.forEach((op) => {
-        const value = op[key];
-        if (op.t === 'set') { Object.assign(scene, value); return; }
-        const list = op.t === 'item' ? scene.items : scene.floors;
-        const i = list.findIndex((x) => x.id === op.id);
-        if (i >= 0) list.splice(i, 1, ...(value ? [value] : [])); else if (value) list.push(value);
-      });
-      scene.floors.sort((a, b) => a.order - b.order);
-      settle();
+  // Baixa os arquivos de PARTS, na ordem, uma vez só
+  function loadParts() {
+    if (!parts) {
+      parts = Promise.all(PARTS.map((file) => new Promise((resolve, reject) => {
+        const tag = document.createElement('script');
+        tag.async = false; // baixam juntos, mas rodam na ordem
+        tag.src = file + (VERSION && '?' + VERSION);
+        tag.onload = resolve;
+        tag.onerror = () => reject(fail('Não consegui baixar os mapas. Confira a internet e tente de novo.'));
+        document.head.append(tag);
+      })));
+      parts.catch(() => { parts = null; });
     }
-    // Depois de qualquer mudança, daqui ou de outra pessoa
-    function settle() {
-      if (!s.gm) floorId = scene.shown || scene.floors[0].id; // jogadores acompanham o andar que o mestre mostra
-      if (!scene.floors.some((f) => f.id === floorId)) floorId = scene.floors[0].id;
-      const ids = new Set(scene.items.filter((it) => it.f === floorId && reachable(it)).map((it) => it.id));
-      selected = new Set(Array.from(selected).filter((id) => ids.has(id)));
-      renderHead();
-      renderPanel();
-      draw();
-    }
-    function commit(ops) {
-      const real = ops.filter((op) => !same(op.before, op.after));
-      if (!real.length) { draw(); return; }
-      undo = undo.slice(-99).concat([real]);
-      redo = [];
-      apply(real, 'after');
-      Promise.resolve(s.persist(real)).catch(report);
-    }
-    function travel(from, to, key) {
-      const ops = from.pop();
-      if (!ops) return;
-      const list = key === 'before' ? ops.slice().reverse() : ops;
-      to.push(ops);
-      apply(list, key);
-      Promise.resolve(s.persist(list.map((op) => Object.assign({}, op, { after: op[key] })))).catch(report);
-    }
-    const setOp = (patch) => ({ t: 'set', before: Object.fromEntries(Object.keys(patch).map((k) => [k, scene[k]])), after: patch });
-    const itemOp = (it, patch) => ({ t: 'item', id: it.id, before: it, after: patch && Object.assign({}, it, patch) });
-    const floorOp = (f, patch) => ({ t: 'floor', id: f.id, before: f, after: patch && Object.assign({}, f, patch) });
-    const setScene = (patch) => commit([setOp(patch)]);
-    const itemNow = (it) => scene.items.find((x) => x.id === it.id); // versão atual: o painel pode ter sido montado antes de outra mudança
-    const change = (items, patch) => { lift.clear(); commit(items.map(itemNow).filter(Boolean).map((it) => itemOp(it, typeof patch === 'function' ? patch(it) : patch))); };
-    const topZ = () => scene.items.reduce((z, it) => Math.max(z, it.z || 0), 0) + 1;
-
-    function addItems(list, keepTool) {
-      let z = topZ();
-      const made = list.map((it) => Object.assign({}, it, { id: B.newId(), f: floorId, l: it.l && free(layer(it.l)) ? it.l : layerFor(it.k), z: z++, by: s.me }));
-      if (!keepTool) selected = new Set(made.map((it) => it.id));
-      commit(made.map((after) => ({ t: 'item', id: after.id, before: null, after })));
-    }
-    const center = () => toCell(canvas.clientWidth / 2, canvas.clientHeight / 2);
-    function placeAsset(a, at) {
-      const p = at || center();
-      if (a.kind === 'set') {
-        const c = M.snap(scene.grid, p.x, p.y, a.data.w, a.data.h);
-        addItems(a.data.items.map((it) => Object.assign({}, it, { x: it.x + c.x, y: it.y + c.y })));
-        return;
-      }
-      const side = a.data.size || 1;
-      addItems([Object.assign({}, a.data, M.snap(scene.grid, p.x, p.y, a.kind === 'token' ? side : a.data.w, a.kind === 'token' ? side : a.data.h))]);
-    }
-    const removeSelected = () => commit(chosen().map((it) => itemOp(it, null)));
-    const copies = (items, d) => addItems(items.map((it) => Object.assign({}, it, { x: it.x + d, y: it.y + d })));
-    const reorder = (front) => {
-      const zs = scene.items.map((it) => it.z || 0);
-      let z = front ? Math.max(...zs) + 1 : Math.min(...zs) - selected.size;
-      change(chosen().sort((a, b) => a.z - b.z), () => ({ z: z++ }));
-    };
-
-    /* ---------- Vista e desenho ---------- */
-    const toCell = (px, py) => ({ x: (px - view.x) / view.s, y: (py - view.y) / view.s });
-    const cellAt = (p) => ({ x: Math.floor(p.x), y: Math.floor(p.y) });
-    function zoomAt(px, py, factor) {
-      const next = clamp(view.s * factor, 4, 220);
-      view = { x: px - ((px - view.x) * next) / view.s, y: py - ((py - view.y) * next) / view.s, s: next };
-      draw();
-    }
-    function fit() {
-      const { cols, rows } = M.sizeOf(floor());
-      const w = canvas.clientWidth;
-      const hh = canvas.clientHeight;
-      const side = clamp(Math.min(w / cols, hh / rows) * 0.94, 4, 220);
-      view = { x: (w - cols * side) / 2, y: (hh - rows * side) / 2, s: side };
-      draw();
-    }
-    function draw() {
-      if (queued) return;
-      queued = true;
-      requestAnimationFrame(() => { queued = false; if (canvas.isConnected) paint(); });
-    }
-    function handlesOf(it) {
-      const turned = (x, y) => { const a = ((it.rot || 0) * Math.PI) / 180; return { x: it.x + x * Math.cos(a) - y * Math.sin(a), y: it.y + x * Math.sin(a) + y * Math.cos(a) }; };
-      if (it.k === 'token') { const r = M.tokenRadius(it) * 0.71; return { size: { x: it.x + r, y: it.y + r } }; }
-      if (it.k === 'circle' || it.k === 'light') return { size: { x: it.x + it.r, y: it.y } };
-      if (it.k === 'rect') return { size: turned(it.w / 2, it.h / 2) };
-      if (it.k === 'obj') return { size: turned(it.w / 2, it.h / 2), rot: turned(0, -it.h / 2 - 26 / view.s) };
-      return {};
-    }
-    function paint() {
-      const ratio = window.devicePixelRatio || 1;
-      const w = canvas.clientWidth;
-      const hh = canvas.clientHeight;
-      if (canvas.width !== Math.round(w * ratio) || canvas.height !== Math.round(hh * ratio)) { canvas.width = Math.round(w * ratio); canvas.height = Math.round(hh * ratio); }
-      const c = canvas.getContext('2d');
-      const shown = gesture && gesture.rows ? Object.assign({}, scene, { floors: scene.floors.map((f) => (f.id === floorId ? Object.assign({}, f, { rows: gesture.rows }) : f)) }) : scene;
-      paintScene(c, shown, { view, ratio, floorId, gm: s.gm, dimDark: true, lift });
-      c.setTransform(ratio * view.s, 0, 0, ratio * view.s, ratio * view.x, ratio * view.y);
-      const px = 1 / view.s;
-      const accent = getComputedStyle(canvas).getPropertyValue('--ambar').trim() || '#f0b85a';
-      c.strokeStyle = accent;
-      c.lineWidth = 2 * px;
-      const items = chosen().map((it) => lift.get(it.id) || it);
-      items.forEach((it) => {
-        c.save();
-        if (it.k === 'obj') { c.translate(it.x, it.y); c.rotate(((it.rot || 0) * Math.PI) / 180); c.strokeRect(-it.w / 2, -it.h / 2, it.w, it.h); }
-        else if (it.k === 'light') { c.setLineDash([6 * px, 5 * px]); c.beginPath(); c.arc(it.x, it.y, it.r, 0, 7); c.stroke(); }
-        else { const b = M.boundsOf(it); c.strokeRect(b.x - 3 * px, b.y - 3 * px, b.w + 6 * px, b.h + 6 * px); }
-        c.restore();
-      });
-      if (items.length === 1) {
-        Object.values(handlesOf(items[0])).forEach((p) => { c.fillStyle = '#ffffff'; c.beginPath(); c.arc(p.x, p.y, 6 * px, 0, 7); c.fill(); c.stroke(); });
-      }
-      if (gesture && gesture.draft) M.drawItem(c, gesture.draft, getImage);
-      if (gesture && gesture.box) { c.setLineDash([5 * px, 4 * px]); c.strokeRect(gesture.box.x, gesture.box.y, gesture.box.w, gesture.box.h); c.setLineDash([]); }
-      if (hover && tool === 'paint' && !gesture) { const p = cellAt(hover); c.strokeRect(p.x - opt.brush, p.y - opt.brush, opt.brush * 2 + 1, opt.brush * 2 + 1); }
-      if (gesture && gesture.type === 'measure') {
-        const { a, b } = gesture;
-        c.beginPath(); c.moveTo(a.x, a.y); c.lineTo(b.x, b.y); c.stroke();
-        const cells = scene.grid.type === 'hex' ? Math.round(Math.hypot(b.x - a.x, b.y - a.y)) : Math.max(Math.abs(Math.floor(b.x) - Math.floor(a.x)), Math.abs(Math.floor(b.y) - Math.floor(a.y)));
-        const text = ctx.plural(cells, 'casa', 'casas') + ' · ' + String(Math.round(cells * (scene.grid.unit || 1.5) * 10) / 10).replace('.', ',') + ' m';
-        c.save();
-        c.translate(b.x, b.y);
-        c.scale(px, px);
-        c.font = '700 15px Figtree, system-ui, sans-serif'; c.textAlign = 'center';
-        c.lineWidth = 5; c.lineJoin = 'round'; c.strokeStyle = 'rgba(0,0,0,0.85)'; c.strokeText(text, 0, -18); c.fillStyle = '#ffffff'; c.fillText(text, 0, -18);
-        c.restore();
-      }
-    }
-
-    /* ---------- Mouse e toque ---------- */
-    const slack = () => 6 / view.s;
-    const pick = (p) => M.sortedItems(scene, floorId).reverse().find((it) => reachable(it) && M.hits(it, p.x, p.y, slack()));
-    const screenPoint = (ev) => { const r = canvas.getBoundingClientRect(); return { x: ev.clientX - r.left, y: ev.clientY - r.top }; };
-    const boxOf = (a, b) => ({ x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), w: Math.abs(a.x - b.x), h: Math.abs(a.y - b.y) });
-    const cancelGesture = () => { gesture = null; lift.clear(); draw(); };
-    // canto de um desenho: encaixa no cruzamento mais perto quando o encaixe está ligado
-    const corner = (p) => (scene.grid.snap && scene.grid.type !== 'hex' ? { x: Math.round(p.x), y: Math.round(p.y) } : p);
-
-    function pinch() {
-      const [a, b] = Array.from(pointers.values());
-      return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, d: Math.hypot(a.x - b.x, a.y - b.y) || 1 };
-    }
-    function down(ev) {
-      if (document.activeElement && document.activeElement !== document.body) document.activeElement.blur(); // termina o campo que estava em edição
-      canvas.setPointerCapture(ev.pointerId);
-      const sp = screenPoint(ev);
-      pointers.set(ev.pointerId, sp);
-      if (pointers.size === 2) { cancelGesture(); gesture = { type: 'pinch', last: pinch() }; return; }
-      if (pointers.size > 2) return;
-      const p = toCell(sp.x, sp.y);
-      if (ev.button === 1 || ev.button === 2 || space || tool === 'pan') { gesture = { type: 'pan', last: sp }; return; }
-      if (tool === 'select') { downSelect(ev, sp, p); return; }
-      if (tool === 'paint') { gesture = { type: 'paint', last: cellAt(p), rows: M.paintLine(floor().rows, cellAt(p), cellAt(p), opt.brush, opt.terrain) }; draw(); return; }
-      if (tool === 'room') { gesture = { type: 'room', a: cellAt(p) }; move(ev); return; }
-      if (tool === 'pen') { gesture = { type: 'pen', pts: [p.x, p.y] }; return; }
-      if (tool === 'light') { const at = scene.grid.snap ? M.snap(scene.grid, p.x, p.y, 1, 1) : p; run(() => addItems([{ k: 'light', x: at.x, y: at.y, r: opt.radius, color: opt.light, power: 1 }], true))(); return; }
-      if (tool === 'measure') { gesture = { type: 'measure', a: p, b: p }; draw(); return; }
-      gesture = { type: tool, a: tool === 'circle' && scene.grid.snap ? M.snap(scene.grid, p.x, p.y, 1, 1) : corner(p) };
-    }
-    function downSelect(ev, sp, p) {
-      const only = selected.size === 1 && chosen()[0];
-      if (only) {
-        const handles = handlesOf(only);
-        const near = Object.keys(handles).find((k) => Math.hypot(handles[k].x - p.x, handles[k].y - p.y) <= (ev.pointerType === 'mouse' ? 9 : 18) / view.s);
-        if (near) { gesture = { type: 'handle', handle: near, item: only }; return; }
-      }
-      const hit = pick(p);
-      if (!hit) {
-        if (ev.pointerType !== 'mouse') { gesture = { type: 'pan', last: sp, tap: true }; return; }
-        gesture = { type: 'box', a: p, keep: ev.shiftKey ? new Set(selected) : new Set() };
-        selected = gesture.keep;
-        draw();
-        return;
-      }
-      if (ev.shiftKey) { if (selected.has(hit.id)) selected.delete(hit.id); else selected.add(hit.id); }
-      else if (!selected.has(hit.id)) selected = new Set([hit.id]);
-      gesture = { type: 'move', a: p, main: hit, items: chosen() };
-      if (tab !== 'sel') { tab = 'sel'; renderTabs(); }
-      renderPanel();
-      draw();
-    }
-    function move(ev) {
-      const sp = screenPoint(ev);
-      const p = toCell(sp.x, sp.y);
-      hover = p;
-      if (pointers.has(ev.pointerId)) pointers.set(ev.pointerId, sp);
-      const g = gesture;
-      if (!g) { if (tool === 'paint') draw(); return; }
-      if (g.type === 'pinch') {
-        if (pointers.size < 2) return;
-        const now = pinch();
-        view.x += now.x - g.last.x;
-        view.y += now.y - g.last.y;
-        zoomAt(now.x, now.y, now.d / g.last.d);
-        g.last = now;
-      } else if (g.type === 'pan') {
-        if (g.tap && Math.hypot(sp.x - g.last.x, sp.y - g.last.y) < 5) return;
-        g.tap = false;
-        view.x += sp.x - g.last.x;
-        view.y += sp.y - g.last.y;
-        g.last = sp;
-      } else if (g.type === 'paint') {
-        const cell = cellAt(p);
-        if (cell.x === g.last.x && cell.y === g.last.y) return;
-        g.rows = M.paintLine(g.rows, g.last, cell, opt.brush, opt.terrain);
-        g.last = cell;
-      } else if (g.type === 'room') {
-        const b = cellAt(p);
-        g.rows = M.fillRect(floor().rows, g.a.x, g.a.y, b.x, b.y, opt.terrain);
-        g.box = { x: Math.min(g.a.x, b.x), y: Math.min(g.a.y, b.y), w: Math.abs(g.a.x - b.x) + 1, h: Math.abs(g.a.y - b.y) + 1 };
-      } else if (g.type === 'pen') {
-        const n = g.pts.length;
-        if (Math.hypot(p.x - g.pts[n - 2], p.y - g.pts[n - 1]) < 0.12 || n > 3000) return;
-        g.pts.push(p.x, p.y);
-        g.draft = Object.assign({ k: 'line', color: opt.pen.color, width: opt.pen.width }, M.lineFrom(g.pts));
-      } else if (g.type === 'rect') {
-        const box = boxOf(g.a, corner(p));
-        g.draft = box.w > 0.1 && box.h > 0.1 ? { k: 'rect', x: box.x + box.w / 2, y: box.y + box.h / 2, w: box.w, h: box.h, color: opt.shape, width: 0.08 } : null;
-      } else if (g.type === 'circle') {
-        const r = Math.hypot(p.x - g.a.x, p.y - g.a.y);
-        g.draft = r > 0.2 ? { k: 'circle', x: g.a.x, y: g.a.y, r: scene.grid.snap ? Math.max(0.5, round(r, 0.5)) : r, color: opt.shape, width: 0.08 } : null;
-      } else if (g.type === 'measure') g.b = p;
-      else if (g.type === 'box') {
-        g.box = boxOf(g.a, p);
-        const inside = (it) => { const b = M.boundsOf(it); return b.x < g.box.x + g.box.w && b.x + b.w > g.box.x && b.y < g.box.y + g.box.h && b.y + b.h > g.box.y; };
-        selected = new Set(Array.from(g.keep).concat(scene.items.filter((it) => it.f === floorId && reachable(it) && inside(it)).map((it) => it.id)));
-      } else if (g.type === 'move') moveItems(g, p);
-      else if (g.type === 'handle') moveHandle(g, p);
-      draw();
-    }
-    function moveItems(g, p) {
-      if (!lift.size && Math.hypot(p.x - g.a.x, p.y - g.a.y) * view.s < 4) return; // toque tremido não é arrasto
-      const m = g.main;
-      const b = M.boundsOf(m);
-      const freeForm = m.k === 'line' || m.k === 'circle' || m.k === 'rect';
-      const side = m.k === 'token' ? m.size || 1 : null;
-      const to = { x: m.x + p.x - g.a.x, y: m.y + p.y - g.a.y };
-      let at = M.snap(scene.grid, to.x, to.y, side || b.w, side || b.h);
-      if (freeForm && scene.grid.snap) at = { x: m.x + Math.round(to.x - m.x), y: m.y + Math.round(to.y - m.y) }; // desenhos andam de casa em casa, sem sair do alinhamento
-      g.items.forEach((it) => lift.set(it.id, Object.assign({}, it, { x: it.x + at.x - m.x, y: it.y + at.y - m.y })));
-    }
-    function moveHandle(g, p) {
-      const it = g.item;
-      const dx = p.x - it.x;
-      const dy = p.y - it.y;
-      const step = scene.grid.snap ? 0.5 : 0.05;
-      let patch;
-      if (g.handle === 'rot') patch = { rot: (round((Math.atan2(dy, dx) * 180) / Math.PI + 90, scene.grid.snap ? 15 : 1) + 360) % 360 };
-      else if (it.k === 'token') patch = { size: clamp(Math.round(Math.hypot(dx, dy) / 0.45), 1, 4) };
-      else if (it.k === 'circle' || it.k === 'light') patch = { r: clamp(round(Math.hypot(dx, dy), step), 0.5, 50) };
-      else {
-        const a = (-(it.rot || 0) * Math.PI) / 180;
-        patch = { w: clamp(round(Math.abs(dx * Math.cos(a) - dy * Math.sin(a)) * 2, step), 0.25, 100), h: clamp(round(Math.abs(dx * Math.sin(a) + dy * Math.cos(a)) * 2, step), 0.25, 100) };
-      }
-      lift.set(it.id, Object.assign({}, it, patch));
-    }
-    function up(ev) {
-      if (!pointers.delete(ev.pointerId)) return;
-      const g = gesture;
-      if (g && g.type === 'pinch') { if (!pointers.size) gesture = null; return; }
-      gesture = null;
-      if (!g) return;
-      if (ev.type === 'pointercancel') { cancelGesture(); return; }
-      if (g.rows) commit([floorOp(floor(), { rows: same(g.rows, floor().rows) ? floor().rows : g.rows })]);
-      else if (g.draft) run(() => addItems([g.draft], true))();
-      else if (g.type === 'move' || g.type === 'handle') {
-        const moved = new Map(lift);
-        lift.clear();
-        commit((g.items || [g.item]).filter((it) => moved.has(it.id) && itemNow(it)).map((it) => {
-          const m = moved.get(it.id);
-          const patch = {};
-          ['x', 'y', 'w', 'h', 'r', 'rot', 'size'].forEach((k) => { if (m[k] !== it[k]) patch[k] = m[k]; }); // só o que o arrasto mudou, sem pisar no que outra pessoa editou
-          return itemOp(itemNow(it), patch);
-        }));
-      } else if (g.type === 'pan' && g.tap && selected.size) { selected = new Set(); renderPanel(); }
-      else if (g.type === 'box') renderPanel();
-      draw();
-    }
-
-    function keydown(ev) {
-      const t = ev.target;
-      if (!t.closest || t.closest('dialog') || t.matches('textarea, input:not([type="checkbox"], [type="range"], [type="color"])')) return; // escrevendo
-      if (!ev.ctrlKey && !ev.metaKey && t.matches('input, select')) return; // setas e letras mexem no próprio campo
-      const key = ev.key.toLowerCase();
-      const act = (fn) => { ev.preventDefault(); run(fn)(); };
-      if (ev.ctrlKey || ev.metaKey) {
-        if (key === 'z') act(() => (ev.shiftKey ? travel(redo, undo, 'after') : travel(undo, redo, 'before')));
-        else if (key === 'y') act(() => travel(redo, undo, 'after'));
-        else if (key === 's' && s.flush) act(s.flush);
-        else if (key === 'a') act(() => { selected = new Set(scene.items.filter((it) => it.f === floorId && reachable(it)).map((it) => it.id)); renderPanel(); draw(); });
-        else if (key === 'c' && selected.size) act(() => { clipboard = B.clone(chosen()); ctx.toast(ctx.plural(clipboard.length, 'item copiado.', 'itens copiados.')); });
-        else if (key === 'v' && clipboard.length) act(() => copies(clipboard, 1));
-        else if (key === 'd') act(() => copies(chosen(), 1));
-        return;
-      }
-      if (ev.altKey) return;
-      if (key === ' ' && !t.matches('button, a')) { ev.preventDefault(); space = true; stage.classList.add('is-pan'); return; }
-      if (key === 'escape') { act(() => { cancelGesture(); selected = new Set(); setTool('select'); }); return; }
-      if ((key === 'delete' || key === 'backspace') && selected.size) { act(removeSelected); return; }
-      const arrow = { arrowleft: [-1, 0], arrowright: [1, 0], arrowup: [0, -1], arrowdown: [0, 1] }[key];
-      if (arrow && selected.size) { act(() => change(chosen(), (it) => ({ x: it.x + arrow[0], y: it.y + arrow[1] }))); return; }
-      if (key === '+' || key === '=') { act(() => zoomAt(canvas.clientWidth / 2, canvas.clientHeight / 2, 1.25)); return; }
-      if (key === '-') { act(() => zoomAt(canvas.clientWidth / 2, canvas.clientHeight / 2, 0.8)); return; }
-      if (key === '0') { act(fit); return; }
-      if (key === 'e' && s.gm) { act(() => { opt.terrain = M.EMPTY; setTool('paint'); }); return; }
-      const next = TOOLS.find((x) => x.key.toLowerCase() === key && (s.gm || !x.gm));
-      if (next) act(() => setTool(next.id));
-    }
-
-    /* ---------- Peças da tela ---------- */
-    const canvas = h('canvas', 'mp-canvas');
-    canvas.setAttribute('role', 'img');
-    const stage = h('div', 'mp-stage', canvas);
-    const head = h('div', 'mp-head');
-    const tools = h('div', 'mp-tools');
-    const options = h('div', 'mp-opts');
-    const tabs = h('div', 'mp-side__tabs');
-    const body = h('div', 'mp-side__body');
-    const feed = h('div', 'mp-feed');
-    const state = h('span', 'mp-state');
-    feed.setAttribute('aria-live', 'polite');
-    const title = h('h1', 'visually-hidden', 'Editor de mapas');
-    title.tabIndex = -1;
-    const zoom = h('div', 'mp-zoom', iconButton('minus', 'Afastar', () => zoomAt(canvas.clientWidth / 2, canvas.clientHeight / 2, 0.8)), iconButton('fit', 'Ver o mapa todo (0)', fit), iconButton('plus', 'Aproximar', () => zoomAt(canvas.clientWidth / 2, canvas.clientHeight / 2, 1.25)));
-    stage.append(options, feed, zoom);
-    const box = h('div', 'mp-editor', title, head, tools, stage, h('aside', 'mp-side', tabs, body));
-    const wide = window.matchMedia('(min-width: 1024px)');
-
-    function renderHead() {
-      canvas.setAttribute('aria-label', 'Mapa ' + scene.name + ', andar ' + floor().name);
-      const back = iconButton('back', 'Voltar', () => ctx.go('mapas', s.kind === 'table' ? 'mesas' : ''));
-      const undoB = iconButton('undo', 'Desfazer (Ctrl+Z)', () => travel(undo, redo, 'before'));
-      const redoB = iconButton('redo', 'Refazer (Ctrl+Y)', () => travel(redo, undo, 'after'));
-      undoB.disabled = !undo.length;
-      redoB.disabled = !redo.length;
-      const floors = s.gm && scene.floors.length > 1 && select(scene.floors.map((f) => [f.id, f.name + (s.kind === 'table' && f.id === scene.shown ? ' (na mesa)' : '')]), floorId, (v) => { floorId = v; selected = new Set(); settle(); fit(); });
-      if (floors) floors.setAttribute('aria-label', 'Andar');
-      const show = s.kind === 'table' && s.gm && floorId !== scene.shown && ghost('Mostrar aos jogadores', () => setScene({ shown: floorId }));
-      const code = s.kind === 'table' && button(s.id, 'mp-code', async () => {
-        const link = location.href.split('#')[0] + '#/mapas/' + s.id;
-        ctx.toast(await ctx.copyText(link) ? 'Convite copiado. Mande o link para o grupo.' : 'Código da mesa: ' + s.id);
-      });
-      if (code) code.title = 'Copiar o convite da mesa';
-      head.replaceChildren(...[back, h('span', 'mp-name', scene.name), s.kind === 'map' && state, code, h('span', 'mp-gap'), show, floors, undoB, redoB].filter(Boolean));
-    }
-    function setTool(id) {
-      tool = id;
-      if (id !== 'select' && selected.size) { selected = new Set(); renderPanel(); }
-      renderTools();
-      draw();
-    }
-    function renderTools() {
-      tools.replaceChildren(...TOOLS.filter((t) => s.gm || !t.gm).map((t) => iconButton(t.id, t.name + ' (' + t.key + ')', () => setTool(t.id), t.id === tool)));
-      stage.dataset.tool = tool;
-      const swatch = (label, color, active, fn) => {
-        const b = button(label, 'mp-swatch', () => { fn(); renderTools(); });
-        b.style.setProperty('--dot', color || 'transparent');
-        b.setAttribute('aria-pressed', String(active));
-        return b;
-      };
-      const tag = (label, el) => h('label', 'mp-opt', label, el);
-      let list = [];
-      if (tool === 'paint' || tool === 'room') {
-        list = PAINTS.map((t) => swatch(t.name, t.color || (t.id === '#' ? M.THEMES[scene.theme].floor : ''), opt.terrain === t.id, () => { opt.terrain = t.id; }));
-        if (tool === 'paint') list.push(tag('Pincel', select([['0', '1'], ['1', '3'], ['2', '5']], String(opt.brush), (v) => { opt.brush = Number(v); })));
-      } else if (tool === 'pen') {
-        list = PENS.map((p) => swatch(p.name, p.color, opt.pen.name === p.name, () => { opt.pen = Object.assign({}, p); }));
-        list.push(tag('Cor', colorInput(opt.pen.color, (v) => { opt.pen.color = v; })), tag('Espessura', slider(opt.pen.width, 0.05, 3, 0.05, (v) => { opt.pen.width = v; }, () => {})));
-      } else if (tool === 'rect' || tool === 'circle') list = [tag('Cor', colorInput(opt.shape, (v) => { opt.shape = v; }))];
-      else if (tool === 'light') list = [tag('Cor', colorInput(opt.light, (v) => { opt.light = v; })), tag('Alcance', slider(opt.radius, 1, 20, 0.5, (v) => { opt.radius = v; }, () => {}))];
-      options.replaceChildren(...list);
-      options.hidden = !list.length;
-    }
-
-    /* ---------- Painel ---------- */
-    const TAB = { sel: 'Seleção', lib: 'Itens', layers: 'Camadas', map: 'Mapa', dice: 'Dados' };
-    const tabIds = ['sel', 'lib'].concat(s.gm ? ['layers', 'map'] : [], s.kind === 'table' ? ['dice'] : []);
-    function renderTabs() {
-      tabs.replaceChildren(...tabIds.map((id) => {
-        const b = button(TAB[id], 'mp-tab', () => {
-          const close = !wide.matches && tab === id && box.classList.contains('is-open'); // no celular, tocar de novo recolhe
-          tab = id;
-          box.classList.toggle('is-open', !close);
-          renderTabs();
-          renderPanel(true);
-        });
-        b.setAttribute('aria-pressed', String(id === tab && (wide.matches || box.classList.contains('is-open'))));
-        return b;
-      }));
-    }
-    let stale = false;
-    let settling = false;
-    function renderPanel(force) {
-      if (settling && !force) { stale = true; return; }
-      if (!force && body.contains(document.activeElement) && document.activeElement.matches('input, textarea, select')) { stale = true; return; } // não troca o campo no meio da digitação
-      stale = false;
-      const keep = body.dataset.tab === tab ? body.scrollTop : 0;
-      body.dataset.tab = tab;
-      refill(body, PANEL[tab]());
-      body.scrollTop = keep;
-    }
-    // atualiza ao sair do campo, mas nunca com o botão do mouse apertado: o clique cairia num botão que já não existe
-    let pressing = false;
-    const freshen = () => setTimeout(() => { if (stale && !pressing && !off.signal.aborted) renderPanel(true); });
-    on(body, 'pointerdown', () => { pressing = true; });
-    ['pointerup', 'pointercancel'].forEach((type) => on(window, type, () => { if (pressing) { pressing = false; freshen(); } }));
-    on(body, 'focusout', freshen);
-    // no evento change o foco ainda não chegou ao próximo campo: o painel espera ele passar
-    on(body, 'change', () => { stale = settling = true; setTimeout(() => { settling = false; }); freshen(); }, { capture: true });
-
-    function saveToLibrary() {
-      const items = chosen();
-      const single = items.length === 1 && (items[0].k === 'token' || items[0].k === 'obj') ? items[0] : null;
-      return ask('Guardar na biblioteca', [{ key: 'name', label: 'Nome', value: single ? nameOf(single) : 'Estrutura', required: true }, { key: 'folder', label: 'Pasta', value: '' }], 'Guardar').then(async (v) => {
-        if (!v) return;
-        const data = single ? Object.assign(M.structureFrom([single]).items[0], { name: v.name }) : M.structureFrom(items);
-        if (single) { delete data.x; delete data.y; delete data.z; delete data.by; }
-        await bank.saveAsset({ kind: single ? single.k : 'set', name: v.name, folder: v.folder, data });
-        library = null;
-        ctx.toast(v.name + ' está na sua biblioteca.');
-      });
-    }
-
-    let library = null; // lista carregada
-    let source = 'mine';
-    let packs = null;
-    async function loadSource() {
-      const want = source;
-      const seed = B.SEED_PACKS.find((p) => p.id === want);
-      const list = seed ? seed.assets : (await bank.assets(want === 'mine' ? '' : want)).filter((a) => a.kind !== 'map');
-      if (want !== source || off.signal.aborted) return;
-      library = list;
-      if (tab === 'lib') renderPanel(true);
-    }
-    async function loadPacks() {
-      const account = await bank.account();
-      const list = (await Promise.all([bank.myPacks()].concat(account.packs.map((id) => bank.pack(id))))).flat().filter(Boolean);
-      if (off.signal.aborted) return;
-      packs = list;
-      if (tab === 'lib') renderPanel(true);
-    }
-    const PANEL = {
-      sel() {
-        const items = chosen();
-        if (!items.length) {
-          return [h('p', 'empty', 'Selecione um item do mapa para mexer nele.'), !s.gm && h('p', 'block__hint', 'Você move os tokens aliados e tudo o que você mesmo puser no mapa.'),
-            wide.matches && h('div', 'mp-keys', h('h3', 'mp-sub', 'Atalhos'), h('p', 'block__hint', 'Roda do mouse aproxima. Botão direito, botão do meio ou Espaço move a vista. Shift soma à seleção. Setas andam uma casa.'), h('p', 'block__hint', 'Ctrl+Z desfaz, Ctrl+C e Ctrl+V copiam, Ctrl+D duplica, Delete apaga, Esc solta tudo.'))].filter(Boolean);
-        }
-        const one = items.length === 1 ? items[0] : null;
-        const preview = (patch) => { lift.set(one.id, Object.assign({}, one, lift.get(one.id), patch)); draw(); };
-        const update = (patch) => change([one], patch);
-        const parts = [h('h2', 'mp-panel__title', one ? nameOf(one) : ctx.plural(items.length, 'item', 'itens'))];
-        if (one) parts.push(...itemForm(one, { change: update, preview, roll: publish }));
-        if (s.gm) {
-          parts.push(h('h3', 'mp-sub', 'Lugar'), row(
-            field('Camada', select(scene.layers.map((l) => [l.id, l.name]), items[0].l, (v) => change(items, { l: v }))),
-            scene.floors.length > 1 && field('Andar', select(scene.floors.map((f) => [f.id, f.name]), floorId, (v) => change(items, { f: v })))
-          ), check('Escondido dos jogadores', items.every((it) => it.hidden), (v) => change(items, { hidden: v })));
-        }
-        parts.push(h('div', 'mp-row mp-row--btns', ghost('Trazer para a frente', () => reorder(true)), ghost('Mandar para trás', () => reorder(false)), ghost('Duplicar', () => copies(items, 1)), ghost('Guardar na biblioteca', saveToLibrary), danger('Apagar', removeSelected)));
-        return parts;
-      },
-      lib() {
-        if (!packs) { packs = []; loadPacks().catch(report); }
-        if (!library) { library = []; library.loading = true; loadSource().catch(report); }
-        const sources = [['mine', 'Minha biblioteca']].concat(packs.filter((p) => p.id).map((p) => [p.id, p.name]), B.SEED_PACKS.map((p) => [p.id, p.name]));
-        const from = select(sources, source, (v) => { source = v; library = null; renderPanel(true); });
-        const make = (a) => {
-          const b = button('', 'mp-asset', () => { placeAsset(a); if (!wide.matches) { box.classList.remove('is-open'); renderTabs(); } });
-          b.append(assetThumb(a), h('span', '', a.name));
-          b.title = 'Pôr ' + a.name + ' no mapa';
-          b.draggable = true;
-          b.addEventListener('dragstart', (ev) => { dragged = a; ev.dataTransfer.setData('text/plain', a.name); ev.dataTransfer.effectAllowed = 'copy'; });
-          return h('li', '', b);
-        };
-        const empty = source === 'mine' ? 'Sua biblioteca está vazia. Escolha um pack acima, ou selecione itens do mapa e toque em "Guardar na biblioteca".' : 'Este pack está vazio.';
-        return [
-          h('div', 'mp-row mp-row--btns', ghost('Pôr personagem', addCharacter), ghost('Pôr imagem', async () => { const img = await pickImage(900, true); if (img) placeAsset({ kind: 'obj', data: { k: 'obj', name: img.name, img: img.ref, w: 3, h: 3 } }); })),
-          field('De onde', from),
-          ...(library.loading ? [loading()] : assetList(library, make, empty)),
-          wide.matches && h('p', 'block__hint', 'Clique para pôr no centro da vista ou arraste até o lugar.')
-        ].filter(Boolean);
-      },
-      layers() {
-        const put = (layers) => setScene({ layers });
-        const swap = (i, j) => { const l = scene.layers.slice(); [l[i], l[j]] = [l[j], l[i]]; put(l); };
-        const patch = (i, p) => put(scene.layers.map((l, j) => (j === i ? Object.assign({}, l, p) : l)));
-        return [
-          h('p', 'block__hint', 'A de cima cobre as de baixo. A camada escondida só aparece para quem mestra. A marcada recebe os itens novos.'),
-          h('ul', 'mp-layers', ...scene.layers.map((l, i) => {
-            const name = button(l.name, 'mp-layer__name', () => { layerId = layerId === l.id ? '' : l.id; renderPanel(true); });
-            name.setAttribute('aria-pressed', String(layerId === l.id));
-            const upB = iconButton('up', 'Subir ' + l.name, () => swap(i, i + 1));
-            const downB = iconButton('down', 'Descer ' + l.name, () => swap(i, i - 1));
-            upB.disabled = i === scene.layers.length - 1;
-            downB.disabled = i === 0;
-            return h('li', 'mp-layer', name,
-              iconButton(l.hidden ? 'eyeoff' : 'eye', l.hidden ? 'Mostrar ' + l.name : 'Esconder ' + l.name + ' dos jogadores', () => patch(i, { hidden: !l.hidden })),
-              iconButton(l.locked ? 'lock' : 'unlock', l.locked ? 'Destravar ' + l.name : 'Travar ' + l.name, () => patch(i, { locked: !l.locked })), upB, downB,
-              iconButton('pen', 'Renomear ' + l.name, async () => { const v = await ask('Renomear camada', [{ key: 'name', label: 'Nome', value: l.name, required: true, max: 30 }]); if (v) patch(scene.layers.findIndex((x) => x.id === l.id), v); }),
-              scene.layers.length > 1 && iconButton('trash', 'Apagar ' + l.name, async () => {
-                const inside = scene.items.filter((it) => it.l === l.id);
-                if (inside.length && !await ctx.askConfirm({ title: 'Apagar a camada ' + l.name + '?', text: ctx.plural(inside.length, 'item dela também some.', 'itens dela também somem.'), ok: 'Apagar' })) return;
-                commit(inside.map((it) => itemOp(it, null)).concat(setOp({ layers: scene.layers.filter((x) => x.id !== l.id) })));
-              }));
-          }).reverse()),
-          row(ghost('Nova camada', async () => { const v = await ask('Nova camada', [{ key: 'name', label: 'Nome', value: '', required: true, max: 30 }], 'Criar'); if (v) put(scene.layers.concat({ id: B.newId(), name: v.name })); }))
-        ];
-      },
-      map() {
-        const f = floor();
-        const size = M.sizeOf(f);
-        const g = scene.grid;
-        const grid = (p) => setScene({ grid: Object.assign({}, scene.grid, p) });
-        const edit = (make) => { const now = floor(); commit([floorOp(now, make(now, M.sizeOf(now)))]); };
-        const live = (key, make) => (v) => { const old = scene[key]; scene[key] = make(v); paint(); scene[key] = old; };
-        return [
-          field('Nome', textInput(scene.name, (v) => { if (v) setScene({ name: v }); })),
-          row(field('Tema', select(Object.keys(M.THEMES).map((t) => [t, M.THEMES[t].name]), scene.theme, (v) => setScene({ theme: v }))), h('div', 'mp-row__end', check('Texturas', scene.texture, (v) => setScene({ texture: v })))),
-          field('Escuridão', slider(scene.dark, 0, 1, 0.05, live('dark', (v) => v), (v) => setScene({ dark: v })), 'Com luzes, o resto do mapa some no escuro. Quem mestra ainda enxerga um pouco.'),
-          h('h3', 'mp-sub', 'Grade'),
-          row(field('Formato', select([['square', 'Quadrada'], ['hex', 'Hexagonal']], g.type, (v) => grid({ type: v }))), field('Cor', colorInput(g.color, (v) => grid({ color: v }))), field('Metros por casa', numberInput(g.unit || 1.5, 0.1, 1000, 0.1, (v) => grid({ unit: v })))),
-          field('Força da grade', slider(g.alpha, 0.05, 1, 0.05, live('grid', (v) => Object.assign({}, g, { alpha: v })), (v) => grid({ alpha: v }))),
-          row(check('Mostrar a grade', g.show, (v) => grid({ show: v })), check('Encaixar itens nas casas', g.snap, (v) => grid({ snap: v }))),
-          h('h3', 'mp-sub', 'Andar: ' + f.name),
-          row(field('Nome do andar', textInput(f.name, (v) => { if (v) edit(() => ({ name: v })); }, { max: 40 })), field('Largura', numberInput(size.cols, M.MIN_SIDE, M.MAX_SIDE, 1, (v) => edit((now, at) => ({ rows: M.resizeRows(now.rows, Math.round(v), at.rows) })))), field('Altura', numberInput(size.rows, M.MIN_SIDE, M.MAX_SIDE, 1, (v) => edit((now, at) => ({ rows: M.resizeRows(now.rows, at.cols, Math.round(v)) }))))),
-          h('div', 'mp-row mp-row--btns',
-            ghost('Gerar masmorra ou caverna', async () => { const v = await askMap('Gerar neste andar', { theme: scene.theme, cols: size.cols, rows: size.rows }, false, 'Usar neste andar'); if (v) { edit(() => ({ rows: v.rows })); fit(); } }),
-            ghost(f.bg ? 'Trocar imagem de fundo' : 'Imagem de fundo', async () => { const img = await pickImage(2600, false); if (img) edit(() => ({ bg: img.ref })); }),
-            f.bg && ghost('Tirar imagem', () => edit(() => ({ bg: '' }))),
-            ghost('Novo andar', () => { const id = B.newId(); commit([{ t: 'floor', id, before: null, after: { id, name: scene.floors.length + 'º andar', order: Math.max(...scene.floors.map((x) => x.order)) + 1, rows: M.emptyRows(size.cols, size.rows) } }]); floorId = id; settle(); }),
-            scene.floors.length > 1 && danger('Apagar andar', async () => {
-              if (!await ctx.askConfirm({ title: 'Apagar ' + f.name + '?', text: 'O andar some com tudo o que está nele. Dá para desfazer com Ctrl+Z.', ok: 'Apagar' })) return;
-              const ops = scene.items.filter((it) => it.f === f.id).map((it) => itemOp(it, null)).concat(floorOp(floor(), null));
-              if (scene.shown === f.id) ops.push(setOp({ shown: scene.floors.find((x) => x.id !== f.id).id }));
-              commit(ops);
-            })),
-          h('h3', 'mp-sub', s.kind === 'table' ? 'Mesa' : 'Mapa'),
-          h('div', 'mp-row mp-row--btns',
-            ghost('Trazer um mapa salvo', bringMap),
-            s.kind === 'table' ? ghost('Salvar como mapa', async () => { const v = await ask('Salvar como mapa', [{ key: 'name', label: 'Nome', value: scene.name, required: true }]); if (!v) return; const data = Object.assign(sceneCopy(), { name: v.name }); await bank.saveAsset({ kind: 'map', name: v.name, thumb: sceneThumb(data), data }); ctx.toast(v.name + ' está nos seus mapas.'); }) : primary('Abrir mesa com este mapa', async () => { await s.flush(); return createTable(scene); }),
-            ghost('Baixar imagem', download))
-        ];
-      },
-      dice() {
-        const inp = textInput('', null, { placeholder: 'Ex.: 2d6+3', max: 60 });
-        inp.setAttribute('aria-label', 'Dados para rolar');
-        const throwDice = (text) => { const r = M.rollDice(text); if (!r) throw fail('Não entendi. Escreva como 2d6+3.'); return publish({ label: text, detail: r.detail, total: r.total }); };
-        const form = h('form', 'mp-row mp-dice', inp, h('button', 'btn btn--primary btn--sm', 'Rolar'));
-        form.addEventListener('submit', (ev) => { ev.preventDefault(); run(throwDice)(inp.value); });
-        return [form, h('div', 'mp-row mp-row--btns', ...['2d6', 'd4', 'd6', 'd8', 'd10', 'd12', 'd20', 'd100'].map((d) => ghost(d, () => throwDice(d)))),
-          rolls && rolls.length ? h('ul', 'mp-rolls', ...rolls.map((r) => rollRow(r, 'li'))) : h('p', 'empty', 'As rolagens de todos aparecem aqui. Para testes com atributo e perícia, selecione um token.')];
-      }
-    };
-    const rollRow = (r, tag) => h(tag, 'mp-roll' + (r.flag ? ' mp-roll--' + r.flag : ''), h('b', 'mp-roll__total', String(r.total)), h('span', 'mp-roll__text', h('strong', '', [r.who || r.by, r.label].filter(Boolean).join(': ')), h('small', '', (r.who ? r.by + ' · ' : '') + r.detail)));
-    function publish(r, who) {
-      if (s.roll) return s.roll(r, who);
-      bubble(Object.assign({ who: who || '', by: ctx.profile().name || 'Você' }, r)); // mapa sem mesa: só quem rolou vê
-      return null;
-    }
-    function bubble(r) {
-      const el = rollRow(r, 'div');
-      feed.append(el);
-      while (feed.children.length > 3) feed.firstChild.remove();
-      setTimeout(() => el.remove(), 7000);
-    }
-
-    async function addCharacter() {
-      const chars = await ctx.loadChars(ctx.profile().chars);
-      if (!chars.length) throw fail('Seu perfil ainda não tem personagens. Crie um na aba Personagens.');
-      const v = await ask('Pôr personagem no mapa', [{ key: 'id', label: 'Personagem', value: chars[0].id, options: chars.map((c) => [c.id, c.name]) }], 'Pôr no mapa');
-      const c = v && chars.find((x) => x.id === v.id);
-      if (c) placeAsset({ kind: 'token', data: { k: 'token', name: c.name, cat: c.type === 'criatura' ? 'Criatura' : 'Aliado', size: 1, color: '#2b7896', img: c.image || c.thumb ? 'char:' + c.id : '', char: c.id } });
-    }
-    const sceneCopy = () => B.clone(Object.assign(settingsOf(scene), { floors: scene.floors, items: scene.items }));
-    async function bringMap() {
-      const maps = (await bank.assets()).filter((a) => a.kind === 'map' && a.id !== s.id);
-      if (!maps.length) throw fail('Você não tem outro mapa salvo.');
-      const v = await ask('Trazer um mapa salvo', [
-        { key: 'id', label: 'Mapa', value: maps[0].id, options: maps.map((m) => [m.id, m.name]) },
-        { key: 'mode', label: 'Como trazer', value: 'add', options: [['add', 'Somar como novos andares'], ['swap', 'Trocar tudo pelo mapa escolhido']] }
-      ], 'Trazer');
-      if (!v) return;
-      const from = B.clone(maps.find((m) => m.id === v.id).data);
-      const order = Math.max(...scene.floors.map((f) => f.order)) + 1;
-      const ids = new Map(from.floors.map((f) => [f.id, B.newId()]));
-      const ops = from.floors.map((f, i) => { const id = ids.get(f.id); return { t: 'floor', id, before: null, after: Object.assign({}, f, { id, order: order + i }) }; });
-      const layers = v.mode === 'swap' ? from.layers : scene.layers.concat(from.layers.filter((l) => !layer(l.id)));
-      from.items.forEach((it) => { const id = B.newId(); ops.push({ t: 'item', id, before: null, after: Object.assign(it, { id, f: ids.get(it.f), by: s.me }) }); });
-      if (v.mode === 'swap') {
-        ops.push(...scene.items.map((it) => itemOp(it, null)), ...scene.floors.map((f) => floorOp(f, null)));
-        ops.push(setOp({ layers, theme: from.theme, texture: from.texture, dark: from.dark, grid: from.grid, shown: ops[0].id }));
-      } else ops.push(setOp({ layers }));
-      const first = ops[0].id;
-      commit(ops);
-      floorId = first;
-      settle();
-      fit();
-    }
-    async function download() {
-      const { cols, rows } = M.sizeOf(floor());
-      const cv = M.snapshot(scene, floorId, Math.min(4000, Math.max(cols, rows) * 70), getImage);
-      const blob = await new Promise((resolve) => cv.toBlob(resolve, 'image/png'));
-      const a = h('a', '');
-      a.href = URL.createObjectURL(blob);
-      a.download = scene.name + ' - ' + floor().name + '.png';
-      document.body.append(a); // sem isso, alguns navegadores ignoram o nome do arquivo
-      a.click();
-      a.remove();
-      setTimeout(() => URL.revokeObjectURL(a.href), 10000);
-    }
-
-    /* ---------- Ligações ---------- */
-    let dragged = null; // item da biblioteca arrastado para o mapa
-    on(canvas, 'pointerdown', down);
-    on(canvas, 'pointermove', move);
-    on(canvas, 'pointerup', up);
-    on(canvas, 'pointercancel', up);
-    on(canvas, 'pointerleave', () => { hover = null; draw(); });
-    on(canvas, 'contextmenu', (ev) => ev.preventDefault());
-    on(canvas, 'wheel', (ev) => { ev.preventDefault(); const p = screenPoint(ev); zoomAt(p.x, p.y, Math.exp(-ev.deltaY * (ev.deltaMode ? 0.05 : 0.0015))); }, { passive: false });
-    on(canvas, 'dragover', (ev) => { if (dragged) { ev.preventDefault(); ev.dataTransfer.dropEffect = 'copy'; } });
-    on(canvas, 'drop', (ev) => { ev.preventDefault(); const p = screenPoint(ev); const a = dragged; dragged = null; if (a) run(placeAsset)(a, toCell(p.x, p.y)); });
-    on(document, 'keydown', keydown);
-    on(document, 'keyup', (ev) => { if (ev.key === ' ') { space = false; stage.classList.remove('is-pan'); } });
-    on(wide, 'change', () => { renderTabs(); renderPanel(true); });
-
-    root.replaceChildren(box);
-    ctx.fullScreen(true);
-    renderHead();
-    renderTools();
-    renderTabs();
-    renderPanel(true);
-    let last = null; // tamanho anterior da área: ao mudar (painel do celular, janela), o centro da vista continua no centro
-    const watchSize = new ResizeObserver(() => {
-      const now = { w: canvas.clientWidth, h: canvas.clientHeight };
-      if (!now.w) return;
-      if (last) { view.x += (now.w - last.w) / 2; view.y += (now.h - last.h) / 2; paint(); } else fit();
-      last = now;
-    });
-    watchSize.observe(canvas);
-
-    return {
-      draw,
-      status(text) { state.textContent = text; },
-      sync(next) {
-        scene = next;
-        settle();
-      },
-      rolls(list) {
-        if (rolls) { const seen = new Set(rolls.map((r) => r.id)); list.filter((r) => !seen.has(r.id) && r.at > Date.now() - 60000).reverse().forEach(bubble); }
-        rolls = list;
-        if (tab === 'dice') renderPanel();
-      },
-      destroy() { off.abort(); watchSize.disconnect(); s.close(); }
-    };
+    return parts;
   }
-
-  /* =====================================================================
-     7. NAVEGAÇÃO (chamada pelo app.js)
-     ===================================================================== */
   function leave() {
     turn++;
     if (editor) { const e = editor; editor = null; e.destroy(); }
@@ -1457,9 +884,11 @@
     if (key !== bankKey) { bankKey = key; bank = B.createBank(cloud ? B.cloudStore(window.firebase.firestore()) : B.localStore(), profile.code); }
     const [part, id] = (param || '').split('/');
     try {
+      if (!window.VORTEX_MAPAS_ARTE || !kit.createEditor) { message('Carregando...'); await loadParts(); }
       if (part !== 'mapa' && part !== 'pack') await saving.catch(() => {}); // a lista já mostra o que acabou de ser salvo
       if (mine !== turn) return;
       if (part === 'mapa' && id) await openMap(id, mine);
+      else if (part === 'novo') await kit.newPage(id || '', () => mine === turn);
       else if (part === 'pack' && id) await packPage(id, mine);
       else if (part === 'mesas') await homeTables(mine);
       else if (part === 'biblioteca') await homeLibrary(mine);
@@ -1474,5 +903,12 @@
   }
   function init(site) { ctx = site; h = site.h; root = site.root; }
 
-  window.VORTEX_MAPAS = { init, show, leave };
+  // O que mapas-novo.js e mapas-editor.js usam daqui. Eles põem sceneFrom, newPage, createEditor e o resto do que fazem
+  const kit = {
+    get ctx() { return ctx; }, get h() { return h; }, get root() { return root; }, get bank() { return bank; },
+    pending: null, // construção que espera um mapa abrir: { map, build }
+    num, same, plain, fail, report, run, icon, button, primary, ghost, danger, iconButton, field, textInput, numberInput, slider, colorInput, select, check, row, refill, segmented, group, swatches,
+    pickImage, getImage, pieceThumb, materialThumb, assetThumb, metres, sizeText, modal, ask, soon, itemForm, loading, assetList, inLibrary, newScene, mainFloor, sceneThumb, saveNewMap, storeScene, fetchScene, createTable, settingsOf
+  };
+  window.VORTEX_MAPAS = { init, show, leave, kit };
 })();
