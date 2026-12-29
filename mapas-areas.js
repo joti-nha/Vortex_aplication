@@ -176,7 +176,7 @@
 
   /* ---------- 4. O QUE CADA UMA FAZ ----------
      s: { gm, live, camp, links, fog, node: onde os avisos aparecem, scene(), order(id do andar), floorName(id), commit(ops, sozinha), change(itens, mudança, sozinha): sozinha é a área
-          que anotou algo, e Ctrl+Z não para nisso, itemOp, newOp, open(casas, altura): abre a névoa, tell(tipo, dados): manda um sinal, show(token), markPart(aviso, fn), floorId(), refresh() } */
+          que anotou algo, e Ctrl+Z não para nisso, itemOp, newOp, open(casas, altura): abre a névoa, tell(tipo, dados): manda um sinal, show(token), markPart(aviso, fn), floorId(), refresh(), safe(id): o token muda de altura sem cair } */
   function createAreas(s) {
     const { links } = s;
     let was = null; // os tokens como estavam na última vez: Map(id: token)
@@ -240,15 +240,17 @@
       const hit = area.hit && roll(area.hit);
       const turns = area.turns ? ' por ' + ctx.plural(area.turns, 'rodada', 'rodadas') : '';
       const says = [hit && area.hit + (area.dmg ? ' de ' + area.dmg.toLowerCase() : ' de dano') + ' (deu ' + hit.total + ')', area.tag && area.tag + turns].filter(Boolean);
-      const apply = () => {
-        const now = s.scene().items.find((it) => it.id === token.id);
-        if (!now) return;
-        const rec = links.who(now);
-        if (hit && rec && rec.layers) links.hurt(now, hit.total, area.dmg || '');
-        else if (hit && (now.bars || []).length) s.change([now], (it) => ({ bars: it.bars.map((b, i) => (i ? b : Object.assign({}, b, { now: Math.max(0, b.now - hit.total) }))) }));
-        if (area.tag) { const tags = ((links.who(now) || {}).tags || now.tags || []).filter((t) => t.n !== area.tag); links.setTags(now, tags.concat(Object.assign({ n: area.tag }, area.turns && { r: area.turns }))); }
-      };
+      const apply = () => harm(token.id, hit ? hit.total : 0, area.dmg, area.tag, area.turns);
       tell(area, [h('strong', '', nameOf(token)), ' está em ' + wordOf(area) + (says.length ? ': ' + says.join(' e ') + '.' : '.')], says.length ? [primary('Aplicar', apply)] : [], token);
+    }
+    // Dano e condição num token: na ficha dele ou, sem ficha, na primeira barra
+    function harm(id, n, type, tag, turns) {
+      const now = s.scene().items.find((it) => it.id === id);
+      if (!now) return;
+      const rec = links.who(now) || {};
+      if (n && rec.layers) links.hurt(now, n, type || '');
+      else if (n && (now.bars || []).length) s.change([now], (it) => ({ bars: it.bars.map((b, i) => (i ? b : Object.assign({}, b, { now: Math.max(0, b.now - n) }))) }));
+      if (tag) links.setTags(now, (rec.tags || now.tags || []).filter((t) => t.n !== tag).concat(Object.assign({ n: tag }, turns && { r: turns })));
     }
     function alarm(area, token) {
       tell(area, [h('strong', '', nameOf(token)), ' disparou ' + (area.name || 'o alarme') + '.'], [], token);
@@ -281,6 +283,7 @@
         if (!now || String(spot(now)) !== from) throw K.fail(nameOf(token) + ' já saiu de lá.');
         if (to.map) return s.camp.send(now, to.map);
         quiet = true;
+        s.safe(now.id);
         s.change([now], { x: to.x, y: to.y, f: to.f });
         s.show(now);
         return null;
@@ -335,11 +338,11 @@
     const cards = h('div', 'mp-events');
     s.node.append(cards);
     cards.setAttribute('aria-live', 'polite');
-    function card(words, acts, key, cls) {
+    function card(words, acts, key, cls, gone) { // gone: o que fazer quando ele fecha
       const old = key && Array.from(cards.children).find((el) => el.dataset.key === key);
       if (old) old.remove();
       const el = h('div', 'mp-event' + (cls ? ' ' + cls : ''), h('p', '', ...words));
-      const shut = () => el.remove();
+      const shut = () => { el.remove(); if (gone) gone(); };
       if (key) el.dataset.key = key;
       if (acts.length) { const box = h('div', 'mp-event__acts', ...acts); box.addEventListener('click', shut); el.append(box); }
       el.append(iconButton('close', 'Fechar', shut));
@@ -441,7 +444,7 @@
     const draw = (c, px, now, selected) => all().map(now).filter(Boolean).forEach((it) => paintMark(c, px, it, selected.has(it.id)));
     const all = () => s.scene().items.filter((it) => it.k === 'area' && TYPES[it.t]);
 
-    return { look, turn, round, heard, form, teams, create, calm, at, outline, draw, wordOf, typeThumb, hush() { quiet = true; }, moved(ids) { hands = new Set(ids); }, list: all, destroy() { cards.remove(); } };
+    return { look, turn, round, heard, form, teams, create, calm, at, outline, draw, wordOf, typeThumb, card, note, harm, hush() { quiet = true; }, moved(ids) { hands = new Set(ids); }, list: all, destroy() { cards.remove(); } };
   }
 
   Object.assign(K, { createAreas, areaHides, areaSeen, isMark, ride, tie, AREAS: TYPES });

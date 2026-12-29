@@ -87,20 +87,26 @@
     // Quem alcança a peça, do mais perto para o mais longe
     const near = (it) => heroes().filter((q) => gm || !rules().near || beside(q, it, (it.use || {}).far)).sort((a, b) => gap(a, it) - gap(b, it));
     // E, numa porta que só abre para um time, só os dele
-    function heroesFor(it) {
-      const { who } = it.use || {};
-      return !who || gm ? near(it) : near(it).filter((q) => who === 'team:' + ((links.who(q) || {}).color || q.color));
+    const isFor = (it, q) => { const { who } = it.use || {}; return !who || gm || who === 'team:' + ((links.who(q) || {}).color || q.color); };
+    const heroesFor = (it) => near(it).filter((q) => isFor(it, q));
+    // Por que uma peça não serve a um token, sem contar a distância. does: 'abre' ou 'funciona'
+    function closedTo(it, q, does) {
+      if (gm) return '';
+      if (!rules().use) return 'O mestre fechou portas, recipientes e itens por enquanto.';
+      if ((it.use || {}).who === 'gm') return nameOf(it) + ' só ' + does + ' com o mestre.';
+      return isFor(it, q) ? '' : nameOf(it) + ' não ' + does + ' para o seu time.';
     }
     const isShut = (it) => (it.k === 'door' ? it.state === 'locked' : Boolean(it.bag && it.bag.shut) && !gm && it.by !== s.me);
     const shutText = (it) => nameOf(it) + ' não abre: tem tranca.';
     function barred(it) { // por que não dá para mexer nisto agora
       if (gm) return '';
-      if (!rules().use) return 'O mestre fechou portas, recipientes e itens por enquanto.';
-      if (!heroes().length) return 'Primeiro ligue um token do mapa à sua ficha.';
+      const [first] = heroes();
+      if (!first) return rules().use ? 'Primeiro ligue um token do mapa à sua ficha.' : closedTo(it, null, 'abre');
       const { who, far } = it.use || {};
-      if (who === 'gm') return nameOf(it) + ' só abre com o mestre.';
-      if (!near(it).length) return far > 1 ? 'Chegue mais perto: dá para abrir de até ' + far + ' casas.' : 'Chegue mais perto: o seu token precisa estar ao lado.';
-      if (!heroesFor(it).length) return nameOf(it) + ' não abre para o seu time.';
+      const [close] = near(it);
+      if (!rules().use || who === 'gm') return closedTo(it, first, 'abre');
+      if (!close) return far > 1 ? 'Chegue mais perto: dá para abrir de até ' + far + ' casas.' : 'Chegue mais perto: o seu token precisa estar ao lado.';
+      if (!heroesFor(it).length) return closedTo(it, close, 'abre');
       return it.k !== 'door' && isShut(it) ? shutText(it) : ''; // a porta trancada tem a janela dela
     }
 
@@ -393,7 +399,7 @@
       return !gm && live && isLoose(it) && rules().use && heroesFor(it).length ? 'take' : '';
     }
     return {
-      form, open, acts, usable, use, badge, refresh: draw,
+      form, open, acts, usable, use, badge, closedTo, beside, refresh: draw,
       mine: (token) => openWindow(null, token),
       destroy() { if (win) win.close(); }
     };

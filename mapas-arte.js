@@ -270,7 +270,7 @@
     escada: { name: 'Escada', w: 2, h: 3, grow: true, up: 0, states: { up: 'Sobe', down: 'Desce' }, d(W, H, o) {
       r(0, 0, W, H, K);
       const n = Math.floor((H - 2) / 5);
-      for (let i = 0; i < n; i++) { const y = 1 + Math.round((i * (H - 2)) / n); const h = Math.round(((i + 1) * (H - 2)) / n) + 1 - y; const f = o.state === 'down' ? (i - n + 1) / n * 0.75 : ((i - n + 1) / n) * -0.35; const q = tom('#8d99a9', f); r(2, y, W - 4, h - 1, q); r(2, y, W - 4, 1, tom(q, 0.3)); }
+      for (let i = 0; i < n; i++) { const y = 1 + Math.round((i * (H - 2)) / n); const h = Math.round(((i + 1) * (H - 2)) / n) + 1 - y; const f = o.state === 'down' ? (-i / n) * 0.75 : ((i - n + 1) / n) * -0.35; const q = tom('#8d99a9', f); r(2, y, W - 4, h - 1, q); r(2, y, W - 4, 1, tom(q, 0.3)); }
       r(0, 0, 3, H, K); r(1, 1, 1, H - 2, 'l'); r(W - 3, 0, 3, H, K); r(W - 2, 1, 1, H - 2, 'l');
       const m = W / 2; const a = Math.round(H / 2) - 4;
       const up = o.state !== 'down';

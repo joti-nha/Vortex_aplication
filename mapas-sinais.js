@@ -155,7 +155,7 @@
       send('trace', { pts: packed() });
     }
     const gather = (p) => send('view', { p: raw(p) }, 'view');
-    // Um recado. kind: 'text', 'pass' ou 'ask' · d.to: a ficha de quem ele é, e sem ela, o de quem mestra · d.dest: um lugar do mapa, { f, x, y }
+    // Um recado. kind: 'text', 'pass', 'ask' ou 'fall' · d.to: a ficha de quem ele é, e sem ela, o de quem mestra · d.dest: um lugar do mapa, { f, x, y }
     function tell(kind, d) {
       const [x, y] = d.dest ? raw(d.dest) : [];
       send(kind, d.dest ? Object.assign({}, d, { dest: { f: d.dest.f, x, y } }) : d, [o.me, kind, d.to].filter(Boolean).join('-'));
@@ -170,7 +170,7 @@
       const [p, a, b] = [d.p, d.a, d.b].map((q) => point(q, 1));
       if (kind === 'ping' && p) show(id, kind, Object.assign(about, { p }));
       else if (kind === 'view' && p) o.gather(p, order);
-      else if (['text', 'pass', 'ask'].includes(kind)) {
+      else if (['text', 'pass', 'ask', 'fall'].includes(kind)) {
         const spot = d.dest && point([d.dest.x, d.dest.y], 1);
         o.heard(kind, Object.assign({}, d, { dest: spot ? Object.assign({ f: d.dest.f }, spot) : null }));
       }

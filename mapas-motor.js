@@ -732,11 +732,12 @@
     if (it.k === 'rect') { o.w = it.h; o.h = it.w; } else if (it.w || it.angle || (it.k === 'token' && turns(it))) o.rot = ((it.rot || 0) + 90) % 360;
     return o;
   };
+  const hasPlace = (it) => (it.k === 'area' || it.k === 'door') && Boolean(it.to || it.open); // guarda um lugar do mapa: o destino de uma passagem ou de uma escada, ou o que uma área abre
   // Gira ou espelha itens em volta do ponto 0,0. O lugar para onde uma passagem leva e o que uma área abre continuam onde estavam no mapa
   function turnItems(items, turn, flip) {
     let out = flip ? items.map((it) => flipItem(it, 0)) : items;
     for (let i = 0; i < (turn || 0) % 4; i++) out = out.map((it) => turnItem(it, 0));
-    return out.map((it, i) => (it.k === 'area' && (it.to || it.open) ? Object.assign({}, it, items[i].to && { to: items[i].to }, items[i].open && { open: items[i].open }) : it));
+    return out.map((it, i) => (hasPlace(it) ? Object.assign({}, it, items[i].to && { to: items[i].to }, items[i].open && { open: items[i].open }) : it));
   }
   // Gira (quartos de volta no sentido do relógio) e espelha um pedaço de mapa: { rows, items }
   function turnPart(part, turn, flip) {
@@ -917,9 +918,9 @@
     for (let i = 0; i < (turn || 0) % 4; i++) { r = [H - r[1] - r[3], r[0], r[3], r[2]]; [W, H] = [H, W]; }
     return [r[0] + to.x, r[1] + to.y, r[2], r[3]];
   }
-  // Um bloco andou: o que as áreas guardam de lugares do mapa anda só se estava nele. was: as peças como eram; items: como ficaram
+  // Um bloco andou: o que as áreas e as escadas guardam de lugares do mapa anda só se estava nele. was: as peças como eram; items: como ficaram
   function relink(was, items, go) {
-    const old = new Map(was.filter((it) => it.k === 'area' && (it.to || it.open)).map((it) => [it.id, it]));
+    const old = new Map(was.filter(hasPlace).map((it) => [it.id, it]));
     const box = (r) => (inBox(go.from, Math.floor(r[0]), Math.floor(r[1])) ? movedBy(go, r) : r);
     return old.size ? items.map((it) => (old.has(it.id) ? Object.assign({}, it, linked(old.get(it.id), box)) : it)) : items;
   }
@@ -1545,7 +1546,8 @@
   }
   /* A marca de um objeto que se usa, no canto dele e do mesmo tamanho em qualquer zoom: box, guarda itens; lock, trancado;
      take, dá para pegar */
-  const MARKS = { box: 'M-5-2h10v6h-10zM-5-2l1.5-3h7l1.5 3M-1.5 0.5h3', lock: 'M-4-1h8v6h-8zM-2.5-1v-2a2.5 2.5 0 0 1 5 0v2', take: 'M0-5v7M-3-1l3 3 3-3M-5 5h10', shop: 'M-5-1.5l1-3.5h8l1 3.5zM-4-1.5v6.5h8v-6.5M-1 5v-3.5h2v3.5' };
+  const MARKS = { box: 'M-5-2h10v6h-10zM-5-2l1.5-3h7l1.5 3M-1.5 0.5h3', lock: 'M-4-1h8v6h-8zM-2.5-1v-2a2.5 2.5 0 0 1 5 0v2', take: 'M0-5v7M-3-1l3 3 3-3M-5 5h10', shop: 'M-5-1.5l1-3.5h8l1 3.5zM-4-1.5v6.5h8v-6.5M-1 5v-3.5h2v3.5',
+    up: 'M0 5v-10M-3.5-1.5l3.5-3.5 3.5 3.5', down: 'M0-5v10M-3.5 1.5l3.5 3.5 3.5-3.5', lift: 'M-3.5-1.5l3.5-3.5 3.5 3.5M-3.5 1.5l3.5 3.5 3.5-3.5' };
   function drawMark(c, it, px, kind) {
     const b = boundsOf(it);
     const [x, y] = [b.x + b.w, b.y];

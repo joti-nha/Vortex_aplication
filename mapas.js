@@ -33,6 +33,7 @@
      mapas-pinceis.js                as formas que se marcam no mapa: a névoa, uma área, a regra de uma parede
      mapas-visibilidade.js           o painel Visibilidade, as regras das paredes e das portas e o Ver como
      mapas-relevo.js                 o painel Altura: o relevo, os tetos, o pé-direito dos andares e a altura de cada peça
+     mapas-escadas.js                escada, elevador, escotilha e buraco, que levam um token a outra altura; a queda, o salto e o empurrão
      mapas-editor.js                 editor
    De mapas-busca.js em diante, todos usam as peças de tela daqui por VORTEX_MAPAS.kit.
    Índice: 1 Peças de tela · 2 Formulários · 3 Início · 4 Biblioteca e packs
@@ -44,7 +45,7 @@
   const M = window.VORTEX_MAPAS_MOTOR;
   const B = window.VORTEX_MAPAS_BANCO;
   const { clamp } = M;
-  const PARTS = ['mapas-arte.js', 'mapas-terreno.js', 'mapas-pecas.js', 'mapas-encaixe.js', 'mapas-tokens.js', 'mapas-altura.js', 'mapas-prancheta.js', 'mapas-geradores.js', 'mapas-prontos.js', 'mapas-construcoes.js', 'mapas-busca.js', 'mapas-medidas.js', 'mapas-andares.js', 'mapas-blocos.js', 'mapas-camadas.js', 'mapas-alcas.js', 'mapas-imagens.js', 'mapas-novo.js', 'mapas-publicados.js', 'mapas-mesa.js', 'mapas-campanha.js', 'mapas-fichas.js', 'mapas-recipientes.js', 'mapas-sinais.js', 'mapas-visao.js', 'mapas-nevoa.js', 'mapas-areas.js', 'mapas-pinceis.js', 'mapas-visibilidade.js', 'mapas-relevo.js', 'mapas-editor.js'];
+  const PARTS = ['mapas-arte.js', 'mapas-terreno.js', 'mapas-pecas.js', 'mapas-encaixe.js', 'mapas-tokens.js', 'mapas-altura.js', 'mapas-prancheta.js', 'mapas-geradores.js', 'mapas-prontos.js', 'mapas-construcoes.js', 'mapas-busca.js', 'mapas-medidas.js', 'mapas-andares.js', 'mapas-blocos.js', 'mapas-camadas.js', 'mapas-alcas.js', 'mapas-imagens.js', 'mapas-novo.js', 'mapas-publicados.js', 'mapas-mesa.js', 'mapas-campanha.js', 'mapas-fichas.js', 'mapas-recipientes.js', 'mapas-sinais.js', 'mapas-visao.js', 'mapas-nevoa.js', 'mapas-areas.js', 'mapas-pinceis.js', 'mapas-visibilidade.js', 'mapas-relevo.js', 'mapas-escadas.js', 'mapas-editor.js'];
   const VERSION = document.currentScript.src.split('?')[1] || ''; // o mesmo ?v= da página
   let ctx = null; // utilitários do site
   let h = null;
@@ -403,7 +404,8 @@
      o: change(patch) grava (patch pode ser uma função do item atual); preview(patch) só mostra; roll(resultado) publica um teste.
      Só no editor: links, a ligação dos tokens com as fichas (mapas-fichas.js), link(token, mudança), que liga um deles,
      bags, os objetos que guardam itens (mapas-recipientes.js), buttons(token): outras ações de um token ligado,
-     camp: o que a campanha põe no painel de um token (mapas-campanha.js), e fit e unit, para mudar o tamanho (mapas-alcas.js) */
+     camp: o que a campanha põe no painel de um token (mapas-campanha.js), fit e unit, para mudar o tamanho (mapas-alcas.js), heights, a altura
+     dela (mapas-relevo.js), e stairs, as escadas e o que um token faz com elas (mapas-escadas.js) */
   function itemForm(it, o) {
     // Item ou criatura que veio da Oficina: a janela de detalhes de lá abre aqui mesmo
     const source = (id, label) => row(ghost(label, async () => { const e = await ctx.search.entry(id); if (!e) throw fail('Não está mais na Oficina.'); ctx.search.open(e); }));
@@ -437,12 +439,14 @@
       ];
       const rec = o.links && o.links.who(it);
       const own = o.links && (it.char || (it.foe && rec && !rec.gone)); // os números são os da ficha ou os da arena
+      const moves = o.stairs ? o.stairs.acts(it) : [];
       return [
         ...(own ? kit.sheetForm(it, o).concat(o.camp || []) : (o.camp || []).concat([field('Nome', textInput(it.name, (v) => o.change({ name: v }))), o.links && row(ghost('Ligar a uma ficha', () => kit.linkTo(it, o)))])),
         own && h('h3', 'mp-sub', 'No mapa'),
         row(field('Tipo', select(B.CATEGORIES.map((c) => [c, c]), it.cat || 'Aliado', (v) => o.change((now) => Object.assign({ cat: v }, Object.values(B.TEAM).includes(now.color) && { color: B.TEAM[v] })))), field('Cor', colorInput(it.color || '#2b7896', (v) => o.change({ color: v })))),
         ...kit.sizeForm(it, o),
         ...(o.heights ? o.heights.form(it, o) : []),
+        moves.length > 0 && row(...moves.map(([text, fn]) => ghost(text, fn))),
         ...face,
         ...(o.vis ? o.vis.eyeForm(it, o) : []),
         it.char && !own && row(ghost('Abrir a ficha', () => window.open('#/character/' + encodeURIComponent(it.char), '_blank'))),
@@ -488,6 +492,7 @@
           def.grow && field('Largura', numberInput(it.w, 1, 8, 1, (v) => o.change({ w: Math.round(v) }))),
           row(ghost('Girar 90°', () => o.change((now) => ({ rot: ((now.rot || 0) + 90) % 360 }))), ghost('Espelhar', () => o.change((now) => ({ flip: !now.flip }))))
         ]),
+        ...(o.stairs ? o.stairs.form(it, o) : []),
         ...(o.vis ? o.vis.doorForm(it, o) : [])
       ].filter(Boolean);
     }

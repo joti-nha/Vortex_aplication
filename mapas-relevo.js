@@ -93,7 +93,7 @@
   const cellOf = (p) => [Math.floor(p.x), Math.floor(p.y)];
   const joined = (texts) => texts.reduce((a, b) => V.joinText(a, b), ''); // vários textos de casas num só
 
-  /* ed: o que o editor empresta, o mesmo do painel Visibilidade (mapas-visibilidade.js), com brushes: os pincéis dele */
+  /* ed: o que o editor empresta, o mesmo do painel Visibilidade (mapas-visibilidade.js), com brushes: os pincéis dele, e fall(token): ele cai de onde está */
   function createHeights(ed) {
     const { fog, brushes, links } = ed;
     // h, shape e size: a altura que o relevo recebe e o pincel dela. look, form e wide: o teto e a forma dele. off: tira em vez de pôr
@@ -246,7 +246,8 @@
       const says = [on && 'Em cima de ' + (on.name || (M.defOf(on) || {}).name || 'uma peça') + ', a ' + A.text(A.highOf(on)) + '.', land && 'O chão aqui fica a ' + A.text(land) + '.'].filter(Boolean).join(' ');
       return [
         dial((v) => (v ? 'Altura: voando a ' + A.text(v) : 'Altura: no chão'), it.up || 0, [0, A.PEAK], (v) => o.preview({ up: v || undefined }), (v) => o.change({ up: v || undefined }), says),
-        flying(it) !== air && ghost(air ? 'Tirar o estado No ar' : 'Marcar o estado No ar', () => setAir(it, !air))
+        flying(it) !== air && ghost(air ? 'Tirar o estado No ar' : 'Marcar o estado No ar', () => setAir(it, !air)),
+        ed.live && flying(it) && it.up >= A.FALL && ghost('Cair daqui', () => ed.fall(it))
       ].filter(Boolean);
     }
     function pieceForm(it, o) {

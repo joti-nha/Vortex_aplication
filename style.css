@@ -4515,6 +4515,7 @@ strong.mp-opt { flex: 0 1 auto; min-width: 4rem; overflow: hidden; color: var(--
 .mp-stack__row, .mp-stack__me { display: flex; align-items: center; gap: 0.6rem; width: 100%; min-height: 42px; padding: 3px 0.6rem 3px 5px; border: 1px solid var(--linha); border-radius: 8px; background: var(--casco); color: var(--nevoa); text-align: left; }
 .mp-stack__row { cursor: pointer; }
 .mp-stack__row:hover { border-color: var(--ambar); }
+.mp-stack__row:disabled { opacity: 0.5; cursor: not-allowed; }
 .mp-stack__me { border-color: var(--ambar); background: rgba(var(--ambar-rgb), 0.16); color: var(--ambar-claro); }
 .mp-stack .mp-thumb { flex: none; width: 34px; height: 34px; }
 .mp-stack .mp-thumb > canvas { max-width: 34px; max-height: 34px; object-fit: contain; }
