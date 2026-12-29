@@ -36,6 +36,7 @@
   const DIRS = [[0, -1], [1, -1], [1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0], [-1, -1]];
   const RINGS = 5; // até quantos passos da ponta de uma escada alguém vai parar, se o lugar está cheio
   const PAWS = 9; // de quantos metros quem tem patas leves cai sem se machucar
+  const TALL = 2; // quem está tantos metros acima ou abaixo não ocupa a casa
   const far = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
   const cellOf = (p) => [Math.floor(p.x), Math.floor(p.y)];
   const listed = (names) => names.join(', ').replace(/, ([^,]*)$/, ' e $1');
@@ -260,7 +261,7 @@
     }
     function startAim(token, words, acts, o) {
       ed.release();
-      if (!ed.wide()) ed.showDrawer(false);
+      if (!ed.wide()) { ed.showDrawer(false); ed.lookAt(token); } // numa tela estreita, o cartão ficaria por cima dele
       const card = areas.card(words, acts, 'aim', '', () => { if (aim && aim.card === card) cancel(); });
       aim = Object.assign({ id: token.id, card }, o);
       ed.redraw();
@@ -318,7 +319,7 @@
         if (rise > jump.high + 0.01) return 'Ali fica ' + A.text(rise) + ' acima, e o salto alto vai até ' + A.text(jump.high) + '.';
         const there = fog.level(to.order);
         if (!clear(p) || cellsIn(boxAt(size, p), 0).some(([a, b]) => { const i = V.spotIn(there.box, a, b); return i < 0 || there.f.move[i]; })) return 'Há uma parede no caminho.';
-        if (others.some((q) => level(q) === to.order && touches(size, p, q))) return 'Já tem alguém ali.';
+        if (others.some((q) => level(q) === to.order && touches(size, p, q) && Math.abs(A.feetOf(sc, q).feet - feet - rise) < TALL)) return 'Já tem alguém ali.';
         const up = Math.abs(rise) > 0.4 ? A.riseText(rise) : '';
         return Object.assign(spot, { metres, soft: metres > jump.farStill + 0.01 || rise > jump.highStill + 0.01, fall: -rise >= A.FALL ? -rise : 0, says: [A.text(metres), up].filter(Boolean).join(' · ') });
       };
@@ -341,7 +342,7 @@
           const [judge, reach] = [leapFrom(now, jump), Math.ceil(jump.far / unit())];
           return keep(cellsIn(boxAt(now.size || 1, now), reach).map(([x, y]) => judge(x, y)).filter((q) => q.at && q.metres));
         },
-        why: (now, x, y) => { const q = leapFrom(now, jump)(x, y); return q.at ? '' : q; },
+        why: (now, x, y) => { const q = leapFrom(now, jump)(x, y); return typeof q === 'string' ? q : ''; },
         go(now, q) {
           goTo(now, q);
           ctx.toast(nameOf(now) + ' saltou ' + A.text(q.metres) + '. Gasta ' + ctx.plural(A.costOf(ed.scene(), q.metres), 'casa', 'casas') + ' de deslocamento' + (q.soft ? ', depois de 3 m de corrida' : '') + '.');
@@ -360,7 +361,7 @@
       for (let k = 1; k <= n; k++) {
         const p = { x: token.x + dx * k, y: token.y + dy * k };
         const [i, j] = [from, p].map((q) => V.spotIn(box, ...cellOf(q)));
-        const blocked = i < 0 || j < 0 || !V.steps(f, i, j, climb) || cellsIn(boxAt(size, p), 0).some(([a, b]) => { const c = V.spotIn(box, a, b); return c < 0 || f.move[c]; }) || others.some((q) => touches(size, p, q));
+        const blocked = i < 0 || j < 0 || !V.steps(f, i, j, climb) || cellsIn(boxAt(size, p), 0).some(([a, b]) => { const c = V.spotIn(box, a, b); return c < 0 || f.move[c]; }) || others.some((q) => touches(size, p, q) && Math.abs(A.feetOf(sc, q).feet - A.feetOf(sc, from).feet) < TALL);
         const to = blocked ? null : M.landing(sc, ...cellOf(p), order, true);
         if (!to) break;
         const down = A.feetOf(sc, from).feet - A.feetOf(sc, { f: to.id, x: p.x, y: p.y }).feet;

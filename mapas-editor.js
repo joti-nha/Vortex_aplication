@@ -577,7 +577,7 @@
       c.strokeStyle = accent;
       const items = chosen().map((it) => lift.get(it.id) || it);
       items.forEach((it) => outline(it, 3 * px));
-      if (items.length === 1 && tool === 'select' && !(lift.size && g && g.type === 'move')) handles.paint(c, items[0], g && g.type === 'handle' ? g : null, hot, accent);
+      if (items.length === 1 && tool === 'select' && !stairs.aiming() && !(lift.size && g && g.type === 'move')) handles.paint(c, items[0], g && g.type === 'handle' ? g : null, hot, accent);
       if (spot) { spot.cells.forEach(([x, y]) => cellBox(x, y, 1, 1, spot.ok ? good : bad)); if (spot.ok && !spot.cells.length) { c.strokeStyle = good; outline(spot.it, 0); } }
       if (ghosts.length && stamp) { c.strokeStyle = accent; ghosts.forEach((it) => outline(it, 2 * px)); }
       if (g && g.line) label(c, px, ctx.plural(Math.round(g.line.reduce((n, it) => n + it.w, 0)), 'casa', 'casas'), hover.x, hover.y);
@@ -1438,6 +1438,12 @@
     };
     const vis = K.createVisibility(lent); // o painel Visibilidade e o Ver como, no mapas-visibilidade.js
     const heights = K.createHeights(Object.assign({ brushes: vis.brushes }, lent)); // o painel Altura, no mapas-relevo.js
+    // No aparelho de quem mestra: o que a arena acabou de resolver continua no mapa (app.js, campaignRoll)
+    function happened(e) {
+      const tokenOf = (id) => scene.items.find((it) => it.k === 'token' && s.camp.keyOf(it) === id);
+      const [by, to] = [e.by, e.to].map(tokenOf);
+      if (e.kind === 'push' && to) stairs.push(to, e.m, by);
+    }
     const stairs = K.createStairs(Object.assign({ // escada, elevador, queda e salto, no mapas-escadas.js
       bags, itemNow, halted, faces, publish, mayMove: (it) => reachable(it), tell(kind, d) { if (signals) signals.tell(kind, d); }, markPart: (says, done) => markPart(says, (b) => { release(); done(b); })
     }, lent));
@@ -2483,7 +2489,10 @@
         if (doors.length) centerOn(doors[0]);
       },
       rolls(list) {
-        if (rolls) { const seen = new Set(rolls.map((r) => r.id)); list.filter((r) => !seen.has(r.id) && r.at > Date.now() - 60000).reverse().forEach(bubble); }
+        if (rolls) {
+          const seen = new Set(rolls.map((r) => r.id));
+          list.filter((r) => !seen.has(r.id) && r.at > Date.now() - 60000).reverse().forEach((r) => { bubble(r); if (s.gm && s.camp && r.event) run(happened)(r.event); });
+        }
         rolls = list;
         if (main === 'dice') renderPanel();
       },
