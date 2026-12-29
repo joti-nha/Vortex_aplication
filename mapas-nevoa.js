@@ -37,14 +37,16 @@
   const TILE = 32;
   const SIDE = ART.SIDE; // pixels de arte por casa
   const HALF = SIDE / 2;
-  // Onde a névoa entra num quarto de casa, conforme quais das três vizinhas dele têm névoa: 1 a do lado, 2 a de cima ou de baixo, 4 a da quina
+  const WIDE = TILE * SIDE; // pixels de arte por bloco
+  const ROUND = TILE + 2;
+  // Os pontos em que a névoa entra num quarto de casa, contando do canto dele, conforme quais das três vizinhas dele têm névoa: 1 a do lado, 2 a de cima ou de baixo, 4 a da quina
   const bites = Array.from({ length: 4 }, (_, q) => Array.from({ length: 8 }, (__, n) => {
-    const out = new Uint8Array(HALF * HALF);
+    const out = [];
     for (let y = 0; y < HALF; y++) for (let x = 0; x < HALF; x++) {
       const u = (q % 2 ? x + 0.5 : HALF - x - 0.5) / SIDE; // do meio da casa até a borda: de 0 a 0,5
       const w = (q > 1 ? y + 0.5 : HALF - y - 0.5) / SIDE;
       const v = u * (1 - w) * (n & 1) + (1 - u) * w * ((n >> 1) & 1) + u * w * (n >> 2);
-      if ((v - 0.18) / 0.32 > (M.BAYER[(y % 4) * 4 + (x % 4)] + 0.5) / 16) out[y * HALF + x] = 1;
+      if ((v - 0.18) / 0.32 > (M.BAYER[(y % 4) * 4 + (x % 4)] + 0.5) / 16) out.push(y * WIDE + x);
     }
     return out;
   }));
@@ -52,9 +54,18 @@
   function createVeil(getImage) {
     const tiles = new Map(); // "x,y" do bloco: { state, key, cv, gray }
     const plain = new Map(); // blocos de um estado só: servem para todos os iguais
+    const around = new Uint8Array(ROUND * ROUND); // o bloco da vez e uma casa em volta dele
+    const img = new ImageData(WIDE, WIDE); // um só para todos os blocos
+    const px = new Uint32Array(img.data.buffer);
+    let sheet = null; // a cor do desconhecido num bloco: { look, px }
     let turn = 0;
-    // o: { box, state, gm, set: ajustes, blank: o que vale fora da caixa }
-    function paletteOf({ gm, set }) {
+    // o: { box, state, gm, set: ajustes }. Devolve { look: o que muda o desenho, old: a cor do lembrado, sheet: o desconhecido, ponto a ponto }
+    function paletteOf(o) {
+      const { look, old, far } = colorsOf(o);
+      if (!sheet || sheet.look !== look) { sheet = { look, px: new Uint32Array(WIDE * WIDE) }; for (let i = 0; i < sheet.px.length; i++) sheet.px[i] = far(i % WIDE, Math.floor(i / WIDE)); }
+      return { look, old, sheet: sheet.px };
+    }
+    function colorsOf({ gm, set }) {
       if (gm) {
         const a = set.veil / 100;
         const [dark, line, old] = [ink('#150b26', a), ink('#7a4bd0', Math.min(1, a * 1.15)), ink('#0a0d14', a * 0.62)];
@@ -64,44 +75,40 @@
       const far = set.back === 'lines' ? (x, y) => ((x + y) % 8 === 0 ? line : base) : set.back === 'stars' ? (x, y) => (ART.hash(x, y, 77) > 0.9965 ? ink('#c9d6ee', 1) : base) : () => base;
       return { look: [set.color, set.back, set.image, set.tint, set.keep].join(), old: ink(set.tint.replace(/[\da-f]{2}/gi, (v) => Math.round(parseInt(v, 16) * 0.16).toString(16).padStart(2, '0')), 1 - set.keep / 100), far };
     }
-    function render(cv, bx, by, at, o, colors) {
-      cv.width = cv.height = TILE * SIDE;
+    // Um bloco, com as casas dele em around. Só a borda pede conta ponto a ponto: o miolo de cada casa é copiado inteiro
+    function render(cv, bx, by, o, { sheet, old }) {
+      cv.width = cv.height = WIDE;
       const c = cv.getContext('2d');
-      const img = c.createImageData(TILE * SIDE, TILE * SIDE);
-      const px = new Uint32Array(img.data.buffer);
       const soft = o.set.edge !== 'straight';
       let gray = false;
+      px.fill(0);
       for (let y = 0; y < TILE; y++) for (let x = 0; x < TILE; x++) {
-        const [cx, cy] = [bx * TILE + x, by * TILE + y];
-        const own = at(cx, cy);
+        const i = (y + 1) * ROUND + x + 1;
+        const own = around[i];
+        const from = (y * WIDE + x) * SIDE;
         if (own === 1) gray = true;
+        if (own < 2) for (let p = from, end = from + SIDE * WIDE; p < end; p += WIDE) if (own) px.fill(old, p, p + SIDE); else px.set(sheet.subarray(p, p + SIDE), p);
+        if (!own || !soft) continue;
         for (let q = 0; q < 4; q++) {
-          const [sx, sy] = [q % 2 ? 1 : -1, q > 1 ? 1 : -1];
-          const near = own && soft ? [at(cx + sx, cy), at(cx, cy + sy), at(cx + sx, cy + sy)] : null;
-          const [far, old] = near ? [0, 1].map((lv) => (lv < own ? bites[q][(near[0] <= lv ? 1 : 0) + (near[1] <= lv ? 2 : 0) + (near[2] <= lv ? 4 : 0)] : null)) : [null, null];
-          for (let j = 0; j < HALF; j++) {
-            const Y = y * SIDE + (q > 1 ? HALF : 0) + j;
-            for (let i = 0; i < HALF; i++) {
-              const X = x * SIDE + (q % 2 ? HALF : 0) + i;
-              const n = j * HALF + i;
-              if (!own || (far && far[n])) px[Y * TILE * SIDE + X] = colors.far(bx * TILE * SIDE + X, by * TILE * SIDE + Y);
-              else if (own === 1 || (old && old[n])) { px[Y * TILE * SIDE + X] = colors.old; gray = true; }
-            }
+          const [sx, sy] = [q % 2 ? 1 : -1, q > 1 ? ROUND : -ROUND];
+          const corner = from + (q % 2 ? HALF : 0) + (q > 1 ? HALF * WIDE : 0);
+          for (let lv = own - 1; lv >= 0; lv--) { // o desconhecido entra por cima do lembrado
+            const bite = bites[q][(around[i + sx] <= lv ? 1 : 0) + (around[i + sy] <= lv ? 2 : 0) + (around[i + sx + sy] <= lv ? 4 : 0)];
+            if (lv && bite.length) gray = true;
+            for (const p of bite) px[corner + p] = lv ? old : sheet[corner + p];
           }
         }
       }
       c.putImageData(img, 0, 0);
       const picture = !o.gm && o.set.back === 'image' && getImage(o.set.image);
-      if (picture) paper(c, px, picture, bx, by, o);
+      if (picture) paper(c, picture, bx, by, o);
       return gray;
     }
     // A imagem escolhida no lugar da cor do desconhecido, esticada no mapa todo
-    function paper(c, px, picture, bx, by, { box }) {
-      const mask = ART.canvas(TILE * SIDE, TILE * SIDE);
+    function paper(c, picture, bx, by, { box }) {
+      const mask = ART.canvas(WIDE, WIDE);
       const m = mask.getContext('2d');
-      const img = m.createImageData(TILE * SIDE, TILE * SIDE);
-      const out = new Uint32Array(img.data.buffer);
-      for (let i = 0; i < px.length; i++) if (px[i] >>> 24 === 255) out[i] = 0xff000000;
+      for (let i = 0; i < px.length; i++) px[i] = px[i] >>> 24 === 255 ? 0xff000000 : 0;
       m.putImageData(img, 0, 0);
       m.globalCompositeOperation = 'source-in';
       const zoom = Math.max(box.w / picture.width, box.h / picture.height) * SIDE;
@@ -125,14 +132,14 @@
         let t = old;
         if (!old || old.state !== state || old.look !== look) {
           let key = 5381;
-          let same = at(bx * TILE - 1, by * TILE - 1);
-          for (let y = by * TILE - 1; y <= (by + 1) * TILE; y++) for (let x = bx * TILE - 1; x <= (bx + 1) * TILE; x++) { const v = at(x, y); if (v !== same) same = -1; key = (key * 33 + v) | 0; }
+          for (let i = 0; i < around.length; i++) { around[i] = at(bx * TILE - 1 + (i % ROUND), by * TILE - 1 + Math.floor(i / ROUND)); key = (key * 33 + around[i]) | 0; }
+          const same = around.every((v) => v === around[0]) ? around[0] : -1;
           if (!old || old.key !== key || old.look !== look) {
             if (same === 2) t = { cv: null };
             else if (same >= 0 && !(image && !same)) { // um estado só: a textura se repete de bloco em bloco
-              if (!plain.has(look + same)) { if (plain.size > 8) plain.clear(); const cv = ART.canvas(1, 1); plain.set(look + same, { cv, gray: render(cv, 0, 0, () => same, o, colors) }); }
+              if (!plain.has(look + same)) { if (plain.size > 8) plain.clear(); const cv = ART.canvas(1, 1); plain.set(look + same, { cv, gray: render(cv, 0, 0, o, colors) }); }
               t = Object.assign({}, plain.get(look + same));
-            } else { const cv = old && old.own ? old.cv : ART.canvas(1, 1); t = { cv, own: true, gray: render(cv, bx, by, at, o, colors) }; }
+            } else { const cv = old && old.own ? old.cv : ART.canvas(1, 1); t = { cv, own: true, gray: render(cv, bx, by, o, colors) }; }
           }
           tiles.set(id, Object.assign(t, { key, look, state }));
         }
