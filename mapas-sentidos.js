@@ -3,10 +3,10 @@
    O que se percebe sem ver: os radares da ficha, o barulho e quem se esconde. E também a lanterna e o nome que os outros leem.
 
    Quem é percebido assim vira um sinal: uma marca que pulsa, sem nome, rosto nem vida. Cada uso guarda os dele numa peça só, { k: 'area',
-   t: 'blip', x, y: a casa de onde ele partiu, got: 'dx,dy,h;dx,dy,h,1', src: um dos radares, 'all', 'noise' ou 'gm', who: de quem é,
+   t: 'blip', x, y: a casa de onde ele partiu, got: 'dx,dy,h;dx,dy,h,3', src: um dos radares, 'all', 'noise' ou 'gm', who: de quem é,
    what: o que se ouviu, ids: as fichas que recebem (sem isso, o grupo), n: quantas rodadas dura (sem isso, até quem mestra apagar),
-   rd e of: a rodada e o turno de que elas contam, u: muda a cada uso }. h é onde estão os pés, em metros a contar do Térreo, e o 1 no fim diz
-   que é um objeto.
+   rd e of: a rodada e o turno de que elas contam, u: muda a cada uso }. h é onde estão os pés, em metros a contar do Térreo, e um número no fim
+   diz quantos objetos há ali.
    Quem se esconde guarda hide: { n: a dificuldade para achar, found: as fichas que passaram no teste }.
    Um token que quem mestra escondeu só existe no aparelho dele: é lá que se decide se um radar o mostra.
    Índice: 1 O que cada radar pega · 2 Os sinais · 3 Usar um radar · 4 Barulho · 5 Esconder e perceber · 6 O nome para os outros
@@ -32,7 +32,8 @@
   const KINDS = Object.keys(RADARS);
   const SKILLS = { sentidos: ['essencia', 'Essência', 'Sentidos'], manha: ['precisao', 'Precisão', 'Manha'] };
   const DC = 9; // para perceber quem não está se escondendo
-  const MOST = 60; // objetos num uso do radar: os mais perto
+  const MOST = 40; // sinais de objeto num uso do radar: os mais perto
+  const CLOSE = 2; // objetos a até tantas casas um do outro são um sinal só
   const MINUTE = 60000; // quanto vale uma rodada fora de um combate
   const HIDDEN = 'Escondido';
   const LOOKS = { all: 'Radar completo', noise: 'Barulho', gm: 'Sinal' };
@@ -43,7 +44,7 @@
   const rivals = (a, b) => isHero(a) !== isHero(b);
   const read = new WeakMap(); // sinal: os pontos dele
   function spotsOf(it) {
-    if (!read.has(it)) read.set(it, (it.got || '').split(';').filter(Boolean).map((q) => { const [x, y, up, thing] = q.split(',').map(Number); return { x: it.x + x, y: it.y + y, h: up || 0, thing: Boolean(thing) }; }));
+    if (!read.has(it)) read.set(it, (it.got || '').split(';').filter(Boolean).map((q) => { const [x, y, up, thing] = q.split(',').map(Number); return { x: it.x + x, y: it.y + y, h: up || 0, thing: thing || 0 }; }));
     return read.get(it);
   }
 
@@ -121,7 +122,7 @@
       const [now, own] = [t.list.findIndex((x) => x.now), t.list.findIndex((x) => x.id === of)];
       return { n, rd: own > now ? t.round - 1 : t.round, of: own < 0 ? undefined : of };
     }
-    const pointOf = (it) => ({ x: it.x, y: it.y, h: it.k === 'token' ? fog.feetOf(it) : A.groundAt(ed.scene(), A.floorOf(ed.scene(), it.f), it.x, it.y), thing: it.k === 'obj' || it.k === 'light' });
+    const pointOf = (it) => ({ x: it.x, y: it.y, h: it.k === 'token' ? fog.feetOf(it) : A.groundAt(ed.scene(), A.floorOf(ed.scene(), it.f), it.x, it.y), thing: it.pile || 0 });
     // Põe um sinal no mapa. from: de onde ele parte; o: { id, src, who, what, ids, token: de quem são as rodadas }
     function signal(from, list, o) {
       const [x, y] = [from.x, from.y].map(Math.floor);
@@ -130,7 +131,7 @@
       ed.commit([{
         t: 'item', id: o.id, before: ed.itemNow({ id: o.id }) || null, after: Object.assign({
           k: 'area', t: 'blip', id: o.id, f: from.f, l: (layers.find((l) => !l.hidden) || layers[0]).id, z: 0, by: ed.me, x, y, cells: '0,0,1,1', src: o.src, who: o.who, what: o.what, ids: o.ids, u: B.newId(),
-          got: list.map((p) => [short(p.x - x), short(p.y - y), short(p.h)].concat(p.thing ? 1 : []).join()).join(';')
+          got: list.map((p) => [short(p.x - x), short(p.y - y), short(p.h)].concat(p.thing || []).join()).join(';')
         }, lifeOf(o.token))
       }], true);
     }
@@ -174,15 +175,27 @@
       if (isHero(token)) await ed.publish(r, nameOf(token), token);
       return r.flag === 'falha' ? 0 : r.total;
     }
-    /* O que um uso pega e quem recebe ainda não vê: os tokens e, depois, os objetos mais perto. hidden: em vez disso, os tokens que quem mestra
-       escondeu */
+    // Objetos juntos, como uma mesa com as cadeiras, viram um só, o que está mais no meio deles. pile: quantos são
+    function piles(list) {
+      const left = new Set(list);
+      return list.flatMap((first) => {
+        if (!left.has(first)) return [];
+        const pile = Array.from(left).filter((it) => Math.hypot(it.x - first.x, it.y - first.y) <= CLOSE);
+        pile.forEach((it) => left.delete(it));
+        const [x, y] = ['x', 'y'].map((k) => pile.reduce((sum, it) => sum + it[k], 0) / pile.length);
+        const off = (it) => Math.hypot(it.x - x, it.y - y);
+        return [Object.assign({}, pile.reduce((a, b) => (off(b) < off(a) ? b : a)), { pile: pile.length })];
+      });
+    }
+    /* O que um uso pega e quem recebe ainda não vê: os tokens e, depois, os objetos do mesmo andar, do mais perto ao mais longe.
+       hidden: em vez disso, os tokens que quem mestra escondeu */
     function scan(token, kinds, total, hidden) {
       const ids = heirs(token);
       const known = (it) => ids.some((id) => (it.k === 'token' ? fog.sight(it, seerOf(id)) > 0 : fog.sees(it, seerOf(id), 1)));
       const need = (it) => (it.hide && rivals(it, token) ? it.hide.n : DC);
-      const fits = (it) => (it.k === 'token' ? it.id !== token.id && veiled(it) === Boolean(hidden) : !hidden && (it.k === 'obj' || (it.k === 'light' && !it.on)) && !veiled(it));
+      const fits = (it) => (it.k === 'token' ? it.id !== token.id && veiled(it) === Boolean(hidden) : !hidden && (it.k === 'obj' || (it.k === 'light' && !it.on)) && level(it) === level(token) && !veiled(it));
       const list = ed.scene().items.filter((it) => fits(it) && total >= need(it) && catches(kinds, token, it) && (hidden || !known(it))).map((it) => [metresOf(token, it), it]).sort((a, b) => a[0] - b[0]).map((q) => q[1]);
-      return list.filter((it) => it.k === 'token').concat(list.filter((it) => it.k !== 'token').slice(0, MOST));
+      return list.filter((it) => it.k === 'token').concat(piles(list.filter((it) => it.k !== 'token')).slice(0, MOST));
     }
     const sourceOf = (kinds) => (kinds.length > 1 ? 'all' : kinds[0]);
     async function use(token, kinds) {
@@ -246,7 +259,7 @@
       const got = tried.filter(([, n]) => !quiet || n >= quiet).map((q) => q[0]);
       const blind = (key) => (by ? !fog.sight(by, key) : fog.knows(key, level(from), Math.floor(from.x), Math.floor(from.y)) < 2);
       const ids = Array.from(new Set(got.flatMap(heirs))).filter((key) => blind(seerOf(key)));
-      if (ids.length) signal(from, [Object.assign(pointOf(from), { thing: false })], { id: 'som' + (id || B.newId()), src: 'noise', what, ids: shared(ids), token: by });
+      if (ids.length) signal(from, [pointOf(from)], { id: 'som' + (id || B.newId()), src: 'noise', what, ids: shared(ids), token: by });
       const title = h('strong', '', (what || 'Barulho') + (by ? ' de ' + nameOf(by) : ''));
       if (quiet) {
         const say = (list) => listed(list.map(([it, n]) => nameOf(it) + ' (' + n + ')'));
@@ -387,7 +400,7 @@
       const at = { f: f.id, x: p.x, y: p.y };
       return [
         ['Fazer barulho aqui', () => askNoise(at)],
-        ['Pôr um sinal aqui', () => signal(at, [Object.assign(pointOf(at), { thing: false })], { id: 'gm' + B.newId(), src: 'gm', what: 'Algo está aqui' })]
+        ['Pôr um sinal aqui', () => signal(at, [pointOf(at)], { id: 'gm' + B.newId(), src: 'gm', what: 'Algo está aqui' })]
       ];
     }
     // No painel de um token
@@ -437,11 +450,14 @@
       const blank = who && fog.on() && v.key === 'none';
       const mine = (it) => !who || !it.ids || v.group || v.all || it.ids.some((id) => (v.ids || []).includes(id));
       const all = blank ? [] : blips().filter((it) => !over.has(useOf(it)) && mine(it)).flatMap((it) => spotsOf(it).map((p) => Object.assign({ src: it.src, title: saysOf(it), says: it.src === 'noise' ? 'ouvido sem ver quem foi' : it.what }, p)));
-      const { base, tall } = fog.landAt(order);
+      const { base, tall, ground } = fog.landAt(order);
       const seen = who ? tokens().filter((it) => fog.sight(it, who) > 0) : []; // quem já se vê dispensa o sinal
       const inside = (p) => p.h >= base - 0.5 && p.h < base + tall - 0.01;
-      const plain = (p) => who && (p.thing ? inside(p) && fog.knows(who, order, Math.floor(p.x), Math.floor(p.y)) > 0 : seen.some((it) => Math.hypot(it.x - p.x, it.y - p.y) < 0.75 && Math.abs(fog.feetOf(it) - p.h) < 2));
-      const list = all.concat(auto && !blank && !v.all ? automatic(v) : []).filter((p) => !plain(p)).map((p) => Object.assign({ rise: inside(p) ? 0 : p.h - base }, p));
+      const known = (p) => fog.knows(who, order, Math.floor(p.x), Math.floor(p.y)) > 0;
+      const laid = (p) => { const i = V.spotIn(fog.box(), Math.floor(p.x), Math.floor(p.y)); return i >= 0 && Math.abs(p.h - base - (ground ? ground[i] : 0)) < 0.5; }; // no chão desta altura
+      // Um objeto só aparece para quem joga, no andar dele e onde ainda não se conhece. Um token, enquanto não se vê
+      const shown = (p) => (p.thing ? Boolean(who) && laid(p) && !known(p) : !seen.some((it) => Math.hypot(it.x - p.x, it.y - p.y) < 0.75 && Math.abs(fog.feetOf(it) - p.h) < 2));
+      const list = all.concat(auto && !blank && !v.all ? automatic(v) : []).filter(shown).map((p) => Object.assign({ rise: p.thing || inside(p) ? 0 : p.h - base }, p));
       lists.set(who, { key, list });
       return list;
     }
@@ -472,7 +488,7 @@
       const got = listFor(who, order).map((q) => [Math.hypot(q.x - p.x, q.y - p.y), q]).filter(([far]) => far <= Math.max(0.5, reach)).sort((a, b) => a[0] - b[0])[0];
       if (!got) return null;
       const [, q] = got;
-      return [q.thing ? 'Um objeto' : q.src === 'noise' ? q.title : 'Um sinal', [q.src !== 'noise' && q.title, q.says, q.rise && A.riseText(q.rise)].filter(Boolean)];
+      return [q.thing ? (q.thing > 1 ? q.thing + ' objetos' : 'Um objeto') : q.src === 'noise' ? q.title : 'Um sinal', [q.src !== 'noise' && q.title, q.says, q.rise && A.riseText(q.rise)].filter(Boolean)];
     }
 
     // O que chega do aparelho de quem joga, só no de quem mestra
