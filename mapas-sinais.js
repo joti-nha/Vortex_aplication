@@ -1,7 +1,8 @@
 /* =====================================================================
    VORTEX | mapas-sinais.js
    O que cada um mostra aos outros na hora, sem mudar o mapa: Apontar, Régua dividida, Traço rápido e Reunir a vista.
-   E os recados do mapa: o texto e a passagem de uma área que só quem mestra vê, e o pedido de abrir uma porta trancada.
+   E os recados do mapa: o texto e a passagem de uma área que só quem mestra vê, o pedido de abrir uma porta trancada, a queda de um token e o
+   que um radar ou um teste de Perceber alcançou, para quem mestra ver se pega alguém que ele escondeu.
 
    Em signals/ da mesa, cada pessoa tem um documento por tipo, e o sinal novo grava por cima do anterior. Quem entra
    depois não vê os antigos. Tudo aparece numa camada em cima do mapa, para a animação não redesenhar o mapa.
@@ -155,7 +156,7 @@
       send('trace', { pts: packed() });
     }
     const gather = (p) => send('view', { p: raw(p) }, 'view');
-    // Um recado. kind: 'text', 'pass', 'ask' ou 'fall' · d.to: a ficha de quem ele é, e sem ela, o de quem mestra · d.dest: um lugar do mapa, { f, x, y }
+    // Um recado. kind: 'text', 'pass', 'ask', 'fall', 'radar' ou 'seek' · d.to: a ficha de quem ele é, e sem ela, o de quem mestra · d.dest: um lugar do mapa, { f, x, y }
     function tell(kind, d) {
       const [x, y] = d.dest ? raw(d.dest) : [];
       send(kind, d.dest ? Object.assign({}, d, { dest: { f: d.dest.f, x, y } }) : d, [o.me, kind, d.to].filter(Boolean).join('-'));

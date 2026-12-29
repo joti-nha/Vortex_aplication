@@ -176,7 +176,8 @@
 
   /* ---------- 4. O QUE CADA UMA FAZ ----------
      s: { gm, live, camp, links, fog, node: onde os avisos aparecem, scene(), order(id do andar), floorName(id), commit(ops, sozinha), change(itens, mudança, sozinha): sozinha é a área
-          que anotou algo, e Ctrl+Z não para nisso, itemOp, newOp, open(casas, altura): abre a névoa, tell(tipo, dados): manda um sinal, show(token), markPart(aviso, fn), floorId(), refresh(), safe(id): o token muda de altura sem cair } */
+          que anotou algo, e Ctrl+Z não para nisso, itemOp, newOp, open(casas, altura): abre a névoa, tell(tipo, dados): manda um sinal, show(token), markPart(aviso, fn), floorId(), refresh(), safe(id): o token muda de altura sem cair,
+          passed(n): passou uma rodada, a n do combate ou uma sem ele } */
   function createAreas(s) {
     const { links } = s;
     let was = null; // os tokens como estavam na última vez: Map(id: token)

@@ -248,9 +248,11 @@
       bags.refresh();
       renderHead();
       if (LIVE.includes(main)) renderPanel();
-      if (had !== selected.size) renderOptions();
+      if (had !== selected.size || inBar !== toolsOfOne()) renderOptions();
       draw();
     }
+    let inBar = ''; // os botões de radar e de lanterna que a barra do celular mostra
+    const toolsOfOne = () => (selected.size === 1 && !wide.matches ? senses.tools(chosen()[0]).map((x) => x.text).join() : '');
     /* O que este aparelho enxerga e ninguém gravou ainda, como atrás de uma porta que alguém abriu. Numa mesa, quem abriu grava logo e cada
        um dos outros espera um tanto, para não gravarem todos a mesma coisa; num mapa do perfil a memória só serve à prévia */
     let late = 0;
@@ -492,14 +494,21 @@
     }
     function edges() { return Object.assign(margins(), { b: zoom.offsetHeight + 12 }); } // o que os botões cobrem de cada lado do mapa
     // Enquadra uma caixa, { x, y, w, h } em casas. Sem ela, tudo o que há no mapa ou, na névoa, tudo o que a pessoa conhece
-    function fit(area) {
+    function fit(area, most) { // most: até que ponto pode chegar perto
       const q = area && area.w ? area : (eyes() && fog.knownBox(eyes(), floor().order)) || M.reachOf(scene);
       const edge = margins();
       const [w, hh] = [canvas.clientWidth - edge.l - edge.r, canvas.clientHeight - edge.t - edge.b];
       if (w <= 0 || hh <= 0) return;
-      const side = clamp(M.fitSide(Math.min(w / q.w, hh / q.h) * ratioNow(), ratioNow()), STEPS[0] * ART.SIDE, 6 * ART.SIDE) / ratioNow();
+      const side = Math.min(most || Infinity, clamp(M.fitSide(Math.min(w / q.w, hh / q.h) * ratioNow(), ratioNow()), STEPS[0] * ART.SIDE, 6 * ART.SIDE) / ratioNow());
       view = { x: edge.l + (w - q.w * side) / 2 - q.x * side, y: edge.t + (hh - q.h * side) / 2 - q.y * side, s: side };
       draw();
+    }
+    // Traz estes pontos para a tela: se algum está fora, a vista se afasta só o que precisa
+    function bringIn(points) {
+      const [xs, ys] = [points.map((p) => p.x), points.map((p) => p.y)];
+      const [x, y] = [Math.min(...xs) - 1, Math.min(...ys) - 1];
+      const q = { x, y, w: Math.max(...xs) + 1 - x, h: Math.max(...ys) + 1 - y };
+      if (!framed(q)) fit(q, view.s);
     }
     function framed(q) { // a caixa inteira está à vista
       const edge = margins();
@@ -1452,7 +1461,7 @@
     const stairs = K.createStairs(Object.assign({ // escada, elevador, queda e salto, no mapas-escadas.js
       bags, itemNow, halted, faces, publish, mayMove: (it) => reachable(it), tell(kind, d) { if (signals) signals.tell(kind, d); }, markPart: (says, done) => markPart(says, (b) => { release(); done(b); })
     }, lent));
-    const senses = K.createSenses(Object.assign({ itemNow, publish, mayMove: (it) => reachable(it), tell(kind, d) { if (signals) signals.tell(kind, d); } }, lent)); // radares, barulho e quem se esconde, no mapas-sentidos.js
+    const senses = K.createSenses(Object.assign({ itemNow, publish, bringIn, mayMove: (it) => reachable(it), tell(kind, d) { if (signals) signals.tell(kind, d); } }, lent)); // radares, barulho e quem se esconde, no mapas-sentidos.js
     const blips = senses.layer();
     canvas.after(blips.node);
     const head = h('div', 'mp-head');
@@ -1651,10 +1660,12 @@
       const now = (thumb, name) => { const b = button(thumb, 'mp-mat', () => showDrawer(true)); b.append(h('span', '', name), icon('up')); b.setAttribute('aria-label', name + '. Ver as opções'); return b; };
       const again = (fn) => () => { fn(); renderOptions(); draw(); };
       const one = selected.size === 1 && chosen()[0];
+      const tools = one ? senses.tools(one) : []; // com um radar ou uma lanterna, Espelhar e Duplicar ficam no menu: a barra é estreita
+      const toolB = (x) => { const b = iconButton(x.icon, x.text, x.fn, x.on); if (x.mark) b.classList.add('mp-mark', 'mp-mark--' + x.mark); return b; };
       if (main === 'fight' && chosen().every((it) => s.camp.has(it))) return s.camp.top.summary(() => showDrawer(true));
       if (selected.size) {
-        return [h('strong', 'mp-opt', one ? nameOf(one) : ctx.plural(selected.size, 'item', 'itens')), ...(one ? senses.tools(one).map((x) => iconButton(x.icon, x.text, x.fn)) : []), chosen().some(turns) && iconButton('rotate', 'Girar', () => turnSelected(1, false)), chosen().some(turns) && iconButton('flip', 'Espelhar', () => turnSelected(0, true)),
-          iconButton('copy', 'Duplicar', () => copies(chosen(), 1)), iconButton('trash', 'Apagar', removeSelected), ghost('Ajustar', () => { if (main !== 'fog' || !vis.keeps(chosen())) main = 'move'; showDrawer(true); })].filter(Boolean);
+        return [h('strong', 'mp-opt', one ? nameOf(one) : ctx.plural(selected.size, 'item', 'itens')), ...tools.map(toolB), chosen().some(turns) && iconButton('rotate', 'Girar', () => turnSelected(1, false)), !tools.length && chosen().some(turns) && iconButton('flip', 'Espelhar', () => turnSelected(0, true)),
+          !tools.length && iconButton('copy', 'Duplicar', () => copies(chosen(), 1)), iconButton('trash', 'Apagar', removeSelected), ghost('Ajustar', () => { if (main !== 'fog' || !vis.keeps(chosen())) main = 'move'; showDrawer(true); })].filter(Boolean);
       }
       if (storeys.tracing()) return [h('span', 'mp-opt', storeys.hint()), ghost(tool === 'struct' ? 'Cancelar' : 'Pronto', release)];
       const kinds = toolsOf(main).filter((t) => !t.loose);
@@ -1675,6 +1686,7 @@
     }
     function renderOptions() {
       const phone = !wide.matches;
+      inBar = toolsOfOne();
       const nodes = tool === 'stamp' || tool === 'crop' ? inHand() : phone && !box.classList.contains('is-open') ? summary() : [];
       options.replaceChildren(...(phone ? nodes : []));
       hand.replaceChildren(...(phone ? [] : nodes));

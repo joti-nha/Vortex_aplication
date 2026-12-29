@@ -191,7 +191,8 @@
      commit(operações, sozinha), change(itens, mudança, sozinha), itemOp, newOp, place(área nova), hit(ponto), tool(), setTool(id, no painel), release(), chosen(): as peças
      escolhidas, choose(id): escolhe uma e leva a vista até ela, shown(peça): como ela aparece agora, formTools(peça): o que o formulário dela precisa, ending(): a linha Duplicar e Apagar,
      openMain(id), main(), showDrawer(aberta), wide(), label, metres(casas): com unidade, goFloor(id), ofLevel(): 'deste andar' ou 'do mapa', lamps(), onLevel(lista): só o que está nesta altura,
-     ease(luz de antes): a luz geral muda aos poucos, peek(chave, fazer): mostra sem gravar, fighting(), redraw(), refresh(), renderPanel(já) } */
+     ease(luz de antes): a luz geral muda aos poucos, peek(chave, fazer): mostra sem gravar, fighting(), redraw(), refresh(), renderPanel(já),
+     senses(): os radares, o barulho e quem se esconde, no mapas-sentidos.js } */
   function createVisibility(ed) {
     const { fog, areas, links } = ed;
     let part = 'mode';
@@ -536,6 +537,8 @@
           group('Luz geral', tiles(SKIES.map(([v, name]) => ({ id: v, name, thumb: () => planThumb(whole, v) })), dark, (v) => sky(v)), 'Pouca luz não muda os testes: o livro não fala disso.'),
           field('Escuridão: ' + Math.round(dark * 100) + '%', slider(dark, 0, 1, 0.05, ed.peek('dark', (v) => v), (v) => ed.setScene({ dark: v }))),
           segmented('A luz geral muda', [[0, 'Na hora'], [3, '3 s'], [10, '10 s'], [30, '30 s'], [60, '1 min']], s.fade, (fade) => set({ fade })),
+          field('Luz para ver com nitidez: ' + s.clear + '%', slider(s.clear, 0, 100, 5, ed.peek('fog', (v) => Object.assign({}, ed.scene().fog, { clear: v })), (clear) => set({ clear })), 'Abaixo disso, quem está na vista aparece só como um vulto. No escuro total, não aparece.'),
+          segmented('A luz do dia entra', [['roof', 'Onde não há teto'], ['all', 'No mapa todo']], s.sky, (v) => set({ sky: v })),
           wires.length > 0 && group('Circuitos', h('div', 'mp-checks', ...wires.map((name) => check(name, !s.cut.includes(name), (v) => set({ cut: v ? s.cut.filter((x) => x !== name) : s.cut.concat(name) })))), 'Desligar um circuito apaga todas as luzes dele.'),
           lamps.length > 0 && group('Luzes ' + ed.ofLevel() + ': ' + lit + ' de ' + lamps.length + (lit === 1 ? ' acesa' : ' acesas'), h('div', 'mp-two', ghost('Acender todas', () => ed.change(ed.lamps(), { off: false })), ghost('Apagar todas', () => ed.change(ed.lamps(), { off: true })))),
           list('Luzes soltas', lamps.filter((it) => it.k === 'light').map((it) => line(it, it.name || 'Luz', [ed.metres(it.r), it.wire, it.anim && BEAMS[it.anim], it.gloom && 'escuridão', it.on && 'num token', it.off && 'apagada'].filter(Boolean).join(' · ')))),

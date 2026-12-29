@@ -48,7 +48,7 @@
   }
 
   /* ed: o que o editor empresta, o mesmo do painel Visibilidade (mapas-visibilidade.js), com itemNow, mayMove(token): se esta pessoa mexe nele,
-     publish(rolagem, nome, token): mostra a todos, e tell(tipo, dados): manda um sinal a quem mestra */
+     publish(rolagem, nome, token): mostra a todos, tell(tipo, dados): manda um sinal a quem mestra, e bringIn(pontos): traz para a tela */
   function createSenses(ed) {
     const { gm, live, links, fog, areas } = ed;
     const level = (it) => ed.order(it.f);
@@ -196,6 +196,7 @@
         return;
       }
       if (got.length) signal(now, got.map(pointOf), { id, src: sourceOf(kinds), who: openName(now), ids: shared(ids), token: now }); else erase([id]);
+      if (got.length) ed.bringIn(got.concat(now));
       if (total >= DC && kinds.includes('sonar')) fog.learn(now, RADARS.sonar.far / unit(), ids);
       ctx.toast((got.length ? ctx.plural(got.length, 'sinal novo', 'sinais novos') : 'Nada novo no radar') + '.' + (fights(now) ? ' Procurar custa uma ação de movimento.' : ''));
       if (gm) shade(now, kinds, total); else ed.tell('radar', { token: now.id, kinds, total });
@@ -355,13 +356,13 @@
     }
 
     /* ---------- 7. MENU E PAINÉIS ---------- */
-    const lantern = (it) => ({ icon: 'torch', text: it.torch ? 'Apagar a lanterna' : 'Ligar a lanterna', fn: () => ed.change([it], (q) => ({ torch: q.torch ? undefined : true })) });
+    const lantern = (it) => ({ icon: 'torch', text: it.torch ? 'Apagar a lanterna' : 'Ligar a lanterna', on: Boolean(it.torch), fn: () => ed.change([it], (q) => ({ torch: q.torch ? undefined : true })) });
     const lit = (it) => Boolean(it.torch) || Boolean(links.gear(it).torch);
-    // O que se usa com um toque: os radares e a lanterna que estão na ficha, [{ icon, text, fn }]
+    // O que se usa com um toque: os radares e a lanterna que estão na ficha, [{ icon, text, fn, mark: a cor dos sinais dele, on: se está ligada }]
     function tools(it) {
       if (it.k !== 'token' || !ed.mayMove(it)) return [];
       const packs = live && fog.set().test ? packsOf(it) : [];
-      return packs.map((kinds) => ({ icon: 'radar', text: 'Usar o ' + titleOf(kinds), fn: () => use(it, kinds) })).concat(lit(it) ? lantern(it) : []);
+      return packs.map((kinds) => ({ icon: 'radar', text: 'Usar o ' + titleOf(kinds), mark: sourceOf(kinds), fn: () => use(it, kinds) })).concat(lit(it) ? lantern(it) : []);
     }
     // O resto, no menu Percepção: [[texto, fn]]. No combate, esconder-se e perceber são ações da arena
     function more(it) {
@@ -447,6 +448,7 @@
       const drawn = [];
       function place(view, who, order) {
         const list = listFor(who, order);
+        node.classList.toggle('is-gm', !who);
         while (drawn.length > list.length) drawn.pop().el.remove();
         list.forEach((p, i) => {
           if (!drawn[i]) { drawn[i] = { el: h('span', 'mp-blip') }; node.append(drawn[i].el); }
