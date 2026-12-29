@@ -50,6 +50,10 @@
     { id: 'build', look: 'build', name: 'Prontos', title: 'Lugares prontos', key: 'K', set: 2, gm: true },
     { id: 'draw', look: 'pen', name: 'Desenho', title: 'Desenho', set: 2 },
     { id: 'floors', look: 'floors', name: 'Andares', title: 'Andares', key: 'A', set: 3, gm: true },
+    { id: 'height', look: 'height', name: 'Altura', title: 'Relevo e tetos', set: 3, gm: true, tabs: [
+      { id: 'rise', look: 'height', name: 'Relevo', title: 'Relevo' },
+      { id: 'roofs', look: 'roof', name: 'Teto', title: 'Tetos' }
+    ] },
     { id: 'size', look: 'size', name: 'Blocos', title: 'Blocos e tamanho', set: 3, gm: true },
     { id: 'layers', look: 'layers', name: 'Camadas', title: 'Camadas', set: 3, gm: true },
     { id: 'map', look: 'map', name: 'Mapa', title: 'Ajustes do mapa', set: 3, gm: true },
@@ -77,6 +81,8 @@
     { id: 'mist', key: '', in: 'fog', name: 'Pincel da névoa', gm: true, look: 'fog', loose: true },
     { id: 'zone', key: '', in: 'fog', name: 'Nova área', gm: true, look: 'zone', loose: true },
     { id: 'rule', key: '', in: 'fog', name: 'Regras das paredes', gm: true, look: 'wall', loose: true },
+    { id: 'rise', key: '', in: 'rise', name: 'Marcar a altura das casas', gm: true, look: 'height' },
+    { id: 'roof', key: '', in: 'roofs', name: 'Pôr teto', gm: true, look: 'roof' },
     { id: 'struct', key: 'N', in: 'floors', name: 'Contornar uma estrutura', gm: true, look: 'outline', loose: true },
     { id: 'grow', key: '', in: 'floors', name: 'Somar ao contorno', gm: true, look: 'plus', loose: true, needs: true },
     { id: 'shrink', key: '', in: 'floors', name: 'Tirar do contorno', gm: true, look: 'minus', loose: true, needs: true },
@@ -87,7 +93,7 @@
   ];
   const LIGHTS = { Quente: R.COLORS.quente, Fria: R.COLORS.fria, Fogo: R.COLORS.fogo, Vermelha: R.COLORS.vermelha, Rosa: R.COLORS.rosa, Roxa: R.COLORS.roxa, Ciano: R.COLORS.ciano, Verde: R.COLORS.verde };
   const SHAPES = { Ciano: '#63d6e8', Verde: '#5fd38a', Amarelo: '#f0b85a', Vermelho: '#ff5c4e', Roxo: '#b57bff', Branco: '#ffffff', Preto: '#17131c' }; // cores dos retângulos e círculos
-  const LIVE = ['move', 'light', 'fog', 'floors', 'size', 'layers', 'map', 'dice']; // painéis que mostram algo do mapa: mudam junto com ele
+  const LIVE = ['move', 'light', 'fog', 'floors', 'rise', 'roofs', 'size', 'layers', 'map', 'dice']; // painéis que mostram algo do mapa: mudam junto com ele
   const PENS = [
     { name: 'Traço', color: '#f0b85a', width: 0.1 }, { name: 'Trilha', color: '#9a7b4f', width: 0.35 }, { name: 'Estrada', color: '#a58a63', width: 1 },
     { name: 'Rio', color: '#3b7fc4', width: 1.2 }, { name: 'Lava', color: '#d9482b', width: 1 }, { name: 'Muro', color: '#17131c', width: 0.3 }
@@ -538,7 +544,7 @@
       const t = K.motion.on() ? instant : undefined;
       const dark = darkNow();
       const seen = who || s.live || main === 'fog' ? fog.frame({ who, gm: !who, order: floor().order, only: alone(), lift }) : {}; // num mapa do perfil, quem mestra só vê a névoa com Visibilidade aberta
-      const next = paintScene(c, who && s.gm ? sentTo(shown, who) : shown, Object.assign({ view, ratio, floorId, only: alone(), gm: !who, dimDark: true, lift, who: links.who, badge: who && s.gm ? undefined : bags.badge, dark, t }, seen));
+      const next = paintScene(c, who && s.gm ? sentTo(shown, who) : shown, Object.assign({ view, ratio, floorId, only: alone(), gm: !who, dimDark: true, lift, who: links.who, badge: who && s.gm ? undefined : bags.badge, dark, t }, seen, main === 'roofs' && !who && { lids: heights.lids() }));
       vis.mirror({ scene: shown, view, ratio, lift, dark, t, sentTo });
       c.setTransform(ratio * view.s, 0, 0, ratio * view.s, ratio * view.x, ratio * view.y);
       const px = 1 / view.s;
@@ -563,6 +569,7 @@
       if (g && g.draft) M.drawItem(c, g.draft, getImage, { gm: s.gm });
       if (main === 'size') blocks.draw(c, px, accent, wide.matches, hover && cellAt(hover), g, hot);
       if (main === 'fog') vis.draw(c, px, accent, hover, g);
+      if (main === 'rise' || main === 'roofs') heights.draw(c, px, main, hover, g);
       if (g && g.box) { c.strokeStyle = accent; c.setLineDash([5 * px, 4 * px]); c.strokeRect(g.box.x, g.box.y, g.box.w, g.box.h); c.setLineDash([]); if (g.tag) label(c, px, g.tag, g.box.x + g.box.w / 2, g.box.y); }
       if (hover && !g && !spot) {
         const p = cellAt(hover);
@@ -1379,13 +1386,15 @@
       commit, change, itemOp, newOp, open: (text, order) => vis.open(text, order), tell(kind, d) { if (signals) signals.tell(kind, d); }, show: (it) => choose(it.id), refresh: () => renderPanel(true),
       markPart: (says, done) => markPart(says, (b) => { release(); done(b); })
     });
-    const vis = K.createVisibility({ // o painel Visibilidade e o Ver como, no mapas-visibilidade.js
+    const lent = { // o que os painéis de Visibilidade e de Altura usam daqui
       gm: s.gm, live: s.live, camp: s.camp, me: s.me, links, fog, areas, getImage, stage, scene: () => scene, floor, order: (id) => (floorBy(id) || {}).order, ofLevel, onLevel, lamps: lampsOf,
       setScene, commit, change, itemOp, newOp, place, ease, peek: (key, make) => live(key, make), fighting: () => Boolean(s.camp && s.camp.turn()),
       hit: (p) => pick(p, true, slack(), (it) => it.k === 'door' || it.k === 'wall'), chosen, choose, shown: (it) => lift.get(it.id) || it, formTools: (it) => formTools(it), ending: () => endRow(),
       tool: () => tool, setTool, release, openMain, main: () => main, showDrawer, wide: () => wide.matches, goFloor, label, metres: (cells) => K.metres(cells, scene.grid.unit) + ' m',
-      redraw: () => draw(), refresh, renderPanel
-    });
+      redraw: () => draw(), refresh, renderPanel, lookAt, setFloor: (id, patch) => save({ floors: scene.floors.map((f) => (f.id === id ? Object.assign({}, f, patch) : f)) })
+    };
+    const vis = K.createVisibility(lent); // o painel Visibilidade e o Ver como, no mapas-visibilidade.js
+    const heights = K.createHeights(Object.assign({ brushes: vis.brushes }, lent)); // o painel Altura, no mapas-relevo.js
     const head = h('div', 'mp-head');
     const bar = h('nav', 'mp-mains');
     const options = h('div', 'mp-opts'); // no celular: o que está na mão
@@ -1600,6 +1609,7 @@
         const g = M.groupOf(scene, floor());
         list.push(now(planNow(floor(), g && M.areaOf(g.area).box), floor().name + (g ? ' · ' + g.name : '')), ghost('Contornar', () => setTool('struct')));
       } else if (main === 'fog') list.push(...vis.summary());
+      else if (main === 'rise' || main === 'roofs') list.push(...heights.summary(main));
       else if (main === 'size') list.push(h('span', 'mp-opt', blocks.hint()), tool === 'size' ? ghost('Opções', () => showDrawer(true)) : ghost('Cancelar', () => setTool('size', true)));
       return list;
     }
@@ -1936,7 +1946,7 @@
         const { grid } = scene;
         list.push(
           [grid.show ? 'Esconder a grade' : 'Mostrar a grade', 'casas quadrados', () => setScene({ grid: Object.assign({}, scene.grid, { show: !scene.grid.show }) }), 'room'],
-          ...vis.commands(), ...blocks.commands(),
+          ...vis.commands(), ...heights.commands(), ...blocks.commands(),
           ['Novo andar', 'criar piso subir em cima', () => storeys.add(1), 'up'], ['Novo subsolo', 'criar porão andar descer embaixo', () => storeys.add(-1), 'down'], ['Trazer um mapa salvo', 'juntar somar', bringMap, 'map'],
           s.kind === 'table' ? ['Salvar como mapa', 'guardar copiar', () => saveAsMap(), 'map'] : ['Abrir mesa com este mapa', 'jogar jogadores', () => openAsTable(), 'people'], ['Baixar imagem', 'exportar png foto bloco', blocks.download, 'image']
         );
@@ -2022,7 +2032,7 @@
     // O que o formulário de uma peça precisa, em qualquer painel em que ele apareça
     const formTools = (one) => ({
       change: (patch) => change([one], patch), preview: (patch) => { lift.set(one.id, Object.assign({}, one, lift.get(one.id), patch)); draw(); }, roll: publish, links, link, bags,
-      buttons: (it) => bags.acts(it).map(([text, fn]) => primary(text, fn)), camp: s.camp && s.camp.form(one), fit: fitted, unit: scene.grid.unit, areas, vis: s.gm && vis
+      buttons: (it) => bags.acts(it).map(([text, fn]) => primary(text, fn)), camp: s.camp && s.camp.form(one), fit: fitted, unit: scene.grid.unit, areas, vis: s.gm && vis, heights
     });
     const endRow = (more) => h('div', 'mp-row mp-row--btns', ghost('Duplicar', () => copies(chosen(), 1)), more, danger('Apagar', removeSelected));
 
@@ -2116,6 +2126,8 @@
       floors: () => storeys.panel(),
       size: () => blocks.panel(),
       fog: () => vis.panel(),
+      rise: () => heights.panel('rise'),
+      roofs: () => heights.panel('roofs'),
       layers() {
         const put = (layers) => setScene({ layers });
         const swap = (i, j) => { const l = scene.layers.slice(); [l[i], l[j]] = [l[j], l[i]]; put(l); };

@@ -109,7 +109,7 @@
       if (it.item || (it.bag && it.bag.loose)) return null; // item no chão
       if (DRAWN.includes(it.k) && (it.hidden || unseen.has(it.l))) return null; // lembrete de quem mestra
       // do que o pincel fez, só ficam as paredes com regra própria; das áreas, as que os jogadores veriam
-      if (it.k === 'area' && (K.isMark(it) ? it.t !== 'wall' : K.areaHides(it) || (it.to && it.to.map))) return null;
+      if (it.k === 'area' && (K.isMark(it) ? !['wall', 'rise', 'roof'].includes(it.t) : K.areaHides(it) || (it.to && it.to.map))) return null;
       if (picture(it.img)) left.push({ name: it.name || 'Objeto', ref: it.img, f: it.f, id: it.id });
       if (it.img) return null;
       const o = Object.assign({}, it);

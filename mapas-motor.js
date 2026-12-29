@@ -296,7 +296,7 @@
   }
   // O destino de uma passagem (to) e a parte que uma área abre (open) são lugares do mapa: mudam quando ele muda. box diz para onde vai um retângulo
   function linked(it, box) {
-    const point = it.k === 'area' && it.to && it.to.f && box([it.to.x, it.to.y, 0, 0]);
+    const point = it.to && it.to.f && box([it.to.x, it.to.y, 0, 0]);
     return Object.assign({}, point && { to: Object.assign({}, it.to, { x: exact(point[0]), y: exact(point[1]) }) }, it.k === 'area' && it.open && { open: areaOf(it.open).rects.map((r) => box(r).join(',')).join(';') });
   }
   function segmentDistance(px, py, ax, ay, bx, by) {

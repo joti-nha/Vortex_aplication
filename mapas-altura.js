@@ -9,7 +9,8 @@
      Peça: high, quando não é a do acervo (def.high). def.step diz se dá para ficar em cima dela
      Token: up, a quantos metros do chão ele voa
      Parede, porta e área: low e high, a base e o topo, contando do chão da casa
-     Teto: { k: 'area', t: 'roof', look }, uma marca por construção, no andar mais alto dela. Cobre as casas dele e, dos de baixo, até o Térreo
+     Teto: { k: 'area', t: 'roof', look, b }, uma marca para cada altura em que uma construção termina, no andar que ela cobre. Vale para as casas
+       dele e, dos de baixo, até o Térreo. b junta as da mesma construção: elas se abrem juntas
    Índice: 1 Medidas · 2 Andares · 3 Casas · 4 Peças e tokens · 5 Aberturas · 6 Tetos · 7 Saltar e cair · 8 Desenho do relevo · 9 Desenho do teto
    ===================================================================== */
 (function () {
@@ -208,11 +209,18 @@
   const orderOf = (scene, id) => floorOf(scene, id).order;
   // O teto alcança esta altura: do andar dele até o Térreo ou, num subsolo, só ali
   const shelters = (scene, it, order) => { const n = orderOf(scene, it.f); return n < 0 ? order === n : order >= 0 && order <= n; };
-  const roofAt = (scene, order, x, y) => roofsOf(scene).find((it) => shelters(scene, it, order) && cellsOf(it).has(Math.floor(x), Math.floor(y))) || null;
+  const roofsAt = (scene, order, x, y) => roofsOf(scene).filter((it) => shelters(scene, it, order) && cellsOf(it).has(Math.floor(x), Math.floor(y))); // os que cobrem uma casa
+  const sameHouse = (a, b) => a === b || Boolean(a.b && a.b === b.b);
+  const matesOf = (scene, it, order) => (it.b ? roofsOf(scene).filter((q) => q.b === it.b && shelters(scene, q, order)) : [it]); // os da mesma construção que alcançam esta altura
+  // Cópias de tetos: os de uma construção continuam juntos, e separados dos do original. id(): um código novo
+  function regroup(items, id) {
+    const made = new Map();
+    return items.map((it) => { if (!isRoof(it) || !it.b) return it; if (!made.has(it.b)) made.set(it.b, id()); return Object.assign({}, it, { b: made.get(it.b) }); });
+  }
   // Os que tapam o que se vê de uma altura. De um subsolo, só os dele
   const lidsFor = (scene, order) => roofsOf(scene).filter((it) => { const f = floorOf(scene, it.f); return !M.isHidden(scene, f) && (order < 0 ? f.order === order : f.order >= 0); });
   const crownOf = (scene, it) => { const f = floorOf(scene, it.f); return baseOf(scene, f) + tallness(f); }; // a que altura um teto fica
-  const under = (scene, p) => { const it = roofAt(scene, orderOf(scene, p.f), p.x, p.y); return it && feetOf(scene, p).feet < crownOf(scene, it) - 0.01 ? it : null; }; // o teto que está em cima de um token
+  const under = (scene, p) => { const all = roofsAt(scene, orderOf(scene, p.f), p.x, p.y); if (!all.length) return all; const { feet } = feetOf(scene, p); return all.filter((it) => feet < crownOf(scene, it) - 0.01); }; // os tetos que estão em cima de um token
   // Se um teto corta a linha de a até b, os dois { x, y, z }, com z em metros a contar do Térreo
   const roofCuts = (scene, a, b) => roofsOf(scene).some((it) => {
     const at = crownOf(scene, it);
@@ -220,9 +228,10 @@
     const k = (at - a.z) / (b.z - a.z);
     return cellsOf(it).has(Math.floor(a.x + (b.x - a.x) * k), Math.floor(a.y + (b.y - a.y) * k));
   });
-  // As paredes de fora de uma construção: são a beirada dela e ficam a céu aberto. rows: o andar que aparece ali. Devolve o teste
-  function rimOf(it, rows) {
-    const { has } = cellsOf(it);
+  // As paredes de fora de uma construção: são a beirada dela e ficam a céu aberto. rows: o que aparece ali, na altura order. Devolve o teste
+  function rimOf(scene, it, order, rows) {
+    const parts = matesOf(scene, it, order).map((q) => cellsOf(q).has);
+    const has = parts.length > 1 ? (x, y) => parts.some((q) => q(x, y)) : cellsOf(it).has;
     return (x, y) => { if (!M.isWall(M.cellAt(rows, x, y))) return false; for (let b = -1; b <= 1; b++) for (let a = -1; a <= 1; a++) if (!has(x + a, y + b)) return true; return false; };
   }
   const skyless = (scene) => ((scene.fog || {}).sky === 'all' ? [] : roofsOf(scene).filter((it) => !M.isHidden(scene, floorOf(scene, it.f)))); // os que tiram a luz do dia de quem está embaixo
@@ -234,18 +243,20 @@
   let drawn = 0;
   function indoorOf(scene, passes) {
     return skyless(scene).flatMap((it) => {
-      const { rows } = passes.filter((p) => !p.peek && shelters(scene, it, p.order)).pop() || {}; // o desenho que aparece embaixo dele
-      if (!rows) return [];
+      const pass = passes.filter((p) => !p.peek && shelters(scene, it, p.order)).pop(); // o desenho que aparece embaixo dele
+      if (!pass) return [];
+      const { rows } = pass;
       const order = orderOf(scene, it.f);
+      const mates = matesOf(scene, it, pass.order);
       const above = passes.filter((p) => p.order > order && p.alpha === 1).map((p) => p.cover); // o andar que fica por cima do teto está a céu aberto
       const old = indoors.get(it);
-      if (old && old.rows === rows && old.above.length === above.length && old.above.every((q, i) => q === above[i])) return [old];
-      const [path, rim] = [new Path2D(), rimOf(it, rows)];
+      if (old && old.rows === rows && old.above.length === above.length && old.above.every((q, i) => q === above[i]) && old.mates.length === mates.length && old.mates.every((q, i) => q === mates[i])) return [old];
+      const [path, rim] = [new Path2D(), rimOf(scene, it, pass.order, rows)];
       const lit = (x, y) => rim(x, y) || above.some((q) => q.has(x, y));
       cellsOf(it).rects.forEach(([x, y, w, h]) => {
         for (let b = y; b < y + h; b++) for (let a = x, from = x; a <= x + w; a++) if (a === x + w || lit(a, b)) { if (a > from) path.rect(from, b, a - from, 1); from = a + 1; }
       });
-      indoors.set(it, { above, rows, path, n: ++drawn });
+      indoors.set(it, { above, mates, rows, path, n: ++drawn });
       return [indoors.get(it)];
     });
   }
@@ -368,9 +379,9 @@
   }
   const PIXEL = 1 / SIDE;
   /* A tampa de um teto: { fill: as casas que ele tapa, light e dark: a beirada }. A parede de fora da construção não entra, porque ela é a
-     beirada do prédio e as portas dela precisam aparecer. rows: o andar que aparece ali; open(x, y): a casa está à vista, e o teto não a tapa */
-  function lidOf(it, rows, open) {
-    const [on, rim] = [new Set(), rimOf(it, rows)];
+     beirada do prédio e as portas dela precisam aparecer. order e rows: o que aparece ali; open(x, y): a casa está à vista, e o teto não a tapa */
+  function lidOf(scene, it, order, rows, open) {
+    const [on, rim] = [new Set(), rimOf(scene, it, order, rows)];
     cellsOf(it).rects.forEach(([x, y, w, h]) => { for (let b = y; b < y + h; b++) for (let a = x; a < x + w; a++) if (!rim(a, b) && !(open && open(a, b))) on.add(spot(a, b)); });
     const [fill, light, dark] = [new Path2D(), new Path2D(), new Path2D()];
     on.forEach((n) => {
@@ -400,7 +411,7 @@
   window.VORTEX_MAPAS_ALTURA = {
     CASE, STOREY, EYE, BODY, PEAK, FALL, GLASS, half, text, lets, tallness, baseOf, rangeText, floorOf, isRise, isRoof, isHole, risesOf, riseAt, groundAt, landOf, standsOf,
     highOf, stands, isTall, underOf, feetOf, overOf, riseTo, metresTo, riseText, perch, spot, mouthOf, opensOf, seesDown, gapAt,
-    roofsOf, shelters, roofAt, lidsFor, crownOf, under, roofCuts, rimOf, shadesOf, isIndoors, indoorOf, shadeOf,
+    roofsOf, shelters, roofsAt, sameHouse, matesOf, regroup, lidsFor, crownOf, under, roofCuts, rimOf, shadesOf, isIndoors, indoorOf, shadeOf,
     jumpOf, fallDice, costOf, createRelief, LOOKS, sheetOf, lidOf, paintLid
   };
 })();

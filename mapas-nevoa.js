@@ -433,12 +433,13 @@
       const at = scopeAt(order);
       const { top } = at;
       const roofs = A.lidsFor(scene, order).filter((r) => landAt(order).base + eye.z >= A.crownOf(scene, r) - 0.01); // de cima, um teto não deixa ver o que está embaixo dele
-      const key = [eye.x, eye.y, eye.z, eye.size, eye.near, eye.span, eye.turn].concat(roofs.map(tagOf)).join();
+      const lowOf = (r) => Math.min(order, orderOf(r)); // a altura que aparece embaixo dele
+      const key = [eye.x, eye.y, eye.z, eye.size, eye.near, eye.span, eye.turn].concat(roofs.flatMap((r) => A.matesOf(scene, r, lowOf(r)).map(tagOf))).join();
       if (!at.eyes.has(key)) {
         if (at.eyes.size > 80) at.eyes.clear();
         const all = V.see(fieldAt(order).f, eye, at.lit, V.emptySet(box));
         roofs.forEach((r) => {
-          const [n, rim] = [orderOf(r), A.rimOf(r, fieldAt(Math.min(order, orderOf(r))).rows)];
+          const [n, rim] = [orderOf(r), A.rimOf(scene, r, lowOf(r), fieldAt(lowOf(r)).rows)];
           M.cellsOf(r).rects.forEach(([x, y, w, h]) => { for (let b = y; b < y + h; b++) for (let a = x; a < x + w; a++) { const i = V.spotIn(box, a, b); if (i >= 0 && all[i] && (top ? top.map[i] : order) <= n && !rim(a, b)) all[i] = 0; } });
         });
         const parts = { [order]: all };
@@ -697,18 +698,19 @@
     /* ---------- 7. TETOS ----------
        De fora, um teto tapa o prédio inteiro, menos o que se vê por uma janela ou uma porta. Ele some para quem tem alguém lá dentro */
     const shown = (r) => { const { scene } = fresh(); return !M.isHidden(scene, A.floorOf(scene, r.f)); };
-    function within(v, r) { // alguém que essa pessoa vê como seu está embaixo dele
+    function within(v, r) { // alguém que essa pessoa vê como seu está embaixo dele, ou de outro da mesma construção
       const q = fresh();
       const key = 'em ' + v.key + '~' + tagOf(r);
-      if (!q.lids.has(key)) q.lids.set(key, q.items.some((it) => own(v, it) && A.under(q.scene, it) === r));
+      if (!q.lids.has(key)) q.lids.set(key, q.items.some((it) => own(v, it) && A.under(q.scene, it).some((o) => A.sameHouse(o, r))));
       return q.lids.get(key);
     }
-    const roofOn = (it) => { const { scene } = fresh(); const r = A.roofsOf(scene).length ? A.roofAt(scene, orderOf(it), it.x, it.y) : null; return r && shown(r) ? r : null; }; // o que cobre a casa de uma peça
-    const aboveRoof = (it) => { const r = roofOn(it); return Boolean(r) && feetOf(it) >= A.crownOf(fresh().scene, r) - 0.01; };
+    const roofsOn = (it) => { const { scene } = fresh(); return A.roofsOf(scene).length ? A.roofsAt(scene, orderOf(it), it.x, it.y).filter(shown) : []; }; // os que cobrem a casa de uma peça
+    const isAtop = (it, r) => feetOf(it) >= A.crownOf(fresh().scene, r) - 0.01; // quem está em cima dele
+    const aboveRoof = (it) => roofsOn(it).some((r) => isAtop(it, r));
     // Uma peça que alguém não vê porque está embaixo de um teto
     function lidded(v, it) {
-      const r = !v.all && roofOn(it);
-      if (!r || (it.k === 'token' && aboveRoof(it)) || A.rimOf(r, fieldAt(orderOf(it)).rows)(Math.floor(it.x), Math.floor(it.y)) || within(v, r)) return false;
+      const r = !v.all && roofsOn(it).find((q) => !(it.k === 'token' && isAtop(it, q)) && !within(v, q));
+      if (!r || A.rimOf(fresh().scene, r, orderOf(it), fieldAt(orderOf(it)).rows)(Math.floor(it.x), Math.floor(it.y))) return false;
       return !isOn() || stateOf(v, orderOf(it))[cellIn(it)] !== 2;
     }
     // Os que tapam o que alguém vê de uma altura: [{ lid, look, alpha }]. Na névoa, só os dos prédios que ele já viu
@@ -721,9 +723,10 @@
       return q.lids.get(key);
     }
     function lidOf(v, r, order) {
-      const { box } = fresh();
+      const { box, scene } = fresh();
       const n = orderOf(r);
-      const { rows } = fieldAt(Math.min(order, n));
+      const low = Math.min(order, n);
+      const { rows } = fieldAt(low);
       const top = topOf(order);
       const level = (i) => (top ? top.map[i] : order);
       const states = isOn() ? Object.fromEntries((top ? top.orders : [order]).map((o) => [o, stateOf(v, o)])) : null;
@@ -733,9 +736,9 @@
       if (!known) return null;
       if (!covers.has(r)) covers.set(r, new Map());
       const id = v.key + '~' + order;
-      const key = Array.from(open).join();
+      const key = Array.from(open).join() + '|' + A.matesOf(scene, r, low).map((q) => [q.x, q.y, q.cells]).join();
       const old = covers.get(r).get(id);
-      if (!old || old.key !== key || old.rows !== rows) covers.get(r).set(id, { key, rows, lid: A.lidOf(r, rows, (a, b) => open.has(A.spot(a, b))) });
+      if (!old || old.key !== key || old.rows !== rows) covers.get(r).set(id, { key, rows, lid: A.lidOf(scene, r, low, rows, (a, b) => open.has(A.spot(a, b))) });
       const { lid } = covers.get(r).get(id);
       return lid.size ? lid : null;
     }
@@ -930,18 +933,22 @@
     };
   }
   const MARKS = ['open', 'show', 'hide']; // áreas que são só o que quem mestra abriu ou fechou à mão
-  // Uma marca dessas, ou uma regra de parede, vale para o andar todo numa peça só. Antes de mexer num bloco, o pedaço dela que está nele vira outra peça
+  /* Uma marca dessas, uma regra de parede, uma altura ou um teto vale para o andar todo numa peça só. Para mexer num pedaço do mapa, ela se reparte:
+     [a parte que está nas casas de has(x, y), a que fica de fora]. A que não tem casa nenhuma vem null */
+  function partMark(it, has) {
+    const { rects, has: own, box } = M.cellsOf(it);
+    if (!box) return [null, null];
+    const inside = M.areaFrom((x, y) => own(x, y) && has(x, y), box.x, box.y, box.x + box.w, box.y + box.h);
+    if (!inside) return [null, it];
+    const out = V.cutText(V.textOf(rects), inside);
+    return out ? [Object.assign({}, it, M.cellsFrom(inside)), Object.assign({}, it, { id: B.newId() }, M.cellsFrom(out))] : [it, null];
+  }
+  // Antes de mexer num bloco, o pedaço delas que está nele vira outra peça
   function splitMarks(scene, b) {
-    const box = V.textOf([[b.x, b.y, b.w, b.h]]);
-    const items = scene.items.flatMap((it) => {
-      if (!K.isMark(it)) return [it];
-      const all = V.textOf(M.cellsOf(it).rects);
-      const out = V.cutText(all, box);
-      const inside = out && V.cutText(all, out);
-      return inside ? [Object.assign({}, it, M.cellsFrom(inside)), Object.assign({}, it, { id: B.newId() }, M.cellsFrom(out))] : [it];
-    });
+    const inside = (x, y) => x >= b.x && y >= b.y && x < b.x + b.w && y < b.y + b.h;
+    const items = scene.items.flatMap((it) => (K.isMark(it) ? partMark(it, inside).filter(Boolean) : [it]));
     return items.length === scene.items.length ? scene : Object.assign({}, scene, { items });
   }
 
-  Object.assign(K, { createFog, fogOf, FOG: PLAIN, GROUP, MARKS, splitMarks });
+  Object.assign(K, { createFog, fogOf, FOG: PLAIN, GROUP, MARKS, partMark, splitMarks });
 })();

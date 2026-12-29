@@ -1,8 +1,8 @@
 /* =====================================================================
    VORTEX | mapas-pinceis.js
-   As formas que se desenham no mapa para dizer quais casas mudam: os pincéis da névoa, uma área nova e a regra de uma parede.
-   Toda forma vira um texto de casas, "x,y,largura,altura;...". Quem escolhe a forma e o que ela faz é o painel Visibilidade
-   (mapas-visibilidade.js).
+   As formas que se desenham no mapa para dizer quais casas mudam: os pincéis da névoa, uma área nova, a regra de uma parede, a altura
+   de um pedaço do chão e um teto. Toda forma vira um texto de casas, "x,y,largura,altura;...". Quem escolhe a forma e o que ela faz é o
+   painel Visibilidade (mapas-visibilidade.js) ou o painel Altura (mapas-relevo.js).
 
    O que quem mestra abriu ou fechou à mão fica em marcas, { k: 'area', t: 'open' | 'show' | 'hide', x, y, cells, to: a ficha de quem;
    sem ele, vale para todos }, e a regra própria de um pedaço de parede, em { k: 'area', t: 'wall', x, y, cells, rule }. Há uma marca só
@@ -19,7 +19,6 @@
   const { ctx } = K;
 
   /* ---------- 1. FORMAS ---------- */
-  const TOOLS = ['mist', 'zone', 'rule']; // Pincel da névoa, Nova área e Regras das paredes
   const ACTS = { // o que cada pincel faz e as marcas que ele tira de onde passa (cuts)
     open: { name: 'Revelar', icon: 'eye', color: '#5fd38a', cuts: ['hide'], says: 'Mostra a parte tocada.' },
     shut: { name: 'Esconder', icon: 'eyeoff', color: '#9aa7b8', cuts: ['open', 'show'], says: 'Fecha a parte tocada e tira ela da memória. Quem chegar lá volta a ver.' },
@@ -29,7 +28,7 @@
   };
   const FORMS = {
     room: { name: 'Sala inteira', icon: 'build' }, brush: { name: 'Pincel', icon: 'paint' }, rect: { name: 'Retângulo', icon: 'rect' }, circle: { name: 'Círculo', icon: 'circle' },
-    cone: { name: 'Cone', icon: 'cone' }, line: { name: 'Linha', icon: 'line' }, lasso: { name: 'Laço', icon: 'lasso' }, floor: { name: 'Andar inteiro', icon: 'floors' }, run: { name: 'Parede inteira', icon: 'wall' }
+    cone: { name: 'Cone', icon: 'cone' }, line: { name: 'Linha', icon: 'line' }, lasso: { name: 'Laço', icon: 'lasso' }, floor: { name: 'Andar inteiro', icon: 'floors' }, run: { name: 'Parede inteira', icon: 'wall' }, house: { name: 'Construção inteira', icon: 'roof' }
   };
   const { floor, ceil, abs, hypot, max, min } = Math;
   const cellOf = (p) => [floor(p.x), floor(p.y)];
@@ -101,6 +100,24 @@
     const mark = (t, f, text, more) => Object.assign({ k: 'area', t, id: B.newId(), f, l: ed.scene().layers[0].id, z: 0, by: ed.me }, M.cellsFrom(text), more);
     const textOf = (it) => V.textOf(M.cellsOf(it).rects);
     const recut = (it, text) => ed.itemOp(it, text ? M.cellsFrom(text) : null); // a marca com outras casas; sem nenhuma, ela sai
+    // As casas de um texto repartidas por andar: { id do andar: texto }. at(x, y): o andar de uma casa, ou null se ela não conta
+    function byFloor(text, at) {
+      const by = new Map();
+      V.rectsIn(text).forEach(([x, y, w, h]) => { for (let j = y; j < y + h; j++) for (let i = x; i < x + w; i++) { const f = at(i, j); if (f) by.set(f.id, (by.get(f.id) || new Set()).add(keyOf(i, j))); } });
+      return Object.fromEntries(Array.from(by).map(([id, set]) => [id, textOfSet(set)]));
+    }
+    /* Dá o mesmo valor a casas de vários andares: elas saem das outras marcas do tipo t e entram na que já tem esse valor, ou numa nova.
+       parts: o de byFloor; same(marca): ela já tem o valor; more: os campos de uma nova, ou null para só tirar */
+    function stampOps(parts, t, same, more) {
+      return Object.entries(parts).flatMap(([id, cells]) => {
+        const mine = ed.scene().items.filter((it) => it.k === 'area' && it.t === t && it.f === id);
+        const home = more && mine.find(same);
+        const ops = mine.filter((it) => it !== home).map((it) => [it, V.cutText(textOf(it), cells)]).filter(([it, left]) => left !== textOf(it)).map(([it, left]) => recut(it, left));
+        const all = home ? V.joinText(textOf(home), cells) : '';
+        if (home ? all !== textOf(home) : more) ops.push(home ? recut(home, all) : ed.newOp(mark(t, id, cells, more)));
+        return ops;
+      });
+    }
 
     /* ---------- 2. NÉVOA ---------- */
     const marksAt = (order, t) => ed.scene().items.filter((it) => it.k === 'area' && (t ? it.t === t : K.MARKS.includes(it.t)) && ed.order(it.f) === order);
@@ -156,18 +173,15 @@
       const [l, r, u, d] = [end(-1, 0), end(1, 0), end(0, -1), end(0, 1)];
       return V.joinText(l + r || !(u + d) ? [x - l, y, l + r + 1, 1].join() : '', u + d ? [x, y - u, 1, u + d + 1].join() : '');
     }
-    function ruleOps(text) {
-      const wall = wallAt();
-      const by = new Map(); // id do andar: as casas de parede dele
-      V.rectsIn(text).forEach(([x, y, w, h]) => { for (let j = y; j < y + h; j++) for (let i = x; i < x + w; i++) { const f = wall(i, j); if (f) by.set(f.id, (by.get(f.id) || new Set()).add(keyOf(i, j))); } });
-      return Array.from(by).flatMap(([id, set]) => {
-        const cells = textOfSet(set);
-        const mine = ed.scene().items.filter((it) => it.k === 'area' && it.t === 'wall' && it.f === id);
-        const home = pen.rule && mine.find((it) => K.same(it.rule, pen.rule));
-        const ops = mine.filter((it) => it !== home).map((it) => [it, V.cutText(textOf(it), cells)]).filter(([it, left]) => left !== textOf(it)).map(([it, left]) => recut(it, left));
-        if (pen.rule) ops.push(home ? recut(home, V.joinText(textOf(home), cells)) : ed.newOp(mark('wall', id, cells, { rule: pen.rule })));
-        return ops;
-      });
+    const ruleOps = (text) => stampOps(byFloor(text, wallAt()), 'wall', (it) => K.same(it.rule, pen.rule), pen.rule && { rule: pen.rule });
+    function setRule(text, g) { // porta e parede traçada guardam a regra nelas mesmas
+      const [[x, y, w, h]] = M.areaOf(DRAWN.rect(g.a, g.p)).rects;
+      const inside = (it) => { const b = M.boundsOf(it); return b.x >= x && b.y >= y && b.x + b.w <= x + w && b.y + b.h <= y + h; };
+      const lone = g.kind === 'rect' ? ed.scene().items.filter((it) => it.k === 'wall' && ed.order(it.f) === here() && inside(it)) : [ed.hit(g.a)].filter(Boolean);
+      const door = lone.some((it) => it.k === 'door');
+      if (!lone.length && !text) { ctx.toast('Aqui não há parede.'); return; }
+      const ops = (door ? [] : ruleOps(text)).concat(lone.map((it) => ed.itemOp(it, Object.assign({ rule: pen.rule || undefined }, it.k === 'wall' && pen.unseen && { show: false }))));
+      if (ops.length) ed.commit(ops);
     }
     // Parede pintada de novo, ou apagada, perde a regra própria. f: o andar; rows: como ele vai ficar
     function trimRules(f, rows) {
@@ -178,11 +192,20 @@
       });
     }
 
-    /* ---------- 4. DO TOQUE AO FIM DO ARRASTO ---------- */
-    const tracing = () => TOOLS.includes(ed.tool());
-    const kindNow = () => ({ mist: pen.shape, zone: pen.form, rule: pen.reach })[ed.tool()];
-    const sizeNow = () => ({ mist: pen.size, zone: pen.wide, rule: 1 })[ed.tool()];
-    const looseNow = () => ed.tool() === 'mist' && !pen.snap;
+    /* ---------- 4. DO TOQUE AO FIM DO ARRASTO ----------
+       O que cada ferramenta de pintar tem de seu: { kind(): a forma; size() e loose(): o tamanho do pincel e se ele anda fora das casas; color(); says(): o que
+       escrever ao lado do ponteiro; whole: { forma: (ponto) => as casas que um toque ali marca }; only(texto): só as que contam; seen(texto): os tokens que elas
+       vão entregar; bare: um toque sem casa nenhuma também vale; finish(texto, g): o que fazer com elas }. O painel Altura põe as dele com use() */
+    const uses = {
+      mist: { kind: () => pen.shape, size: () => pen.size, loose: () => !pen.snap, color: () => ACTS[pen.act].color, seen: bared, finish: (text) => ed.commit(mistOps(pen.act, text, { to: aim() })) },
+      zone: { kind: () => pen.form, size: () => pen.wide, color: () => K.AREAS[pen.type].color, finish: (text) => ed.place(areas.create(pen.type, text)) },
+      rule: { kind: () => pen.reach, color: () => '#c79bff', only: onWalls, bare: true, finish: setRule }
+    };
+    const use = (tool, own) => { uses[tool] = own; };
+    const hand = () => uses[ed.tool()];
+    const tracing = () => Boolean(hand());
+    const sizeNow = () => (hand().size ? hand().size() : 1);
+    const looseNow = () => Boolean(hand().loose && hand().loose());
     let room = { key: '', text: '' }; // a sala que está embaixo do ponteiro
     function roomAt(p) {
       const key = [fog.version(), here()].concat(cellOf(p)).join();
@@ -190,42 +213,36 @@
       return room.text;
     }
     const wholeFloor = () => { const { x, y, w, h } = M.extentOf(ed.scene()); return [x, y, w, h].join(); };
+    const WHOLE = { room: roomAt, run: runAt, floor: wholeFloor };
+    const wholeOf = (kind) => (hand().whole || {})[kind] || WHOLE[kind]; // as formas em que um toque marca um lugar inteiro
     // g: { type: 'zone', kind: a forma, a: onde começou, p: onde está, pts: por onde o laço passou, set: as casas do pincel, text: as casas marcadas }
     function begin(p) {
-      const g = { type: 'zone', kind: kindNow(), a: p, p, pts: [p], set: new Set(), text: '' };
+      const g = { type: 'zone', kind: hand().kind(), a: p, p, pts: [p], set: new Set(), text: '' };
       follow(g, p);
       return g;
     }
     function follow(g, p) {
       const from = g.p;
+      const { only, seen } = hand();
+      const whole = wholeOf(g.kind);
       g.p = p;
       if (g.kind === 'brush') {
         const n = max(1, ceil(hypot(p.x - from.x, p.y - from.y) * 2));
         for (let i = 1; i <= n; i++) stamp(g.set, { x: from.x + ((p.x - from.x) * i) / n, y: from.y + ((p.y - from.y) * i) / n }, sizeNow(), looseNow());
         g.text = textOfSet(g.set);
-      } else if (g.kind === 'room' || g.kind === 'run') { // cada sala, ou parede, por onde o ponteiro passa
-        if (!holds(V.rectsIn(g.text), ...cellOf(p)) || g.kind === 'run') g.text = V.joinText(g.text, g.kind === 'run' ? runAt(p) : roomAt(p));
-      } else if (g.kind === 'floor') g.text = wholeFloor();
-      else {
+      } else if (g.kind === 'house') g.text = whole(p); // uma construção de cada vez: a que está embaixo do ponteiro
+      else if (whole) { // cada sala, ou parede, por onde ele passa
+        if (!holds(V.rectsIn(g.text), ...cellOf(p)) || g.kind === 'run') g.text = V.joinText(g.text, whole(p));
+      } else {
         if (g.kind === 'lasso') { const last = g.pts[g.pts.length - 1]; if (hypot(p.x - last.x, p.y - last.y) > 0.15) g.pts.push(p); }
         g.text = DRAWN[g.kind](g.a, p, g.pts);
       }
-      if (ed.tool() === 'rule') g.text = onWalls(g.text);
-      g.seen = ed.tool() === 'mist' ? bared(g.text) : [];
+      if (only) g.text = only(g.text);
+      g.seen = seen ? seen(g.text) : [];
     }
+    const MISSED = { room: 'Toque dentro de uma sala.', house: 'Toque numa construção com paredes em volta.' };
     function finish(g) {
-      const tool = ed.tool();
-      if (tool === 'rule') {
-        const { rects } = M.areaOf(DRAWN.rect(g.a, g.p));
-        const inside = (it) => { const b = M.boundsOf(it); const [[x, y, w, h]] = rects; return b.x >= x && b.y >= y && b.x + b.w <= x + w && b.y + b.h <= y + h; };
-        const lone = g.kind === 'rect' ? ed.scene().items.filter((it) => it.k === 'wall' && ed.order(it.f) === here() && inside(it)) : [ed.hit(g.a)].filter(Boolean); // porta e parede traçada guardam a regra nelas mesmas
-        const ops = (lone.some((it) => it.k === 'door') ? [] : ruleOps(g.text)).concat(lone.map((it) => ed.itemOp(it, Object.assign({ rule: pen.rule || undefined }, it.k === 'wall' && pen.unseen && { show: false }))));
-        if (ops.length) ed.commit(ops); else ctx.toast('Aqui não há parede.');
-        return;
-      }
-      if (!g.text) { ctx.toast(g.kind === 'room' ? 'Toque dentro de uma sala.' : 'Arraste para dar o tamanho.'); return; }
-      if (tool === 'zone') { ed.place(areas.create(pen.type, g.text)); return; }
-      ed.commit(mistOps(pen.act, g.text, { to: aim() }));
+      if (g.text || hand().bare) hand().finish(g.text, g); else ctx.toast(MISSED[g.kind] || 'Arraste para dar o tamanho.');
     }
     // Uma área que abre outra parte do mapa, ou um pedido do próprio painel
     const paint = (act, text, order, aside) => ed.commit(mistOps(act, text, { order }), aside);
@@ -254,21 +271,25 @@
       c.stroke(line);
       c.restore();
     }
-    const colorNow = () => ({ mist: () => ACTS[pen.act].color, zone: () => K.AREAS[pen.type].color, rule: () => '#c79bff' })[ed.tool()]();
-    // px: um pixel da tela, em casas. hover: onde o mouse está; g: o arrasto de agora
-    function draw(c, px, hover, g) {
+    // As marcas que a parte aberta do painel Visibilidade mostra. px: um pixel da tela, em casas
+    function drawMarks(c, px) {
       const [part, to] = [ed.part(), aim()];
       if (part === 'brush') marksAt(here()).filter((it) => !to || !it.to || it.to === to).forEach((it) => cells(c, px, textOf(it), ACTS[it.t].color, 0.1, Boolean(it.to)));
       if (part === 'walls') marksAt(here(), 'wall').forEach((it) => cells(c, px, textOf(it), '#c79bff', 0.28));
-      if (!tracing()) return;
+    }
+    // A forma que está na mão. hover: onde o mouse está; g: o arrasto de agora
+    function draw(c, px, hover, g) {
+      const own = hand();
+      if (!own) return;
       const now = g && g.type === 'zone' ? g : null;
       if (!now && !hover) return;
       const at = now ? now.p : hover;
-      const kind = kindNow();
-      const text = now ? now.text : kind === 'room' ? roomAt(at) : kind === 'run' ? runAt(at) : kind === 'floor' ? wholeFloor() : kind === 'brush' ? textOfSet(stamp(new Set(), at, sizeNow(), looseNow())) : DRAWN.rect(at, at);
-      cells(c, px, text, colorNow(), 0.25);
+      const kind = own.kind();
+      const whole = wholeOf(kind);
+      const text = now ? now.text : whole ? whole(at) : kind === 'brush' ? textOfSet(stamp(new Set(), at, sizeNow(), looseNow())) : DRAWN.rect(at, at);
+      cells(c, px, text, own.color(), 0.25);
       if (now && kind === 'lasso' && now.pts.length > 1) { c.save(); c.strokeStyle = '#ffffff'; c.lineWidth = 1.5 * px; c.beginPath(); now.pts.forEach((q, i) => (i ? c.lineTo(q.x, q.y) : c.moveTo(q.x, q.y))); c.stroke(); c.restore(); }
-      const lost = now ? now.seen : ed.tool() === 'mist' ? bared(text) : [];
+      const lost = now ? now.seen : own.seen ? own.seen(text) : [];
       if (lost.length) {
         c.save();
         c.strokeStyle = '#ffd35c'; c.lineWidth = 3 * px;
@@ -276,12 +297,12 @@
         c.restore();
       }
       const size = now && (kind === 'rect' ? M.areaOf(text || DRAWN.rect(now.a, now.p)).box : null);
-      const says = [size && size.w + ' × ' + size.h, now && ['circle', 'cone', 'line'].includes(kind) && (kind === 'circle' ? 'raio de ' : '') + ed.metres(reachOf(kind, now.a, now.p)),
+      const says = [own.says && text && own.says(), size && size.w + ' × ' + size.h, now && ['circle', 'cone', 'line'].includes(kind) && (kind === 'circle' ? 'raio de ' : '') + ed.metres(reachOf(kind, now.a, now.p)),
         lost.length && 'Vai mostrar: ' + lost.slice(0, 3).map(nameOf).join(', ') + (lost.length > 3 ? ' e mais ' + (lost.length - 3) : '')].filter(Boolean);
       says.reverse().forEach((line, i) => ed.label(c, px, line, at.x, at.y - i * 20 * px));
     }
 
-    return { pen, aim, tracing, begin, follow, finish, draw, paint, clear, trimRules, bared, marks: () => marksAt(here()), rules: () => marksAt(here(), 'wall') };
+    return { pen, aim, use, tracing, begin, follow, finish, draw, drawMarks, cells, paint, clear, trimRules, bared, roomAt, mark, textOf, recut, byFloor, stampOps, marksAt, marks: () => marksAt(here()), rules: () => marksAt(here(), 'wall') };
   }
 
   Object.assign(K, { createBrushes, BRUSH: ACTS, FORMS });

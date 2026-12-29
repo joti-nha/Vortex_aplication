@@ -14,6 +14,7 @@
   const B = window.VORTEX_MAPAS_BANCO;
   const ART = window.VORTEX_MAPAS_ARTE;
   const K = window.VORTEX_MAPAS.kit;
+  const A = window.VORTEX_MAPAS_ALTURA;
   const { ctx, h, fail, icon, button, ghost, iconButton, segmented, group, tiles, ask, actButton } = K;
   const { clamp } = M;
   const MAX = 1000; // casas por lado de um bloco
@@ -156,7 +157,7 @@
       const part = M.cropScene(split(b), b);
       const made = Object.assign({ id: B.newId(), name: freeName('Cópia de ' + b.name) }, box);
       const ids = new Map(part.items.filter((it) => it.k !== 'token' && !it.on && !(it.k === 'area' && K.MARKS.includes(it.t))).map((it) => [it.id, B.newId()])); // o que anda com um token também fica
-      part.items = part.items.filter((it) => ids.has(it.id)).map((it) => Object.assign({}, it, { id: ids.get(it.id), by: ed.me }, it.shut && { shut: undefined, fired: undefined }));
+      part.items = A.regroup(part.items.filter((it) => ids.has(it.id)), B.newId).map((it) => Object.assign({}, it, { id: ids.get(it.id), by: ed.me }, it.shut && { shut: undefined, fired: undefined }));
       const was = sc.items.filter((it) => ids.has(it.id)).map((it) => Object.assign({}, it, { id: ids.get(it.id) }));
       const next = M.pasteBox(Object.assign({}, sc, { blocks: M.framesOf(sc).concat(made) }), part, box.x, box.y);
       pick(made);

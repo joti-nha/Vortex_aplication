@@ -643,6 +643,7 @@
     }
     // O alcance da peça escolhida, enquanto se mexe nele, e o que está na mão
     function draw(c, px, accent, hover, g) {
+      brushes.drawMarks(c, px);
       brushes.draw(c, px, hover, g);
       const one = part === 'eyes' && only(() => true);
       const eye = one && fog.eyeOf(ed.shown(one));
@@ -691,11 +692,11 @@
     }
 
     return {
-      who, beside, mirror, watchers, panel, keeps, draw, summary, commands, eyeForm, lampForm, wallForm, doorForm, back: () => lookAs(''), part: () => part, trimRules: brushes.trimRules,
+      who, beside, mirror, watchers, panel, keeps, draw, summary, commands, eyeForm, lampForm, wallForm, doorForm, back: () => lookAs(''), part: () => part, brushes, trimRules: brushes.trimRules,
       tracing: brushes.tracing, begin: brushes.begin, follow: brushes.follow, finish: brushes.finish, open: (text, order) => brushes.paint('open', text, order, true),
       destroy() { banner.remove(); nothing.remove(); if (side) side.node.remove(); }
     };
   }
 
-  Object.assign(K, { createVisibility, reachPath, ruleKinds: WALLS });
+  Object.assign(K, { createVisibility, reachPath, ways, chips, iconThumb, packed, ruleKinds: WALLS });
 })();
