@@ -350,7 +350,7 @@
     return {
       w: Math.round((x1 - x0) * 100) / 100,
       h: Math.round((y1 - y0) * 100) / 100,
-      items: items.map((it) => { const o = Object.assign({}, it, { x: it.x - cx, y: it.y - cy }); ['id', 'f', 'l', 'hidden', 'on', 'ride', 'fired', 'shut', 'saw', 'told'].forEach((k) => delete o[k]); return o; })
+      items: items.map((it) => { const o = Object.assign({}, it, { x: it.x - cx, y: it.y - cy }); ['id', 'f', 'l', 'hidden', 'on', 'ride', 'fired', 'shut', 'saw', 'told', 'walk'].forEach((k) => delete o[k]); return o; })
     };
   }
   // Porta que fica no lugar da parede: casas que ela ocupa, [[x, y], ...]

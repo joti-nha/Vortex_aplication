@@ -242,9 +242,10 @@
       const had = selected.size;
       if (had) { const here = atHand(); selected = new Set(chosen().filter(here).map((it) => it.id)); }
       links.follow(scene.items);
-      Promise.resolve().then(() => { if (!off.signal.aborted) { areas.look(); stairs.look(); senses.look(); } }); // depois que esta mudança terminar: uma área pode mudar o mapa também
+      Promise.resolve().then(() => { if (!off.signal.aborted) { areas.look(); stairs.look(); senses.look(); assist.look(); } }); // depois que esta mudança terminar: uma área pode mudar o mapa também
       explore();
       if (s.camp) s.camp.moved();
+      assist.drawPanel();
       bags.refresh();
       renderHead();
       if (LIVE.includes(main)) renderPanel();
@@ -287,7 +288,8 @@
     const bare = (f) => Object.assign({}, f, { rows: 0 });
     const equal = ({ t, before: a, after: b }) => (t === 'floor' && a && b ? M.sameRows(a.rows, b.rows) && same(bare(a), bare(b)) : t !== 'fog' && same(a, b));
     function commit(ops, aside) { // aside: uma área anotou algo sozinha, e Ctrl+Z não para nisso
-      const real = K.tie(s.camp ? ops.map(s.camp.adjust) : ops, scene.items).filter((op) => !equal(op));
+      const done = assist.count(ops);
+      const real = K.tie(s.camp ? done.map(s.camp.adjust) : done, scene.items).filter((op) => !equal(op));
       const warning = overLimit(real) || strayed(real) || (s.refuse && s.refuse(real)) || '';
       if (warning) ctx.toast(warning);
       if (warning || !real.length) { draw(); return; }
@@ -295,6 +297,7 @@
       const walked = real.filter((op) => op.t === 'item' && op.after && op.after.k === 'token').map((op) => op.id);
       areas.moved(walked);
       stairs.moved(walked);
+      assist.moved(walked);
       apply(real, 'after');
       send(real);
       fog.moved(real);
@@ -312,6 +315,7 @@
       areas.hush();
       stairs.hush();
       senses.hush();
+      assist.hush();
       apply(list, 'after');
       send(list);
       fog.moved(list);
@@ -489,7 +493,7 @@
     }
     // Pixels livres em volta do que se enquadra. As alças de um bloco precisam de lugar, longe dos botões de zoom e de andar
     function margins() {
-      const top = (wide.matches || box.classList.contains('is-open') ? 0 : OPTIONS) + (s.camp ? s.camp.top.node.offsetHeight : 0); // a barra do celular e a ordem do combate não podem cobrir o mapa
+      const top = (wide.matches || options.hidden || box.classList.contains('is-open') ? 0 : OPTIONS) + (s.camp ? s.camp.top.node.offsetHeight : 0); // a barra do celular e a ordem do combate não podem cobrir o mapa
       return main === 'size' ? { l: 30, t: top + 30, r: 30 + levels.node.offsetWidth, b: 30 + zoom.offsetHeight } : { l: 6, t: top + 6, r: 6 + vis.beside(), b: 6 };
     }
     function edges() { return Object.assign(margins(), { b: zoom.offsetHeight + 12 }); } // o que os botões cobrem de cada lado do mapa
@@ -506,8 +510,9 @@
     function bringIn(points, room = 1) {
       resized(); // a gaveta do celular pode ter acabado de sair da frente
       const [xs, ys] = [points.map((p) => p.x), points.map((p) => p.y)];
-      const [x, y] = [Math.min(...xs) - room, Math.min(...ys) - room];
-      const q = { x, y, w: Math.max(...xs) + room - x, h: Math.max(...ys) + room - y };
+      const [above, below] = [48, 34].map((v) => Math.max(room, v / view.s)); // em pixels: em cima de um token vai a distância, e embaixo, o nome
+      const [x, y] = [Math.min(...xs) - room, Math.min(...ys) - above];
+      const q = { x, y, w: Math.max(...xs) + room - x, h: Math.max(...ys) + below - y };
       if (!framed(q, edges())) fit(q, view.s, edges());
     }
     function framed(q, edge = margins()) { // a caixa inteira está à vista
@@ -569,7 +574,7 @@
       const t = K.motion.on() ? instant : undefined;
       const dark = darkNow();
       const seen = who || s.live || main === 'fog' ? fog.frame({ who, gm: !who, order: floor().order, only: alone(), lift }) : {}; // num mapa do perfil, quem mestra só vê a névoa com Visibilidade aberta
-      const next = paintScene(c, who && s.gm ? sentTo(shown, who) : shown, Object.assign({ view, ratio, floorId, only: alone(), gm: !who, dimDark: true, lift, who: links.who, badge: who && s.gm ? undefined : (it) => bags.badge(it) || stairs.badge(it), dark, t }, seen, !who && { over: aloft().map((it) => ({ it, alpha: 1, rise: A.feetOf(scene, it).feet - A.baseOf(scene, floor()) })) }, main === 'roofs' && !who && { lids: heights.lids() }));
+      const next = paintScene(c, who && s.gm ? sentTo(shown, who) : shown, Object.assign({ view, ratio, floorId, only: alone(), gm: !who, dimDark: true, lift, who: (it) => assist.mark(links.who(it), it), badge: who && s.gm ? undefined : (it) => bags.badge(it) || stairs.badge(it), dark, t }, seen, !who && { over: aloft().map((it) => ({ it, alpha: 1, rise: A.feetOf(scene, it).feet - A.baseOf(scene, floor()) })) }, main === 'roofs' && !who && { lids: heights.lids() }));
       vis.mirror({ scene: shown, view, ratio, lift, dark, t, sentTo });
       c.setTransform(ratio * view.s, 0, 0, ratio * view.s, ratio * view.x, ratio * view.y);
       const px = 1 / view.s;
@@ -586,7 +591,7 @@
       c.strokeStyle = accent;
       const items = chosen().map((it) => lift.get(it.id) || it);
       items.forEach((it) => outline(it, 3 * px));
-      if (items.length === 1 && tool === 'select' && !stairs.aiming() && !(lift.size && g && g.type === 'move')) handles.paint(c, items[0], g && g.type === 'handle' ? g : null, hot, accent);
+      if (items.length === 1 && tool === 'select' && !stairs.aiming() && !assist.follows() && !(lift.size && g && g.type === 'move')) handles.paint(c, items[0], g && g.type === 'handle' ? g : null, hot, accent);
       if (spot) { spot.cells.forEach(([x, y]) => cellBox(x, y, 1, 1, spot.ok ? good : bad)); if (spot.ok && !spot.cells.length) { c.strokeStyle = good; outline(spot.it, 0); } }
       if (ghosts.length && stamp) { c.strokeStyle = accent; ghosts.forEach((it) => outline(it, 2 * px)); }
       if (g && g.line) label(c, px, ctx.plural(Math.round(g.line.reduce((n, it) => n + it.w, 0)), 'casa', 'casas'), hover.x, hover.y);
@@ -597,6 +602,7 @@
       if (main === 'rise' || main === 'roofs') heights.draw(c, px, main, hover, g);
       if (main !== 'rise' && (tool === 'measure' || items.some((it) => it.k === 'token'))) heights.tags(c, px, who ? (x, y) => fog.knows(who, floor().order, x, y) > 0 : null); // quem vai andar ou medir vê os metros do relevo
       stairs.draw(c, px, hover);
+      assist.draw(c, px, hover);
       if (g && g.box) { c.strokeStyle = accent; c.setLineDash([5 * px, 4 * px]); c.strokeRect(g.box.x, g.box.y, g.box.w, g.box.h); c.setLineDash([]); if (g.tag) label(c, px, g.tag, g.box.x + g.box.w / 2, g.box.y); }
       if (hover && !g && !spot) {
         const p = cellAt(hover);
@@ -615,7 +621,7 @@
           draw();
         } else found = null;
       }
-      if (s.camp) s.camp.top.paint(c, px, label, lift);
+      if (s.camp) s.camp.top.paint(c, px, assist.follows() ? labels : (_, size, list) => list.forEach((q) => label(c, size, q.text, q.x, q.y)), lift);
       // até 4 quadros por segundo. Num aparelho lento a espera cresce, para a animação nunca passar de um décimo do tempo dele
       if (next && !waiting) waiting = setTimeout(() => { waiting = 0; instant += next; draw(); }, Math.max(250 * next, (performance.now() - start) * 10));
       if (g && g.type === 'measure') {
@@ -643,13 +649,28 @@
       const rise = from && to ? A.riseTo(scene, from, to) : 0;
       return [ctx.plural(cells, 'casa', 'casas'), A.text(A.metresTo(scene, cells, rise)), A.riseText(rise)].filter(Boolean).join(' · ');
     }
+    const LABEL = '700 15px Figtree, system-ui, sans-serif';
     function label(c, px, text, x, y, align) {
       c.save();
       c.translate(x, y);
       c.scale(px, px);
-      c.font = '700 15px Figtree, system-ui, sans-serif'; c.textAlign = align || 'center';
+      c.font = LABEL; c.textAlign = align || 'center';
       c.lineWidth = 5; c.lineJoin = 'round'; c.strokeStyle = 'rgba(0,0,0,0.85)'; c.strokeText(text, 0, -14); c.fillStyle = '#ffffff'; c.fillText(text, 0, -14);
       c.restore();
+    }
+    // Várias de uma vez, [{ text, x, y }], da mais importante para a menos: nenhuma sai pela beirada da tela, e a que cobriria outra não aparece
+    function labels(c, px, list) {
+      const { a, e } = c.getTransform();
+      const [from, to] = [-e / a, (c.canvas.width - e) / a];
+      const put = [];
+      list.forEach(({ text, x, y }) => {
+        c.font = LABEL;
+        const half = (c.measureText(text).width / 2 + 5) * px;
+        const at = x > from && x < to ? clamp(x, from + half, to - half) : x;
+        if (put.some((q) => Math.abs(at - q.at) < half + q.half && Math.abs(y - q.y) < 18 * px)) return;
+        put.push({ at, y, half });
+        label(c, px, text, at, y);
+      });
     }
 
     /* ---------- 4. PORTAS ----------
@@ -1096,9 +1117,10 @@
     }
     function downSelect(ev, sp, p) {
       if (stairs.aiming()) { gesture = { type: 'pan', last: sp, still: true, spot: true }; return; } // escolhendo onde um salto ou um empurrão termina
+      if (assist.placing()) { gesture = { type: 'pan', last: sp, still: true, spot: true }; return; } // ou onde uma área cai
       const mark = s.camp && s.camp.aiming() && tokenAt(p, ev.pointerType === 'mouse' ? 4 : FINGER);
       if (mark && s.camp.pick(mark)) { gesture = { type: 'aim' }; return; }
-      const only = selected.size === 1 && chosen()[0];
+      const only = selected.size === 1 && !assist.follows() && chosen()[0]; // mirando, as alças saem de cima do mapa
       if (only) {
         const grip2 = handles.pick(only, p, ev.pointerType !== 'mouse');
         if (grip2) { gesture = handles.grab(only, grip2, p); draw(); return; }
@@ -1143,7 +1165,7 @@
     // O mouse passa por cima de uma alça: ela acende, e o cursor mostra para que lado puxar
     function pointAt(ev, p) {
       const mouse = ev.pointerType === 'mouse' && !space;
-      const only = mouse && tool === 'select' && selected.size === 1 && chosen()[0];
+      const only = mouse && tool === 'select' && selected.size === 1 && !assist.follows() && chosen()[0];
       const q = only ? handles.pick(only, p) : mouse && tool === 'size' && blocks.over(p, GRIP / view.s, 1 / view.s, wide.matches);
       if ((q ? q.id : '') !== hot) { hot = q ? q.id : ''; draw(); }
       canvas.style.cursor = q ? K.cursorOf(q) : '';
@@ -1157,7 +1179,7 @@
       if (!g) {
         if (stamp && (ev.pointerType === 'mouse' || !stamp.build)) stamp.at = p;
         pointAt(ev, p);
-        if (stairs.aiming() || !['select', 'pan', 'measure', 'pen', 'rect', 'circle', 'light', 'size'].includes(tool)) draw();
+        if (stairs.aiming() || assist.follows() || !['select', 'pan', 'measure', 'pen', 'rect', 'circle', 'light', 'size'].includes(tool)) draw();
         return;
       }
       follow(ev);
@@ -1269,9 +1291,10 @@
       const to = Object.assign({}, it, patch);
       if (s.gm || it.k !== 'token' || (to.x === it.x && to.y === it.y)) return patch;
       const at = fog.reach(it, to);
-      if (at === to) return patch;
       if (!at) { ctx.toast('Há uma parede no caminho.'); return null; }
-      return Object.assign({}, patch, at, stride(it, at));
+      const stop = assist.limit(it, at); // o assistente de combate pode parar ele antes
+      if (stop === to) return patch;
+      return stop && Object.assign({}, patch, { x: stop.x, y: stop.y }, stride(it, stop));
     }
     function moveHandle(g, p) {
       if (!lift.size && Math.hypot(p.x - g.start.x, p.y - g.start.y) * view.s < 3) return; // um toque na alça não é arrasto
@@ -1352,7 +1375,7 @@
         } else if (g.spot && !g.spot.ok) { lift.clear(); ctx.toast('A porta precisa de uma parede.'); } else land(g.items || [g.item], g.spot && g.spot.rows && [floorOp(floorBy(g.spot.f), { rows: g.spot.rows })]);
       } else if (g.type === 'pan' && g.still && g.menu) openMenu(screenPoint(ev), p);
       else if (g.type === 'pan' && g.still && g.block) blocks.tap(at);
-      else if (g.type === 'pan' && g.still && g.spot) run(stairs.tap)(p);
+      else if (g.type === 'pan' && g.still && g.spot) run(stairs.aiming() ? stairs.tap : assist.tap)(p, tokenAt(p, ev.pointerType === 'mouse' ? 4 : FINGER));
       else if (g.type === 'pan' && g.still && g.use) { const it = itemNow(g.use); if (it) useIt(it); }
       else if (g.type === 'pan' && g.still && g.tap) {
         if (selected.size) { selected = new Set(); showSelected(); }
@@ -1438,7 +1461,7 @@
     const areas = K.createAreas({ // fumaça, perigo, alarme, passagem e texto, no mapas-areas.js
       gm: s.gm, live: s.live, camp: s.camp, links, fog, node: stage, scene: () => scene, order: (id) => (floorBy(id) || {}).order, floorId: () => floorId, floorName: (id) => floorTitle(floorBy(id)),
       commit, change, itemOp, newOp, open: (text, order) => vis.open(text, order), tell(kind, d) { if (signals) signals.tell(kind, d); }, show: (it) => choose(it.id), refresh: () => renderPanel(true),
-      safe: (id) => stairs.safe(id), passed: (n) => senses.round(n), markPart: (says, done) => markPart(says, (b) => { release(); done(b); })
+      safe(id) { stairs.safe(id); assist.toll(id, 0); }, passed: (n) => senses.round(n), markPart: (says, done) => markPart(says, (b) => { release(); done(b); })
     });
     const lent = { // o que os painéis de Visibilidade e de Altura e as escadas usam daqui
       gm: s.gm, live: s.live, camp: s.camp, me: s.me, links, fog, areas, getImage, stage, scene: () => scene, floor, order: (id) => (floorBy(id) || {}).order, ofLevel, onLevel, lamps: lampsOf,
@@ -1458,9 +1481,10 @@
       senses.happened(e, id);
     }
     const stairs = K.createStairs(Object.assign({ // escada, elevador, queda e salto, no mapas-escadas.js
-      bags, itemNow, halted, faces, publish, mayMove: (it) => reachable(it), tell(kind, d) { if (signals) signals.tell(kind, d); }, markPart: (says, done) => markPart(says, (b) => { release(); done(b); })
+      bags, itemNow, halted, faces, publish, mayMove: (it) => reachable(it), toll: (id, metres) => assist.toll(id, metres), tell(kind, d) { if (signals) signals.tell(kind, d); }, markPart: (says, done) => markPart(says, (b) => { release(); done(b); })
     }, lent));
     const senses = K.createSenses(Object.assign({ itemNow, publish, bringIn, mayMove: (it) => reachable(it), tell(kind, d) { if (signals) signals.tell(kind, d); } }, lent)); // radares, barulho e quem se esconde, no mapas-sentidos.js
+    const assist = K.createAssist(Object.assign({ stairs, itemNow, faces, bringIn, mayMove: (it) => reachable(it) }, lent)); // o Assistente de combate, no mapas-assistente.js
     const blips = senses.layer();
     canvas.after(blips.node);
     const head = h('div', 'mp-head');
@@ -1485,7 +1509,7 @@
     grip.setAttribute('aria-label', 'Fechar a gaveta');
     const combat = s.camp ? h('div', 'mp-combat') : null; // os painéis da aba Combate: quem desenha é ela
     const box = h('div', 'mp-editor' + (s.camp ? ' mp-editor--camp' : ''), title, head, bar, stage, h('aside', 'mp-side', grip, sideTitle, sideTabs, body, combat, hand));
-    if (s.camp) { stage.append(s.camp.top.node); s.battle(combat); }
+    if (s.camp) { stage.append(s.camp.top.node); combat.append(...[assist.panel()].filter(Boolean)); s.battle(combat); }
 
     // A barra: os ícones são sempre os mesmos, só muda qual está aberto
     const mains = MAINS.filter((m) => (s.gm || !m.gm) && (!m.table || s.kind === 'table') && (!m.camp || s.camp));
@@ -1727,7 +1751,7 @@
       const states = s.gm && hit.k === 'door' && d && d.states ? Object.entries(d.states).filter(([state]) => state !== hit.state) : [];
       const more = (text, fn) => { const b = button(text, 'mp-menu__item mp-menu__item--more', fn); b.append(icon('right')); return b; };
       return [
-        ...(one ? bags.acts(hit).concat(stairs.acts(hit), senses.tools(hit).map((x) => [x.text, x.fn])).map(([text, fn]) => menuItem(text, fn)) : []),
+        ...(one ? bags.acts(hit).concat(stairs.acts(hit), senses.tools(hit).map((x) => [x.text, x.fn]), assist.acts(hit)).map(([text, fn]) => menuItem(text, fn)) : []),
         one && senses.more(hit).length > 0 && more('Percepção', () => fillMenu([backTo(again, 'Percepção'), ...senses.more(itemNow(hit) || hit).map(([text, fn]) => menuItem(text, fn))])),
         sizeRow(items, (i) => { change(chosen(), (it) => fitted(it, K.sizesOf(it)[i].patch)); again(); }),
         ...states.map(([state, text]) => menuItem('Deixar ' + text.toLowerCase(), () => change([hit], { state }))),
@@ -2020,7 +2044,7 @@
         const { grid } = scene;
         list.push(
           [grid.show ? 'Esconder a grade' : 'Mostrar a grade', 'casas quadrados', () => setScene({ grid: Object.assign({}, scene.grid, { show: !scene.grid.show }) }), 'room'],
-          ...vis.commands(), ...heights.commands(), ...blocks.commands(),
+          ...assist.commands(), ...vis.commands(), ...heights.commands(), ...blocks.commands(),
           ['Novo andar', 'criar piso subir em cima', () => storeys.add(1), 'up'], ['Novo subsolo', 'criar porão andar descer embaixo', () => storeys.add(-1), 'down'], ['Trazer um mapa salvo', 'juntar somar', bringMap, 'map'],
           s.kind === 'table' ? ['Salvar como mapa', 'guardar copiar', () => saveAsMap(), 'map'] : ['Abrir mesa com este mapa', 'jogar jogadores', () => openAsTable(), 'people'], ['Baixar imagem', 'exportar png foto bloco', blocks.download, 'image']
         );
@@ -2106,7 +2130,7 @@
     // O que o formulário de uma peça precisa, em qualquer painel em que ele apareça
     const formTools = (one) => ({
       change: (patch) => change([one], patch), preview: (patch) => { lift.set(one.id, Object.assign({}, one, lift.get(one.id), patch)); draw(); }, roll: publish, links, link, bags,
-      buttons: (it) => bags.acts(it).map(([text, fn]) => primary(text, fn)), camp: s.camp && s.camp.form(one), fit: fitted, unit: scene.grid.unit, areas, vis: s.gm && vis, heights, stairs, senses
+      buttons: (it) => bags.acts(it).map(([text, fn]) => primary(text, fn)), camp: s.camp && s.camp.form(one), fit: fitted, unit: scene.grid.unit, areas, vis: s.gm && vis, heights, stairs, senses, assist
     });
     const endRow = (more) => h('div', 'mp-row mp-row--btns', ghost('Duplicar', () => copies(chosen(), 1)), more, danger('Apagar', removeSelected));
 
@@ -2310,7 +2334,7 @@
         const items = M.sortedItems(cut, parts.map((f) => f.id)).filter((it) => it.k !== 'token' && it.t !== 'blip' && !K.MARKS.includes(it.t)).flatMap((it) => piecesIn([it], (x, y) => seenB(it, x, y))[0]);
         const got = M.reframe({ rows: M.within(M.emptyRows(cols, rows), M.overlay(parts.map((f) => f.rows)), inside), items }, area.w, area.h, -area.x, -area.y);
         const { name } = M.raise(parts[0], order - base);
-        return { name, level: order - base, tall: parts[0].tall, rows: got.rows, items: got.items.map((x) => M.slimItem(x, ['id', 'f', 'l', 'z', 'by', 'hidden', 'on', 'ride', 'to', 'fired', 'shut', 'saw', 'told', 'wait'])) };
+        return { name, level: order - base, tall: parts[0].tall, rows: got.rows, items: got.items.map((x) => M.slimItem(x, ['id', 'f', 'l', 'z', 'by', 'hidden', 'on', 'ride', 'to', 'fired', 'shut', 'saw', 'told', 'wait', 'walk'])) };
       }).filter((f) => f && (!f.level || f.items.length || M.paintedIn(f.rows))).sort((a, b) => Boolean(a.level) - Boolean(b.level)); // o de entrada vem primeiro
       if (!floors.some((f) => f.items.length || M.paintedIn(f.rows))) throw fail('Essa parte do mapa está vazia.');
       const data = { dark: scene.dark, back: scene.back || '', floors, sources: scene.sources };
@@ -2474,7 +2498,8 @@
       change,
       sees: (it) => s.gm || !eyes() || fog.sees(it, eyes()), // quem joga vê esta peça agora
       spots: (it) => s.gm || !eyes() || fog.sees(it, eyes(), 1) || across(it), // ou, de um token, ao menos o vulto
-      turned() { areas.turn(); senses.turn(); }, // a vez passou, ou a rodada
+      assist,
+      turned() { areas.turn(); senses.turn(); assist.turned(); }, // a vez passou, ou a rodada
       bringIn,
       drop(it) { if (itemNow(it)) commit([itemOp(itemNow(it), null)], true); }, // o token foi para outro mapa
       flash(it, bring) { // bring: se a peça está fora da vista, a tela vai até ela

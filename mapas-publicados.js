@@ -90,7 +90,7 @@
   const PLACE = ['id', 'f', 'l', 'z', 'x', 'y', 'rot', 'hidden'];
   const FIGURE = ['k', 'name', 'cat', 'size', 'color', 'look', 'dye', 'species', 'bare', 'emoji'];
   const DRAWN = ['line', 'rect', 'circle', 'text'];
-  const PLAYED = ['by', 'note', 'opens', 'wait', 'saw', 'told', 'at', 'fired', 'shut']; // o que é de quem mestra ou do jogo que aconteceu nele
+  const PLAYED = ['by', 'note', 'opens', 'wait', 'saw', 'told', 'at', 'fired', 'shut', 'walk']; // o que é de quem mestra ou do jogo que aconteceu nele
   /* O mapa como vai ao ar: { scene, left }. left são as imagens de fora, que ficam com a pessoa, com o lugar de cada uma:
      { name, ref, f: andar, id: peça } */
   function clean(scene) {

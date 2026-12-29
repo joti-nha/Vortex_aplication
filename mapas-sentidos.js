@@ -7,7 +7,7 @@
    what: o que se ouviu, ids: as fichas que recebem (sem isso, o grupo), n: quantas rodadas dura (sem isso, até quem mestra apagar),
    rd e of: a rodada e o turno de que elas contam, u: muda a cada uso }. h é onde estão os pés, em metros a contar do Térreo, e um número no fim
    diz quantos objetos há ali.
-   Quem se esconde guarda hide: { n: a dificuldade para achar, found: as fichas que passaram no teste }.
+   Quem se esconde guarda hide: { n: a dificuldade para achar, found: as fichas que passaram no teste e os tokens das criaturas que passaram }.
    Um token que quem mestra escondeu só existe no aparelho dele: é lá que se decide se um radar o mostra.
    Índice: 1 O que cada radar pega · 2 Os sinais · 3 Usar um radar · 4 Barulho · 5 Esconder e perceber · 6 O nome para os outros
            7 Menu e painéis · 8 No mapa
@@ -309,13 +309,15 @@
     function reveal(token, total, mine) {
       const near = (it) => rivals(it, token) && fog.clear(token, it);
       const got = tokens().filter((it) => it.hide && !veiled(it) && total >= it.hide.n && near(it));
-      const ids = heirs(token);
-      if (!ids.length) {
-        if (gm) areas.card([bold(token), ' tirou ' + total + ' em Perceber e ' + (got.length ? 'achou ' + listed(got.map(nameOf)) : 'não achou ninguém') + '.'], [], 'rx' + token.id, 'mp-event--calm');
-        return;
-      }
+      const foe = !heirs(token).length;
+      if (foe && !gm) return;
+      const ids = foe ? [token.id] : heirs(token);
       const news = got.filter((it) => !ids.every((id) => (it.hide.found || []).includes(id)));
       if (news.length) ed.change(news, (it) => ({ hide: Object.assign({}, it.hide, { found: Array.from(new Set((it.hide.found || []).concat(ids))) }) }), true);
+      if (foe) {
+        areas.card([bold(token), ' tirou ' + total + ' em Perceber e ' + (got.length ? 'achou ' + listed(got.map(nameOf)) : 'não achou ninguém') + '.'], [], 'rx' + token.id, 'mp-event--calm');
+        return;
+      }
       if (mine) ctx.toast(news.length ? (news.length > 1 ? 'Você achou alguns escondidos: ' : 'Você achou ') + listed(news.map(openName)) + '.' : 'Você não percebeu nada de novo.');
       if (!gm) { ed.tell('seek', { token: token.id, total }); return; }
       const kept = total >= DC ? tokens().filter((it) => it.hidden && metresOf(token, it) <= 30 && near(it)) : [];

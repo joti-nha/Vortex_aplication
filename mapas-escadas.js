@@ -48,10 +48,13 @@
   }
   const cellsOf = (it, ring) => cellsIn(M.boundsOf(it), ring || 0);
   const boxAt = (size, p) => ({ x: p.x - size / 2, y: p.y - size / 2, w: size, h: size });
+  // Se um token deste tamanho, posto em p, fica por cima de outro
+  const touches = (size, p, q) => Math.max(Math.abs(p.x - q.x), Math.abs(p.y - q.y)) < (size + (q.size || 1)) / 2 - 0.05;
 
   /* ed: o que o editor empresta, o mesmo do painel Visibilidade (mapas-visibilidade.js), com bags: quem alcança uma peça (mapas-recipientes.js),
      itemNow, mayMove(token): se esta pessoa mexe nele, halted(tokens): por que eles não andam agora, faces(token, dx, dy): para onde um boneco
-     se vira, markPart(aviso, fn), publish(rolagem, nome, token): mostra a todos, e tell(tipo, dados): manda um sinal */
+     se vira, markPart(aviso, fn), publish(rolagem, nome, token): mostra a todos, tell(tipo, dados): manda um sinal, e toll(id, metros): quanto do
+     deslocamento a próxima mudança de um token gasta (mapas-assistente.js) */
   function createStairs(ed) {
     const { gm, live, links, fog, areas, bags } = ed;
     const level = (it) => ed.order(it.f);
@@ -160,8 +163,6 @@
       const { x, y } = best || M.snap(grid, door[0] + 0.5, door[1] + 0.5, size, size); // sem lugar nenhum: em cima da peça mesmo
       return { x, y, f: (M.landing(sc, Math.floor(x), Math.floor(y), goal.order, true) || M.ground(sc)).id };
     }
-    // Se um token deste tamanho, posto em p, fica por cima de outro
-    const touches = (size, p, q) => Math.max(Math.abs(p.x - q.x), Math.abs(p.y - q.y)) < (size + (q.size || 1)) / 2 - 0.05;
     // Quantos metros um token sobe (ou desce, negativo) até o destino
     const riseOf = (token, goal) => A.riseTo(ed.scene(), token, Object.assign({}, token, { up: undefined }, seat(token, goal, [])));
 
@@ -195,6 +196,7 @@
       const rise = A.riseTo(sc, list[0], gone[0]);
       const away = goal.order !== level(list[0]);
       if (!goal.drop) list.forEach((q) => calm.add(q.id));
+      list.forEach((q) => ed.toll(q.id, goal.drop ? unit() : kind.lift ? (links.who(q) || {}).move || 0 : Math.max(1, A.costOf(sc, rise)) * unit()));
       ed.commit(ops.concat(lid && lid.state === 'closed' ? ed.itemOp(lid, { state: 'open' }) : []));
       if (gm) ed.choose(list[0].id); // a vista vai junto. A de quem joga já segue o token, e as alças dele ficariam por cima da peça
       if (goal.drop) return;
@@ -249,7 +251,7 @@
     /* ---------- 5. SALTAR E EMPURRAR ----------
        Os lugares possíveis ficam pintados no mapa, e um toque escolhe um deles.
        aim: { id: de quem é, card: o cartão no alto do mapa, make(token): Map(casa: lugar), why(token, x, y): por que uma casa não serve, go(token, lugar) }
-       Um lugar: { x, y, f, at: a casa, soft: aparece mais fraco, fall: de quantos metros é a queda, says } */
+       Um lugar: { x, y, f, at: a casa, soft: aparece mais fraco, fall: de quantos metros é a queda, hot: aparece em vermelho, says } */
     let aim = null;
     const aiming = () => Boolean(aim) && aim.card.isConnected;
     function cancel() { // devolve se havia o que cancelar
@@ -344,6 +346,7 @@
         },
         why: (now, x, y) => { const q = leapFrom(now, jump)(x, y); return typeof q === 'string' ? q : ''; },
         go(now, q) {
+          ed.toll(now.id, A.costOf(ed.scene(), q.metres) * unit());
           goTo(now, q);
           ctx.toast(nameOf(now) + ' saltou ' + A.text(q.metres) + '. Gasta ' + ctx.plural(A.costOf(ed.scene(), q.metres), 'casa', 'casas') + ' de deslocamento' + (q.soft ? ', depois de 3 m de corrida' : '') + '.');
         }
@@ -376,7 +379,7 @@
     // metres: quanto o empurrão leva; by: quem empurrou, se veio de uma manobra
     function push(token, metres, by) {
       const n = Math.max(1, Math.round(metres / unit()));
-      const go = (now, q) => { goTo(now, q); ctx.toast(nameOf(now) + ' foi empurrado ' + A.text(q.metres) + '.'); };
+      const go = (now, q) => { ed.toll(now.id, 0); goTo(now, q); ctx.toast(nameOf(now) + ' foi empurrado ' + A.text(q.metres) + '.'); };
       const other = (d) => ghost((d < 0 ? '– ' : '+ ') + A.text(unit()), () => push(ed.itemNow(token) || token, (n + d) * unit(), by));
       const away = by && DIRS.map((q) => [q, (q[0] * (token.x - by.x) + q[1] * (token.y - by.y)) / Math.hypot(...q)]).sort((a, b) => b[1] - a[1])[0][0];
       const back = away && primary('Para longe de ' + nameOf(by), () => { const now = ed.itemNow(token); const stop = now && pushWay(now, away, n).pop(); if (!stop) throw fail('Desse lado não há para onde ir.'); go(now, stop); });
@@ -422,7 +425,8 @@
         const now = ed.itemNow(token);
         if (!now || now.x !== token.x || now.y !== token.y) throw fail(nameOf(token) + ' já saiu de lá.');
         calm.add(token.id);
-        ed.commit([ed.itemOp(now, { x: back.x, y: back.y, f: back.f, up: back.up })]);
+        ed.toll(token.id, 0);
+        ed.commit([ed.itemOp(now, { x: back.x, y: back.y, f: back.f, up: back.up, walk: back.walk })]);
       };
       const card = areas.card([bold(token), ' caiu ' + A.text(metres) + '. São ' + A.fallDice(metres) + 'd6 de impacto.'], [primary('Rolar a queda', () => rollFall(token.id, metres)), gm ? ghost('Não caiu', () => {}) : ghost('Voltar', undo)], 'fall' + token.id);
       if (gm) setTimeout(() => card.remove(), 20000); else ed.tell('fall', { token: token.id, metres });
@@ -531,7 +535,7 @@
         c.save();
         c.lineWidth = 1.5 * px;
         list.forEach((q) => {
-          const color = q.fall ? DROP : GO;
+          const color = q.fall || q.hot ? DROP : GO;
           c.fillStyle = 'rgba(' + color + ', ' + (q === over ? 0.6 : q.soft ? 0.18 : 0.38) + ')';
           c.fillRect(q.at[0], q.at[1], 1, 1);
           c.strokeStyle = 'rgba(' + color + ', ' + (q.soft ? 0.3 : 0.75) + ')';
@@ -556,10 +560,10 @@
     }
 
     return {
-      usable, use, acts, form, badge, draw, tap, aiming, cancel, push, drop, look, heard,
+      usable, use, acts, form, badge, draw, tap, aiming, cancel, push, drop, look, heard, startAim, keep,
       moved(ids) { ids.forEach((id) => hands.add(id)); }, hush() { quiet = true; }, safe(id) { calm.add(id); }
     };
   }
 
-  Object.assign(K, { createStairs });
+  Object.assign(K, { createStairs, cellsIn, boxAt, touches, TALL });
 })();

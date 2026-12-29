@@ -46,7 +46,7 @@
   const M = window.VORTEX_MAPAS_MOTOR;
   const B = window.VORTEX_MAPAS_BANCO;
   const { clamp } = M;
-  const PARTS = ['mapas-arte.js', 'mapas-terreno.js', 'mapas-pecas.js', 'mapas-encaixe.js', 'mapas-tokens.js', 'mapas-altura.js', 'mapas-prancheta.js', 'mapas-geradores.js', 'mapas-prontos.js', 'mapas-construcoes.js', 'mapas-busca.js', 'mapas-medidas.js', 'mapas-andares.js', 'mapas-blocos.js', 'mapas-camadas.js', 'mapas-alcas.js', 'mapas-imagens.js', 'mapas-novo.js', 'mapas-publicados.js', 'mapas-mesa.js', 'mapas-campanha.js', 'mapas-fichas.js', 'mapas-recipientes.js', 'mapas-sinais.js', 'mapas-visao.js', 'mapas-nevoa.js', 'mapas-areas.js', 'mapas-pinceis.js', 'mapas-visibilidade.js', 'mapas-relevo.js', 'mapas-escadas.js', 'mapas-sentidos.js', 'mapas-editor.js'];
+  const PARTS = ['mapas-arte.js', 'mapas-terreno.js', 'mapas-pecas.js', 'mapas-encaixe.js', 'mapas-tokens.js', 'mapas-altura.js', 'mapas-prancheta.js', 'mapas-geradores.js', 'mapas-prontos.js', 'mapas-construcoes.js', 'mapas-busca.js', 'mapas-medidas.js', 'mapas-andares.js', 'mapas-blocos.js', 'mapas-camadas.js', 'mapas-alcas.js', 'mapas-imagens.js', 'mapas-novo.js', 'mapas-publicados.js', 'mapas-mesa.js', 'mapas-campanha.js', 'mapas-fichas.js', 'mapas-recipientes.js', 'mapas-sinais.js', 'mapas-visao.js', 'mapas-nevoa.js', 'mapas-areas.js', 'mapas-pinceis.js', 'mapas-visibilidade.js', 'mapas-relevo.js', 'mapas-escadas.js', 'mapas-sentidos.js', 'mapas-assistente.js', 'mapas-editor.js'];
   const VERSION = document.currentScript.src.split('?')[1] || ''; // o mesmo ?v= da página
   let ctx = null; // utilitários do site
   let h = null;
@@ -98,6 +98,9 @@
     zone: 'M4 8V4h4M16 4h4v4M20 16v4h-4M8 20H4v-4M12 8a4 4 0 1 0 .01 0z', cone: 'M4 12L18 5a8.5 8.5 0 0 1 0 14z', lasso: 'M12 4.5c5 0 8.5 2.2 8.5 5s-3.5 5-8.5 5-8.5-2.2-8.5-5 3.5-5 8.5-5zM8 14.1c-1.5.9-1.5 2.9.2 3.4 1.6.4 2.6 1.4 1.8 3.4', bell: 'M6 16.5V11a6 6 0 0 1 12 0v5.5l1.5 2h-15zM10 21.5h4',
     flame: 'M12 3c.6 3.2 5 5.2 5 10a5 5 0 0 1-10 0c0-2 1-3.2 2-4.2.3 1.4 1 2 1.6 2.2C10.2 8 10.6 5 12 3z', rough: 'M3 17l3.5-5 3 3L13 8l3.5 6 2-2.5L21 17zM3 20.5h18', exit: 'M13 4h6v16h-6M3 12h11M10.5 8.5L14 12l-3.5 3.5', text: 'M5 5h14v11h-9l-4 4v-4H5zM8.5 9h7M8.5 12h5', camera: 'M3 8h11v8H3zM14 11l6-3v8l-6-3', key: 'M8 10.5a4 4 0 1 0 .01 0zM11.5 14.5L20 14.5M17 14.5v3.5M20 14.5v2.5', split: 'M4 5h16v14H4zM12 5v14',
     height: 'M4 20.5h16M9 20.5v-8h11v8M5 16V4.5M2.8 6.8L5 4.5l2.2 2.3', roof: 'M2.5 12L12 4.5 21.5 12M5.5 10v9.5h13V10', jump: 'M4 19c0-8 4-12 8-12s6 3 7 8M15.5 12l3.5 3.5 2.5-4M3 19h3',
+    steps: 'M5 17a2 2 0 1 0 .01 0zM5 17v-3a3.5 3.5 0 0 1 3.5-3.5h5A3.5 3.5 0 0 0 17 7V3.5M13.7 6.8L17 3.5l3.3 3.3', range: 'M3 12h18M3 7.5v9M21 7.5v9M7.5 10v4M12 9v6M16.5 10v4', shield: 'M12 3l7.5 2.8v5.4c0 4.7-3 8-7.5 9.8-4.5-1.8-7.5-5.1-7.5-9.8V5.8z',
+    blast: 'M12 2.5l1.9 4.9 4.8-2.1-2.1 4.8 4.9 1.9-4.9 1.9 2.1 4.8-4.8-2.1L12 21.5l-1.9-4.9-4.8 2.1 2.1-4.8L2.5 12l4.9-1.9-2.1-4.8 4.8 2.1z', flank: 'M12 9a3 3 0 1 0 .01 0zM2 12h5.5M5 9.5L7.5 12 5 14.5M22 12h-5.5M19 9.5L16.5 12l2.5 2.5', react: 'M13 2.5L5.5 13H11l-1.5 8.5L18 10.5h-5.5z',
+    cover0: 'M12 3a3 3 0 1 0 .01 0zM6.5 21v-4.5a5.5 5.5 0 0 1 11 0V21', cover1: 'M12 3a3 3 0 1 0 .01 0zM6.5 15.5a5.5 5.5 0 0 1 11 0M3 16.5h18V21H3zM10 16.5V21', cover2: 'M12 3a3 3 0 1 0 .01 0zM3 11.5h18V21H3zM3 16.2h18M9 11.5v4.7M15 16.2V21', cover3: 'M3 3h18v18H3zM3 9h18M3 15h18M9 3v6M15 9v6M9 15v6',
     radar: 'M12 12l6-6M12 3.5a8.5 8.5 0 1 0 8.5 8.5M12 7.5a4.5 4.5 0 1 0 4.5 4.5M12 12h.01', sound: 'M4 10v4h3.5L12 18V6L7.5 10zM15.5 9.5a3.6 3.6 0 0 1 0 5M18 7a7 7 0 0 1 0 10', torch: 'M8 7.5h8v2.6l-1.8 3v6.4a1.5 1.5 0 0 1-1.5 1.5h-1.4a1.5 1.5 0 0 1-1.5-1.5v-6.4L8 10.1zM8 10h8M12 14.5v1.8M12 4.5V2.5M7.6 5L6.3 3.5M16.4 5l1.3-1.5'
   };
   const strokes = new Map(); // os mesmos ícones, desenhados no mapa
@@ -441,12 +444,13 @@
       ];
       const rec = o.links && o.links.who(it);
       const own = o.links && (it.char || (it.foe && rec && !rec.gone)); // os números são os da ficha ou os da arena
-      const moves = (o.stairs ? o.stairs.acts(it) : []).concat(o.senses ? o.senses.tools(it).map((x) => [x.text, x.fn]) : []);
+      const moves = (o.stairs ? o.stairs.acts(it) : []).concat(o.senses ? o.senses.tools(it).map((x) => [x.text, x.fn]) : [], o.assist ? o.assist.acts(it) : []);
       return [
         ...(own ? kit.sheetForm(it, o).concat(o.camp || []) : (o.camp || []).concat([field('Nome', textInput(it.name, (v) => o.change({ name: v }))), o.links && row(ghost('Ligar a uma ficha', () => kit.linkTo(it, o)))])),
         own && h('h3', 'mp-sub', 'No mapa'),
         row(field('Tipo', select(B.CATEGORIES.map((c) => [c, c]), it.cat || 'Aliado', (v) => o.change((now) => Object.assign({ cat: v }, Object.values(B.TEAM).includes(now.color) && { color: B.TEAM[v] })))), field('Cor', colorInput(it.color || '#2b7896', (v) => o.change({ color: v })))),
         ...kit.sizeForm(it, o),
+        ...(o.assist ? o.assist.form(it) : []),
         ...(o.heights ? o.heights.form(it, o) : []),
         moves.length > 0 && row(...moves.map(([text, fn]) => ghost(text, fn))),
         ...face,
