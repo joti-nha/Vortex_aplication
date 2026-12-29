@@ -99,6 +99,7 @@
     const picture = (ref) => ref && ref.indexOf('char:') !== 0 && ref.indexOf('item:') !== 0;
     function token(it) {
       if (it.char || it.foe || it.cat === 'Aliado') return null; // personagem
+      if (it.mask) return token(Object.assign({}, it, { name: it.mask, mask: undefined })); // o nome verdadeiro é segredo
       const known = it.creature && ctx.search.official().find((e) => e.id === it.creature);
       if (known) return Object.assign(F.creatureItem(known), some(it, PLACE), { size: it.size }); // a criatura do site vai como ela é lá
       if (picture(it.img)) left.push({ name: it.name || 'Token', ref: it.img, f: it.f, id: it.id });

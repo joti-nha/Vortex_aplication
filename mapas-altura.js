@@ -221,8 +221,9 @@
   const lidsFor = (scene, order) => roofsOf(scene).filter((it) => { const f = floorOf(scene, it.f); return !M.isHidden(scene, f) && (order < 0 ? f.order === order : f.order >= 0); });
   const crownOf = (scene, it) => { const f = floorOf(scene, it.f); return baseOf(scene, f) + tallness(f); }; // a que altura um teto fica
   const under = (scene, p) => { const all = roofsAt(scene, orderOf(scene, p.f), p.x, p.y); if (!all.length) return all; const { feet } = feetOf(scene, p); return all.filter((it) => feet < crownOf(scene, it) - 0.01); }; // os tetos que estão em cima de um token
-  // Se um teto corta a linha de a até b, os dois { x, y, z }, com z em metros a contar do Térreo
-  const roofCuts = (scene, a, b) => roofsOf(scene).some((it) => {
+  // Se um teto corta a linha de a até b, os dois { x, y, z }, com z em metros a contar do Térreo. pass(teto): os que ela atravessa
+  const roofCuts = (scene, a, b, pass) => roofsOf(scene).some((it) => {
+    if (pass && pass(it)) return false;
     const at = crownOf(scene, it);
     if ((a.z < at) === (b.z < at) || M.isHidden(scene, floorOf(scene, it.f))) return false;
     const k = (at - a.z) / (b.z - a.z);

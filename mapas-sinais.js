@@ -170,7 +170,7 @@
       const [p, a, b] = [d.p, d.a, d.b].map((q) => point(q, 1));
       if (kind === 'ping' && p) show(id, kind, Object.assign(about, { p }));
       else if (kind === 'view' && p) o.gather(p, order);
-      else if (['text', 'pass', 'ask', 'fall'].includes(kind)) {
+      else if (['text', 'pass', 'ask', 'fall', 'radar', 'seek'].includes(kind)) {
         const spot = d.dest && point([d.dest.x, d.dest.y], 1);
         o.heard(kind, Object.assign({}, d, { dest: spot ? Object.assign({ f: d.dest.f }, spot) : null }));
       }

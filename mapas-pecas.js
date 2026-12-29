@@ -396,7 +396,7 @@
   /* ---------- 14. DADOS DE JOGO, DE BUSCA E DE ANIMAÇÃO ----------
      cover: cobertura que o objeto dá (0 nenhuma, 1 parcial, 2 meia, 3 completa) · block: barra o passo · holds: guarda itens
      words: outros nomes pelos quais alguém procuraria a peça · anim: como ela se mexe (MOTION, em mapas-arte.js)
-     high: a altura em metros · step: dá para ficar em cima dela
+     high: a altura em metros · step: dá para ficar em cima dela · warm: solta calor · power: funciona com eletricidade (os radares, em mapas-sentidos.js)
      Quem não está nas listas segue a altura (up): rente ao chão não cobre nem barra, móvel dá meia cobertura e o que
      barra a visão (tall) dá cobertura completa.
      long: por onde a peça também estica sem repetir nada: x, de um lado ao outro; y, da frente ao fundo · many: desenhada maior, ela sai repetida */
@@ -437,6 +437,8 @@
     4: 'torre-vigia'
   };
   const HIGHS = { 1: 'cadeira cadeira-rodas banqueta poltrona cone lixeira hidrante mala vaso-sanitario arbusto moto', 2: 'biombo planta tela painel-eletrico', 2.5: 'acampamento guindaste', 3: 'estatua tenda arvore arvore-seca poste semaforo antena camera neon', 4: 'pilar comporta escora' }; // em que não dá
+  const WARM = 'fogueira barril-chamas braseiro tocha solda gerador nucleo';
+  const POWERED = 'tanque microscopio centrifuga criogenica braco-robotico contencao monitor estacao-medica tomografo cadeira-implante mesa-cirurgica mesa-computador bebedouro impressora mesa-reuniao tela terminal rack console painel-eletrico gerador antena camera holoprojetor nucleo catraca barraca-comida venda neon semaforo ponto-onibus bomba-combustivel geladeira televisao jukebox capsula-dormir bebidas maquina-lavar esteira prensa exaustor portal lampada emergencia poste holofote lanterna';
   const listed = (text) => new Set(text.split(' '));
   const [none, partial, pass, holds] = [COVER[0], COVER[1], PASS, HOLDS].map(listed);
   ART.PIECES.biombo.tall = true; // é para isso que ele serve
@@ -451,6 +453,8 @@
   Object.entries(MOVES).forEach(([kind, list]) => listed(list).forEach((id) => { ART.PIECES[id].anim = kind; }));
   Object.entries(LONG).forEach(([way, list]) => listed(list).forEach((id) => { ART.PIECES[id].long = way; }));
   listed(MANY).forEach((id) => { ART.PIECES[id].many = true; });
+  listed(WARM).forEach((id) => { ART.PIECES[id].warm = true; });
+  listed(POWERED).forEach((id) => { ART.PIECES[id].power = true; });
   Object.assign(ART.DOORS.escada, { long: 'xy' });
   Object.assign(ART.DOORS['escada-mao'], { long: 'y' });
   Object.assign(ART.DOORS.buraco, { long: 'xy' });

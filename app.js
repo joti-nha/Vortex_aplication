@@ -2971,7 +2971,7 @@ const FIREBASE_CONFIG = {
 
   /* ---------- Mapas (mapas.js) ---------- */
   /* O que uma ficha leva para o mapa. radars: os radares que funcionam, 'radio', 'heat', 'sonar' e 'field' · torch e hush: se uma arma dela tem
-     lanterna e silenciador · leap: quantas vezes o salto rende · land: o que ela faz com uma queda, 'half' para as pernas de salto, que cortam
+     lanterna e silenciador · power: se ela leva algo eletrônico, como um núcleo ou um implante · leap: quantas vezes o salto rende · land: o que ela faz com uma queda, 'half' para as pernas de salto, que cortam
      o dano pela metade quando ela cai de pé, e 'paws' para Patas leves */
   const RADARS = { radiodeteccao: 'radio', termico: 'heat', sonar: 'sonar', eletromagnetico: 'field' };
   function mapGear(s) {
@@ -2982,7 +2982,7 @@ const FIREBASE_CONFIG = {
     const accs = worn.flatMap(accsOf).map((x) => nameKey(x.name));
     const paws = racialLines(specimenVals(s)).concat(s.powers).some((t) => nameKey(t.name) === 'patas leves');
     const legs = live.some((i) => nameKey(i.name) === 'pernas de salto');
-    return { radars: Object.keys(RADARS).filter((k) => all || names.includes(k)).map((k) => RADARS[k]), torch: accs.includes('lanterna'), hush: accs.includes('silenciador'), leap: paws || legs ? 2 : 1, land: paws ? 'paws' : legs ? 'half' : '' };
+    return { radars: Object.keys(RADARS).filter((k) => all || names.includes(k)).map((k) => RADARS[k]), torch: accs.includes('lanterna'), hush: accs.includes('silenciador'), power: hasCore(s) || worn.some((i) => i.kind === 'protese-modulo'), leap: paws || legs ? 2 : 1, land: paws ? 'paws' : legs ? 'half' : '' };
   }
   /* A ficha do jeito que os mapas usam: um token mostra as barras, a Defesa e o deslocamento dela, e o que muda nele é
      gravado na ficha. open(c) recebe a ficha como vem do banco; as outras, o id dela */
@@ -16022,7 +16022,7 @@ const FIREBASE_CONFIG = {
     }
     const blind = hasTag(atkId, 'Cego') ? 'Cego' : hasTag(atkId, 'Ofuscado') ? 'Ofuscado' : '';
     const loud = who.foe && !arm ? ranged && st.mode !== 'Tecnológico' : isGun(arm) || Boolean(st.gren); // tiro e explosão se ouvem de longe
-    const event = { kind: 'attack', by: atkId, loud, hush: Boolean(arm) && accsOf(arm).some((x) => nameKey(x.name) === 'silenciador') };
+    const event = Object.assign({ kind: 'attack', by: atkId, loud, hush: Boolean(arm) && accsOf(arm).some((x) => nameKey(x.name) === 'silenciador') }, st.gren && { at: list[0].id }); // at: a explosão se ouve de onde ela acontece
     if (blind) {
       const d4 = randInt(4);
       const miss = blind === 'Cego' || ranged ? d4 <= 2 : d4 <= 1;
@@ -18659,6 +18659,13 @@ const FIREBASE_CONFIG = {
       addFoe: (id, make) => (line = line.catch(() => {}).then(() => db.addFoe(camp.id, make(), id))),
       removeFoe: (id) => db.removeFoe(camp.id, id),
       async markFoe(id, map) { const f = foes.find((x) => x.id === id); if (f && f.map !== map) await db.updateFoe(camp.id, id, { map }); }, // em que mapa ele está: é onde o saque dele fica
+      async renameFoe(id, name) { // na arena e na ordem do combate
+        await db.updateFoe(camp.id, id, { name });
+        if (!sceneOn() || !scene.order.some((o) => o.id === 'foe:' + id)) return;
+        const next = sceneBase();
+        next.order.find((o) => o.id === 'foe:' + id).name = name;
+        await saveScene(next);
+      },
       // lojas, armazéns e saques que uma peça do mapa abre
       stalls: () => shops.map((x) => 'shop:' + x.id).concat(vaults.filter((x) => x.approved).map((x) => 'vault:' + x.id), loot.filter((x) => !x.fallenId).map((x) => 'loot:' + x.id)),
       stall(ref) { const found = stallOf(ref); return found ? { name: found.x.name, mark: STALLS[found.kind].mark(found.x) } : null; },

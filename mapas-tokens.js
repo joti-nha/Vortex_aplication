@@ -219,6 +219,8 @@
     } }
   });
 
+  // robot: é uma máquina, sem o calor de quem está vivo (os radares, em mapas-sentidos.js)
+  Object.values(FIGURES).filter((d) => d.grp === 'Máquinas' || d.species === 'Robô' || ['drone', 'mecha'].includes(d.id)).forEach((d) => { d.robot = true; });
   ART.FIGURES = FIGURES;
   ART.DYES = { roupa: 'Roupa', cabelo: 'Cabelo', pele: 'Pele', massa: 'Massa', metal: 'Metal', olhos: 'Olhos', luz: 'Luz' }; // nome de cada parte que troca de cor
 })();

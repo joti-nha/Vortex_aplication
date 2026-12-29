@@ -43,7 +43,7 @@
       if (seen.has(it)) return seen.get(it);
       const layers = layersOf(p);
       const rec = {
-        sheet: p.sheet, name: p.name, species: p.species, face: p.img, img: it.foe && it.img ? '' : p.img, layers, bars: K.barsOf(layers), def: p.def, note: p.note, move: p.move, body: p.body, gear: p.gear, tests: p.tests,
+        sheet: p.sheet, name: it.mask ? it.name : p.name, species: p.species, face: p.img, img: it.foe && it.img ? '' : p.img, layers, bars: K.barsOf(layers), def: p.def, note: p.note, move: p.move, body: p.body, gear: p.gear, tests: p.tests,
         state: K.STATE[p.state], down: Boolean(p.state), tags: p.tags, marks: p.tags.map((t) => K.shortOf(t.n)), turn: p.turn,
         color: p.team && p.team.color, cuts: p.team ? CUTS[p.team.at % CUTS.length] : undefined, says: p.team ? 'Time ' + p.team.name : 'Fora do combate'
       };
@@ -88,7 +88,7 @@
       const id = B.newId();
       const base = foe && foe.name.replace(/ \d+$/, '');
       arriving.set(id, {
-        e: foe && { id: foe.npcId, values: foe.values, thumb: foe.thumb }, name: foe ? (C.named(base) ? base : foe.name) : it.name,
+        e: foe && { id: foe.npcId, values: foe.values, thumb: foe.thumb }, name: foe ? (C.named(base) ? base : foe.name) : it.mask || it.name,
         cur: foe ? {} : Object.fromEntries((it.bars || []).filter((b) => LAYERS[b.name] && b.now !== b.max).map((b) => [LAYERS[b.name], b.now])),
         was: Object.fromEntries(OWN.map((key) => [key, it[key]]))
       });
@@ -192,6 +192,7 @@
 
     const cast = {
       gm: C.gm, keyOf, who, bump, hurt, fresh, adjust, after, moved, missing, touch, aside, opens, stallForm, otherMaps, send,
+      rename: (it, name) => run(C.renameFoe)(it.foe, name), // o nome que todos leem na arena
       turn: C.turn,
       mapName: (id) => (otherMaps().find((m) => m[0] === id) || [])[1] || '',
       self: () => (C.gm ? 'Mestre' : (C.people().get('chr:' + C.playing()) || {}).name), // como os outros veem quem está aqui

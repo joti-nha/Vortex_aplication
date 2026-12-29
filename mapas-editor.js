@@ -242,7 +242,7 @@
       const had = selected.size;
       if (had) { const here = atHand(); selected = new Set(chosen().filter(here).map((it) => it.id)); }
       links.follow(scene.items);
-      Promise.resolve().then(() => { if (!off.signal.aborted) { areas.look(); stairs.look(); } }); // depois que esta mudança terminar: uma área pode mudar o mapa também
+      Promise.resolve().then(() => { if (!off.signal.aborted) { areas.look(); stairs.look(); senses.look(); } }); // depois que esta mudança terminar: uma área pode mudar o mapa também
       explore();
       if (s.camp) s.camp.moved();
       bags.refresh();
@@ -309,6 +309,7 @@
       const list = (key === 'before' ? ops.slice().reverse() : ops).map((op) => Object.assign({}, op, { before: key === 'before' ? op.after : op.before, after: op.t === 'item' ? keepBag(op[key]) : op[key] }));
       areas.hush();
       stairs.hush();
+      senses.hush();
       apply(list, 'after');
       send(list);
       fog.moved(list);
@@ -464,7 +465,7 @@
     const signals = s.live && K.createSignals({ // apontar, régua, traço rápido e reunir a vista, no mapas-sinais.js
       live: s.live, me: s.me, gm: s.gm, name: () => (s.camp && s.camp.self()) || ctx.profile().name || (s.gm ? 'Mestre' : 'Alguém'), measure,
       order: () => floor().order, floorName: (order) => (M.heights(scene).find((q) => q.order === order) || { name: 'outro andar' }).name,
-      edges, look: lookAt, gather: gathered, heard(kind, d) { areas.heard(kind, d); stairs.heard(kind, d); }
+      edges, look: lookAt, gather: gathered, heard(kind, d) { areas.heard(kind, d); stairs.heard(kind, d); senses.heard(kind, d); }
     });
 
     /* ---------- 3. VISTA E DESENHO ---------- */
@@ -616,6 +617,7 @@
         label(c, px, measure(a, b), b.x, b.y);
       }
       if (signals) signals.place(view, w, hh);
+      blips.place(view, eyes(), floor().order);
       if (fact) placeFact(w, hh);
     }
     // Um ponto da régua: o token que a pessoa vê ali ou o chão da casa. null se ela não conhece o lugar. order: a altura em que ele está
@@ -903,6 +905,8 @@
     function hideFact() { if (!fact) return; clearTimeout(fact.timer); fact.node.remove(); fact = null; }
     function factAt(p) { // [nome, o que faz]
       const [x, y] = [Math.floor(p.x), Math.floor(p.y)];
+      const blip = senses.at(p, eyes(), floor().order, slack());
+      if (blip) return blip;
       if (eyes() && !fog.knows(eyes(), floor().order, x, y)) return ['', []];
       const zone = areas.at(x, y, floor().order, eyes());
       if (zone) return zone;
@@ -1227,7 +1231,7 @@
     // Numa campanha, o mestre pode deixar cada um andar só na própria vez
     const halted = (items) => (!s.gm && s.camp && (scene.play || {}).turn && items.some((it) => it.k === 'token') ? s.camp.halted() : '');
     // Um boneco, e quem só enxerga para um lado, vira para onde anda
-    const faces = (it, dx, dy) => ((it.look || (it.k === 'token' && it.eye && it.eye.span)) && Math.hypot(dx, dy) > 0.3 ? { rot: M.facing(dx, dy) } : null);
+    const faces = (it, dx, dy) => ((it.look || (it.k === 'token' && (it.torch || (it.eye && it.eye.span)))) && Math.hypot(dx, dy) > 0.3 ? { rot: M.facing(dx, dy) } : null);
     function walk(it, dx, dy) {
       const cells = it.k === 'area' ? Math.round : (v) => v;
       const to = Object.assign({}, it, { x: cells(it.x + dx), y: cells(it.y + dy) }, faces(it, dx, dy));
@@ -1426,7 +1430,7 @@
     const areas = K.createAreas({ // fumaça, perigo, alarme, passagem e texto, no mapas-areas.js
       gm: s.gm, live: s.live, camp: s.camp, links, fog, node: stage, scene: () => scene, order: (id) => (floorBy(id) || {}).order, floorId: () => floorId, floorName: (id) => floorTitle(floorBy(id)),
       commit, change, itemOp, newOp, open: (text, order) => vis.open(text, order), tell(kind, d) { if (signals) signals.tell(kind, d); }, show: (it) => choose(it.id), refresh: () => renderPanel(true),
-      safe: (id) => stairs.safe(id), markPart: (says, done) => markPart(says, (b) => { release(); done(b); })
+      safe: (id) => stairs.safe(id), passed: (n) => senses.round(n), markPart: (says, done) => markPart(says, (b) => { release(); done(b); })
     });
     const lent = { // o que os painéis de Visibilidade e de Altura e as escadas usam daqui
       gm: s.gm, live: s.live, camp: s.camp, me: s.me, links, fog, areas, getImage, stage, scene: () => scene, floor, order: (id) => (floorBy(id) || {}).order, ofLevel, onLevel, lamps: lampsOf,
@@ -1434,19 +1438,23 @@
       hit: (p) => pick(p, true, slack(), (it) => it.k === 'door' || it.k === 'wall'), chosen, choose, shown: (it) => lift.get(it.id) || it, formTools: (it) => formTools(it), ending: () => endRow(),
       tool: () => tool, setTool, release, openMain, main: () => main, showDrawer, wide: () => wide.matches, goFloor, label, metres: (cells) => K.metres(cells, scene.grid.unit) + ' m',
       redraw: () => draw(), refresh, renderPanel, lookAt, setFloor: (id, patch) => save({ floors: scene.floors.map((f) => (f.id === id ? Object.assign({}, f, patch) : f)) }),
-      fall: (it) => stairs.drop(it)
+      fall: (it) => stairs.drop(it), senses: () => senses
     };
     const vis = K.createVisibility(lent); // o painel Visibilidade e o Ver como, no mapas-visibilidade.js
     const heights = K.createHeights(Object.assign({ brushes: vis.brushes }, lent)); // o painel Altura, no mapas-relevo.js
     // No aparelho de quem mestra: o que a arena acabou de resolver continua no mapa (app.js, campaignRoll)
-    function happened(e) {
+    function happened(e, id) {
       const tokenOf = (id) => scene.items.find((it) => it.k === 'token' && s.camp.keyOf(it) === id);
       const [by, to] = [e.by, e.to].map(tokenOf);
       if (e.kind === 'push' && to) stairs.push(to, e.m, by);
+      senses.happened(e, id);
     }
     const stairs = K.createStairs(Object.assign({ // escada, elevador, queda e salto, no mapas-escadas.js
       bags, itemNow, halted, faces, publish, mayMove: (it) => reachable(it), tell(kind, d) { if (signals) signals.tell(kind, d); }, markPart: (says, done) => markPart(says, (b) => { release(); done(b); })
     }, lent));
+    const senses = K.createSenses(Object.assign({ itemNow, publish, mayMove: (it) => reachable(it), tell(kind, d) { if (signals) signals.tell(kind, d); } }, lent)); // radares, barulho e quem se esconde, no mapas-sentidos.js
+    const blips = senses.layer();
+    canvas.after(blips.node);
     const head = h('div', 'mp-head');
     const bar = h('nav', 'mp-mains');
     const options = h('div', 'mp-opts'); // no celular: o que está na mão
@@ -1645,7 +1653,7 @@
       const one = selected.size === 1 && chosen()[0];
       if (main === 'fight' && chosen().every((it) => s.camp.has(it))) return s.camp.top.summary(() => showDrawer(true));
       if (selected.size) {
-        return [h('strong', 'mp-opt', one ? nameOf(one) : ctx.plural(selected.size, 'item', 'itens')), chosen().some(turns) && iconButton('rotate', 'Girar', () => turnSelected(1, false)), chosen().some(turns) && iconButton('flip', 'Espelhar', () => turnSelected(0, true)),
+        return [h('strong', 'mp-opt', one ? nameOf(one) : ctx.plural(selected.size, 'item', 'itens')), ...(one ? senses.tools(one).map((x) => iconButton(x.icon, x.text, x.fn)) : []), chosen().some(turns) && iconButton('rotate', 'Girar', () => turnSelected(1, false)), chosen().some(turns) && iconButton('flip', 'Espelhar', () => turnSelected(0, true)),
           iconButton('copy', 'Duplicar', () => copies(chosen(), 1)), iconButton('trash', 'Apagar', removeSelected), ghost('Ajustar', () => { if (main !== 'fog' || !vis.keeps(chosen())) main = 'move'; showDrawer(true); })].filter(Boolean);
       }
       if (storeys.tracing()) return [h('span', 'mp-opt', storeys.hint()), ghost(tool === 'struct' ? 'Cancelar' : 'Pronto', release)];
@@ -1682,6 +1690,7 @@
       const ground = [
         signals && menuItem('Apontar para todos', () => signals.ping(p)),
         signals && s.gm && menuItem('Reunir a vista aqui', () => { lookAt(p); gather(p); }),
+        ...senses.ground(p).map(([text, fn]) => menuItem(text, fn)),
         clipboard.length > 0 && menuItem('Colar aqui', () => { carryItems(clipboard, { once: true, turned: true }); drop(p); }),
         !hit && ruleItem(factAt(p)[1])
       ].filter(Boolean);
@@ -1707,7 +1716,8 @@
       const states = s.gm && hit.k === 'door' && d && d.states ? Object.entries(d.states).filter(([state]) => state !== hit.state) : [];
       const more = (text, fn) => { const b = button(text, 'mp-menu__item mp-menu__item--more', fn); b.append(icon('right')); return b; };
       return [
-        ...(one ? bags.acts(hit).concat(stairs.acts(hit)).map(([text, fn]) => menuItem(text, fn)) : []),
+        ...(one ? bags.acts(hit).concat(stairs.acts(hit), senses.tools(hit).map((x) => [x.text, x.fn])).map(([text, fn]) => menuItem(text, fn)) : []),
+        one && senses.more(hit).length > 0 && more('Percepção', () => fillMenu([backTo(again, 'Percepção'), ...senses.more(itemNow(hit) || hit).map(([text, fn]) => menuItem(text, fn))])),
         sizeRow(items, (i) => { change(chosen(), (it) => fitted(it, K.sizesOf(it)[i].patch)); again(); }),
         ...states.map(([state, text]) => menuItem('Deixar ' + text.toLowerCase(), () => change([hit], { state }))),
         one && signals && menuItem('Apontar para todos', () => signals.ping(middle(hit))),
@@ -2085,7 +2095,7 @@
     // O que o formulário de uma peça precisa, em qualquer painel em que ele apareça
     const formTools = (one) => ({
       change: (patch) => change([one], patch), preview: (patch) => { lift.set(one.id, Object.assign({}, one, lift.get(one.id), patch)); draw(); }, roll: publish, links, link, bags,
-      buttons: (it) => bags.acts(it).map(([text, fn]) => primary(text, fn)), camp: s.camp && s.camp.form(one), fit: fitted, unit: scene.grid.unit, areas, vis: s.gm && vis, heights, stairs
+      buttons: (it) => bags.acts(it).map(([text, fn]) => primary(text, fn)), camp: s.camp && s.camp.form(one), fit: fitted, unit: scene.grid.unit, areas, vis: s.gm && vis, heights, stairs, senses
     });
     const endRow = (more) => h('div', 'mp-row mp-row--btns', ghost('Duplicar', () => copies(chosen(), 1)), more, danger('Apagar', removeSelected));
 
@@ -2254,7 +2264,7 @@
     }
     const rollRow = (r, tag) => h(tag, 'mp-roll' + (r.flag ? ' mp-roll--' + r.flag : ''), h('b', 'mp-roll__total', r.act ? '✓' : String(r.total)), h('span', 'mp-roll__text', h('strong', '', [r.who || r.by, r.label].filter(Boolean).join(': ')), h('small', '', (r.who ? r.by + ' · ' : '') + r.detail)));
     function publish(r, who, it) { // it: o token de quem rolou
-      if (s.roll) return s.roll(r, who, it);
+      if (s.roll) return s.roll(r, (it && it.mask) || who, it);
       bubble(Object.assign({ who: who || '', by: ctx.profile().name || 'Você' }, r)); // mapa sem mesa: só quem rolou vê
       return null;
     }
@@ -2286,7 +2296,7 @@
         const parts = pile ? all.filter((f) => f.g === pile.id || (order === base && !f.g)) : M.stackOf(scene, order).filter((f) => f.order === order);
         if (!parts.length) return null;
         const seenB = (it, x, y) => inside(x, y) && !parts.slice(parts.findIndex((f) => f.id === it.f) + 1).some((f) => M.covers(scene, f, x, y));
-        const items = M.sortedItems(cut, parts.map((f) => f.id)).filter((it) => it.k !== 'token' && !K.MARKS.includes(it.t)).flatMap((it) => piecesIn([it], (x, y) => seenB(it, x, y))[0]);
+        const items = M.sortedItems(cut, parts.map((f) => f.id)).filter((it) => it.k !== 'token' && it.t !== 'blip' && !K.MARKS.includes(it.t)).flatMap((it) => piecesIn([it], (x, y) => seenB(it, x, y))[0]);
         const got = M.reframe({ rows: M.within(M.emptyRows(cols, rows), M.overlay(parts.map((f) => f.rows)), inside), items }, area.w, area.h, -area.x, -area.y);
         const { name } = M.raise(parts[0], order - base);
         return { name, level: order - base, tall: parts[0].tall, rows: got.rows, items: got.items.map((x) => M.slimItem(x, ['id', 'f', 'l', 'z', 'by', 'hidden', 'on', 'ride', 'to', 'fired', 'shut', 'saw', 'told', 'wait'])) };
@@ -2314,7 +2324,7 @@
     // Uma cópia do mapa fora do espaço de trabalho, numa moldura justa: ele todo ou só um bloco
     function smallCopy(b) {
       const sc = b ? M.cropScene(K.splitMarks(scene, b), b) : M.trim(scene);
-      return B.clone(Object.assign(K.settingsOf(sc), { v: 2, floors: sc.floors, items: sc.items }, b && { name: (scene.name + ' - ' + b.name).slice(0, 80) }));
+      return B.clone(Object.assign(K.settingsOf(sc), { v: 2, floors: sc.floors, items: sc.items.filter((it) => it.t !== 'blip') }, b && { name: (scene.name + ' - ' + b.name).slice(0, 80) }));
     }
     const readyCopy = async () => { if (s.flush) await s.flush(); return smallCopy(); }; // o mapa todo, já salvo
     async function openAsTable(b) { await s.flush(); return K.createTable(smallCopy(b)); }
@@ -2453,7 +2463,7 @@
       change,
       sees: (it) => s.gm || !eyes() || fog.sees(it, eyes()), // quem joga vê esta peça agora
       spots: (it) => s.gm || !eyes() || fog.sees(it, eyes(), 1) || across(it), // ou, de um token, ao menos o vulto
-      turned: () => areas.turn(), // a vez passou, ou a rodada
+      turned() { areas.turn(); senses.turn(); }, // a vez passou, ou a rodada
       drop(it) { if (itemNow(it)) commit([itemOp(itemNow(it), null)], true); }, // o token foi para outro mapa
       flash(it, bring) { // bring: se a peça está fora da vista, a tela vai até ela
         if (!api.sees(it)) return;
@@ -2462,6 +2472,7 @@
       },
       changed() { // algum lutador mudou
         draw();
+        senses.look();
         bags.refresh();
         if (main === 'move' || main === 'fog') renderPanel(); else if (main === 'fight') renderOptions();
         if (shelves.people && s.camp.records().map((x) => x.id).join() !== groupNow) shelves.people.again();
@@ -2491,12 +2502,12 @@
       rolls(list) {
         if (rolls) {
           const seen = new Set(rolls.map((r) => r.id));
-          list.filter((r) => !seen.has(r.id) && r.at > Date.now() - 60000).reverse().forEach((r) => { bubble(r); if (s.gm && s.camp && r.event) run(happened)(r.event); });
+          list.filter((r) => !seen.has(r.id) && r.at > Date.now() - 60000).reverse().forEach((r) => { bubble(r); if (s.gm && s.camp && r.event) run(happened)(r.event, r.id); });
         }
         rolls = list;
         if (main === 'dice') renderPanel();
       },
-      destroy() { rest(); off.abort(); clearTimeout(late); hideFact(); watchSize.disconnect(); bags.destroy(); links.destroy(); fog.destroy(); stairs.cancel(); areas.destroy(); vis.destroy(); if (signals) signals.destroy(); K.editors.delete(api); s.close(); }
+      destroy() { rest(); off.abort(); clearTimeout(late); hideFact(); watchSize.disconnect(); bags.destroy(); links.destroy(); fog.destroy(); stairs.cancel(); senses.destroy(); areas.destroy(); vis.destroy(); if (signals) signals.destroy(); K.editors.delete(api); s.close(); }
     };
     K.editors.add(api);
     return api;

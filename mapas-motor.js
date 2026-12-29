@@ -1274,11 +1274,17 @@
   };
   const rigs = new WeakMap(); // lista de itens: o que vale para as luzes do mapa todo
   const NO_CUTS = [];
+  // A lanterna de uma arma: um cone de 9 m à frente de quem a leva, claro até o fim
+  function torchOf(it, grid) {
+    const far = 9 / ((grid && grid.unit) || 1.5);
+    return { k: 'light', id: 'lanterna ' + it.id, on: it.id, color: '#fff0c2', power: 1, angle: 53, r: far + 0.5, core: far - 0.5 };
+  }
   function rigOf(scene) { // { cut: circuitos desligados, dark, on: luzes presas a um token, tokens: os que carregam alguma, inside(it): está embaixo de um teto }
     const cuts = (scene.fog && scene.fog.cut) || NO_CUTS;
     const old = rigs.get(scene.items);
-    if (old && old.dark === scene.dark && old.cuts === cuts && old.scene.floors === scene.floors && old.scene.fog === scene.fog) return old;
-    const on = scene.items.filter((it) => it.k === 'light' && it.on);
+    if (old && old.dark === scene.dark && old.cuts === cuts && old.scene.floors === scene.floors && old.scene.fog === scene.fog && old.scene.grid === scene.grid) return old;
+    const torches = scene.items.filter((it) => it.k === 'token' && it.torch).map((it) => torchOf(it, scene.grid));
+    const on = scene.items.filter((it) => it.k === 'light' && it.on).concat(torches);
     const ids = new Set(on.map((it) => it.on));
     const tokens = new Map(ids.size ? scene.items.filter((it) => it.k === 'token' && ids.has(it.id)).map((it) => [it.id, it]) : []);
     const rig = { cuts, dark: scene.dark, cut: new Set(cuts.concat(scene.items.filter((it) => it.plug && it.off).map((it) => it.plug))), on: on.filter((it) => tokens.has(it.on)), tokens, scene, inside: (it) => alt().isIndoors(scene, it) };
@@ -1478,7 +1484,7 @@
   /* Nome, barras e condições ficam por cima da escuridão e com letra de tamanho fixo na tela. who: o que vem da ficha
      ({ name, bars, marks: siglas das condições, state: caído, turn: é a vez dele }); sem ele, vale o que está no token.
      taken: os lugares dos nomes já escritos. Se dois vizinhos se cobririam, o segundo desce uma linha. over: a quantos metros do chão ele está */
-  function drawTokenLabel(c, it, px, who, t, taken, over) {
+  function drawTokenLabel(c, it, px, who, t, taken, over, gm) { // gm: lê o nome verdadeiro e, embaixo, o que os outros leem
     const r = tokenRadius(it);
     const bars = ((who && who.bars) || (it.bars || []).slice(0, 1)).filter((b) => b.max > 0);
     let y = it.y + r + 3 * px;
@@ -1491,7 +1497,7 @@
       y += tall + px;
     });
     const room = Math.max(64, (r * 2 + 1) / px); // nome comprido demais é cortado, para não cobrir o do vizinho
-    const name = (who && who.name) || it.name;
+    const name = (!gm && it.mask) || (who && who.name) || it.name;
     c.save();
     c.scale(px, px);
     c.font = '600 12px Figtree, system-ui, sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle';
@@ -1509,6 +1515,7 @@
       taken.push([at[0], at[1], half]);
       c.lineWidth = 3; c.lineJoin = 'round'; c.strokeStyle = 'rgba(0,0,0,0.85)'; c.strokeText(text, at[0], at[1]);
       c.fillStyle = '#ffffff'; c.fillText(text, at[0], at[1]);
+      if (gm && it.mask) { c.font = '500 11px Figtree, system-ui, sans-serif'; c.strokeText('“' + it.mask + '”', at[0], at[1] + 13); c.fillStyle = '#c3cad6'; c.fillText('“' + it.mask + '”', at[0], at[1] + 13); }
     }
     let top = (it.y - r) / px - 11;
     if (who && (who.state || (who.marks && who.marks.length))) { // em cima: caído, ou as condições pelas duas primeiras letras
@@ -2094,7 +2101,7 @@
         passes.forEach((p) => p.visible.filter((it) => it.k === 'token' && near(it) && !(p.hides && p.hides(Math.floor(it.x), Math.floor(it.y)))).forEach((it) => {
           const who = whoOf(it);
           ctx.globalAlpha = secret(it) ? 0.5 : 1;
-          drawTokenLabel(ctx, it, px, who, o.t, taken, alt().overOf(scene, it));
+          drawTokenLabel(ctx, it, px, who, o.t, taken, alt().overOf(scene, it), o.gm);
           if (who && who.turn && o.t !== undefined) next = Math.min(next || 4, 4 - (o.t % 4));
         }));
         (o.over || []).forEach(({ it, dim, rise }) => { if (rise && near(it)) { ctx.globalAlpha = 1; drawTokenLabel(ctx, dim ? { k: 'token', x: it.x, y: it.y, size: it.size } : it, px, dim ? null : whoOf(it), o.t, taken, rise); } });

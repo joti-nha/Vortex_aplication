@@ -537,7 +537,7 @@
     const belongs = (v, it) => hero(it) && v.ids.includes(it.char);
     const own = (v, it) => it.k === 'token' && (belongs(v, it) || (!v.all && !it.foe && forWhom(v, it)) || (v === viewer('me') && !s.gm && it.by === s.me));
     const ally = (it) => Boolean(it.char) || (it.cat === 'Aliado' && !it.foe);
-    const found = (v, it) => !it.hide || ally(it) || (it.hide.found || []).some((id) => v.group || v.ids.includes(id)); // quem se esconde só aparece para quem passou no teste
+    const found = (v, it) => !it.hide || ally(it) || (it.hide.found || []).some((id) => v.group || id === GROUP || v.ids.includes(id)); // quem se esconde só aparece para quem passou no teste
     // Quanto alguém vê de um token agora: 0, V.HAZY (um vulto) ou V.CLEAR
     function sightOn(v, it) {
       const q = fresh();
@@ -582,9 +582,48 @@
       }));
       return best;
     }
-    // As alturas do mapa entre duas, da mais baixa à mais alta, como V.between pede
-    const levelsFrom = (a, b) => Array.from(levelsNow().keys()).filter((o) => o >= Math.min(a, b) && o <= Math.max(a, b)).sort((m, n) => m - n)
-      .map((o) => { const slab = slabAt(o); return { f: fieldAt(o).f, base: landAt(o).base, floor: (i) => !slab || slab[i] === SOLID }; });
+    // As alturas do mapa entre duas, da mais baixa à mais alta, como V.between pede. sense: veja feltAt
+    const levelsFrom = (a, b, sense) => Array.from(levelsNow().keys()).filter((o) => o >= Math.min(a, b) && o <= Math.max(a, b)).sort((m, n) => m - n)
+      .map((o) => { const slab = slabAt(o); return { f: feltAt(o, sense), base: landAt(o).base, floor: (i) => !slab || slab[i] === SOLID }; });
+    /* Os sentidos que não são a vista: o calor e o eco do sonar passam pela fumaça e pela cortina de luz, o calor passa também pela lona, e o eco
+       volta no vidro. De cada um, as paredes que são diferentes para ele e no que elas viram */
+    const SENSES = { heat: { J: M.EMPTY }, echo: { J: M.EMPTY, G: 'A' } };
+    const felt = { heat: new Map(), echo: new Map() };
+    function feltAt(order, sense) { // o campo de uma altura para um deles ou, sem sense, para a vista
+      const { rows, bars, land, f } = fieldAt(order);
+      if (!sense) return f;
+      return keep(felt[sense], order, [rows, land].concat(bars), (box) => {
+        const turns = SENSES[sense];
+        const list = bars.filter((it) => (it.k !== 'area' || it.t === 'wall') && !(it.k === 'wall' && turns[it.mat] === M.EMPTY)).map((it) => {
+          if (it.k === 'wall' && turns[it.mat]) return Object.assign({}, it, { mat: turns[it.mat] });
+          return sense === 'echo' && it.k === 'door' && (M.defOf(it) || {}).see ? Object.assign({}, it, { rule: Object.assign({}, it.rule, { sight: true }) }) : it;
+        });
+        const other = new RegExp('[' + Object.keys(turns).join('') + ']', 'g');
+        return V.fieldOf(rows.map((line) => (line ? line.replace(other, (ch) => turns[ch]) : line)), list, box, land);
+      });
+    }
+    // Se nada corta a linha reta de uma peça até a outra, sem contar a luz
+    function clear(a, b, sense) {
+      const { scene } = fresh();
+      const [from, to] = [a, b].map((it) => ({ x: it.x, y: it.y, z: feetOf(it) }));
+      const [m, n] = [a, b].map(orderOf);
+      if (A.roofCuts(scene, Object.assign({}, from, { z: from.z + A.EYE }), Object.assign({}, to, { z: to.z + A.BODY }), sense === 'heat' ? (it) => it.look === 'lona' : null)) return false;
+      if (m !== n) return V.between(levelsFrom(m, n, sense), from, to);
+      const { base } = landAt(m);
+      return V.clearTo(feltAt(m, sense), Object.assign(from, { z: from.z - base }), Object.assign(to, { z: to.z - base }));
+    }
+    // O sonar mostra o formato do lugar mesmo sem luz: as casas que o eco alcança passam a ser lembradas. far: até quantas casas; ids: quem recebe
+    function learn(it, far, ids) {
+      const q = fresh();
+      if (!remembers(q.set) || !memory.ready()) return;
+      const [order, at] = [orderOf(it), memory.at()];
+      const got = V.see(feltAt(order, 'echo'), { x: it.x, y: it.y, z: feetOf(it) - landAt(order).base, size: it.size, near: 0, span: 0 }, null, V.emptySet(q.box));
+      (q.set.memory === 'group' ? [GROUP] : ids).forEach((id) => {
+        const known = knownBy({ ids: [id] }, order);
+        const set = got.map((v, i) => (v && !known[i] && Math.hypot(q.box.x + (i % q.box.w) + 0.5 - it.x, q.box.y + Math.floor(i / q.box.w) + 0.5 - it.y) <= far ? 1 : 0));
+        if (set.some(Boolean)) memory.add(docId(id, order), id, V.packSet(set, q.box, -at[0], -at[1]), q.set.age > 0).catch(K.report);
+      });
+    }
     const spotted = (v, it, min) => (it.k === 'area' ? K.areaSeen(it, v.group || v.all ? null : v.ids) : it.k === 'token' ? sightOn(v, it) >= (min || V.CLEAR) : v.all || ((!isOn() || V.shows(stateOf(v, orderOf(it)), fresh().box, it, min || 2)) && !lidded(v, it)));
 
     /* ---------- 6. GRAVAR O QUE FOI VISTO ----------
@@ -899,7 +938,7 @@
       touch() { touched++; },
       level: fieldAt, orderOf, stateOf, maskOf, record, moved, cutOp, goOp, turnOver, snapshot, restore, reach, split, roomAt, remembers: () => remembers(setNow()),
       box: () => fresh().box, version: () => fresh().n,
-      landAt, feetOf,
+      landAt, feetOf, clear, learn,
       // Quem está vendo um token agora, pelas fichas. dim: só um vulto
       watchers: (it) => seers().filter((q) => q.id !== it.char).map((q) => Object.assign({ sight: sightOn(viewer(q.id), it) }, q)).filter((q) => q.sight).map((q) => Object.assign(q, { dim: q.sight === V.HAZY })),
       // Se alguém vê uma peça: um token, com nitidez; das outras, min 1 aceita as que só são lembradas

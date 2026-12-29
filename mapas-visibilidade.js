@@ -263,7 +263,8 @@
       if (!side) {
         const canvas = h('canvas', '');
         const name = h('p', 'mp-twin__name');
-        side = { node: h('div', 'mp-twin', canvas, name), canvas, name, paint: M.createPainter(ed.getImage, ed.redraw) };
+        const blips = ed.senses().layer();
+        side = { node: h('div', 'mp-twin', canvas, blips.node, name), canvas, name, blips, paint: M.createPainter(ed.getImage, ed.redraw) };
         ed.stage.append(side.node);
       }
       const eyes = known(as) ? as : 'group';
@@ -273,6 +274,7 @@
       if (canvas.width !== w || canvas.height !== hh) { canvas.width = w; canvas.height = hh; }
       const f = ed.floor();
       side.paint(canvas.getContext('2d'), o.sentTo(o.scene, eyes), Object.assign({ view: o.view, ratio: o.ratio, floorId: f.id, only: false, gm: false, lift: o.lift, who: links.who, dark: o.dark, t: o.t }, fog.frame({ who: eyes, order: f.order, lift: o.lift, slot: 'side' })));
+      side.blips.place(o.view, eyes, f.order);
     }
     // Quem está vendo um token agora
     function watchers(it) {
@@ -518,7 +520,8 @@
           off,
           !off && h('p', 'block__hint', seeing.length ? 'Escolha um token para mudar o que ele enxerga.' : 'Ninguém enxerga ainda. Quem tem ficha ligada e os aliados enxergam sozinhos; os outros, você liga aqui.'),
           !off && list('Enxergam', seeing.map((it) => line(it, nameOf(it), says(it)))),
-          !off && list('Não enxergam', blind.map((it) => line(it, nameOf(it), it.cat || 'Câmera')))
+          !off && list('Não enxergam', blind.map((it) => line(it, nameOf(it), it.cat || 'Câmera'))),
+          ...(ed.live ? ed.senses().options(set) : [])
         ];
       },
       light() {

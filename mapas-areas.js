@@ -331,6 +331,7 @@
       if (ops.length || doors.length) s.commit(ops.concat(doors), Boolean(n));
       if (over.length) note([over.map((it) => it.name || TYPES[it.t].name).join(', ') + (over.length > 1 ? ' acabaram.' : ' acabou.')]);
       s.fog.turnOver(n);
+      s.passed(n);
     }
 
     /* ---------- 5. AVISOS ----------

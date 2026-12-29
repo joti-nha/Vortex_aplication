@@ -4864,7 +4864,22 @@ button.mp-flr__main, .mp-flr__base { cursor: pointer; }
 .mp-ping.is-away i { display: none; }
 .mp-ping.is-away u { top: 50%; left: 50%; width: 20px; height: 20px; margin: -10px; border-radius: 0; box-shadow: none; clip-path: polygon(15% 0, 100% 50%, 15% 100%, 40% 50%); transform: rotate(var(--turn)); }
 .mp-ping.is-away .mp-signal { top: 50%; left: 50%; transform: translate(-50%, 24px); }
+/* Quem foi percebido sem ser visto (mapas-sentidos.js): --mark é a cor de como foi. Um objeto é um quadrado parado */
+.mp-blips { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+.mp-blip { --mark: #8fd4ff; position: absolute; top: 0; left: 0; width: 0; height: 0; }
+.mp-blip--heat { --mark: #ff8a3c; }
+.mp-blip--sonar { --mark: #5fe0a0; }
+.mp-blip--field { --mark: #c79bff; }
+.mp-blip--noise { --mark: #ffd75e; }
+.mp-blip--gm { --mark: #ffffff; }
+.mp-blip i { position: absolute; top: -8px; left: -8px; width: 16px; height: 16px; border-radius: 50%; background: var(--mark); box-shadow: 0 0 0 2px rgba(8, 12, 18, 0.85), 0 0 14px 3px var(--mark); animation: mp-beat 1.4s ease-in-out infinite; }
+.mp-blip::before { content: ''; position: absolute; top: -26px; left: -26px; width: 52px; height: 52px; border: 3px solid var(--mark); border-radius: 50%; box-shadow: 0 0 0 1px rgba(8, 12, 18, 0.6); animation: mp-ping 1.4s ease-out infinite; }
+.mp-blip.is-thing::before { display: none; }
+.mp-blip.is-thing i { top: -5px; left: -5px; width: 10px; height: 10px; border-radius: 2px; box-shadow: 0 0 0 1.5px rgba(8, 12, 18, 0.85); opacity: 0.85; animation: none; }
+.mp-blip small { position: absolute; top: 16px; left: 0; padding: 0 0.35rem; border-radius: 6px; background: rgba(8, 12, 18, 0.88); color: #ffffff; font: 700 0.75rem/1.5 var(--fonte-ui); white-space: nowrap; transform: translateX(-50%); }
+@keyframes mp-beat { 0%, 100% { transform: scale(0.8); } 30% { transform: scale(1.1); } }
 @media (prefers-reduced-motion: reduce) {
+  .mp-blip i, .mp-blip::before { animation: none; }
   .mp-ping i, .mp-ink--trace { animation: none; }
   .mp-ping i:nth-of-type(2) { display: none; }
 }

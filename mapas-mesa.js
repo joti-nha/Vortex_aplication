@@ -6,7 +6,7 @@
    Ajustes, andares, itens e rolagens são documentos separados. Móveis e paredes traçadas do mestre vão junto com o
    andar, em props; o que se mexe durante o jogo, os recipientes e o que os jogadores puseram têm um documento para cada.
    O que quem joga não pode saber fica no perfil de quem mestra, e não na mesa: o aparelho dos outros nem baixa. É um documento só,
-   { items, notes: { id do token: anotações }, points: a memória da névoa guardada com nome }, e o que aparece passa para a mesa na mesma gravação.
+   { items, notes: { id do token: anotações }, names: { id do token: o nome verdadeiro }, points: a memória da névoa guardada com nome }, e o que aparece passa para a mesa na mesma gravação.
    Na mesa tudo conta do canto do mapa original; no editor esse canto fica no meio do espaço de trabalho. place diz onde,
    { at: [x, y], frame: a medida do mapa original }, e é sempre o mesmo numa mesa: pintar para fora dele não muda o que
    já está guardado.
@@ -28,6 +28,7 @@
   // O token da ficha de um jogador fica nela mesmo escondido: o dono continua vendo e mexendo nele, e só a tela dos outros não mostra
   const isSecret = (it, layers) => !(it.k === 'token' && it.char && !K.ctx.sheets.mine(it.char)) &&
     (Boolean(it.hidden) || layers.some((l) => l.hidden && l.id === it.l) || (it.k === 'door' && M.looksWall(it, false)) || (it.k === 'area' && K.areaHides(it)));
+  const isMasked = (it) => it.k === 'token' && Boolean(it.mask); // os outros leem o nome de fachada, e o verdadeiro vai para o cofre
   const isNoted = (it, owner) => it.k === 'token' && Boolean(it.note) && (!it.by || it.by === owner);
   // Onde um item fica guardado: 'secret' (no perfil), 'props' (com o andar) ou 'items' (um documento)
   const shelfOf = (it, layers, owner) => (isSecret(it, layers) ? 'secret' : fixed(it, owner) ? 'props' : 'items');
@@ -55,7 +56,8 @@
   // O que vai para o perfil de quem mestra, como texto
   function vaultOf(scene, owner, { at }, points) {
     const notes = Object.fromEntries(scene.items.filter((it) => isNoted(it, owner) && !isSecret(it, scene.layers)).map((it) => [it.id, it.note]));
-    return JSON.stringify({ items: scene.items.filter((it) => isSecret(it, scene.layers)).map((it) => M.slimItem(itemAt(it, at))), notes, points });
+    const masked = scene.items.filter((it) => isMasked(it) && !isSecret(it, scene.layers));
+    return JSON.stringify(Object.assign({ items: scene.items.filter((it) => isSecret(it, scene.layers)).map((it) => M.slimItem(itemAt(it, at))), notes, points }, masked.length && { names: Object.fromEntries(masked.map((it) => [it.id, it.name])) }));
   }
   /* Operações do editor viram gravações. scene é a cena já mudada. vault: o documento secreto, { path, body: o texto que está gravado, points } */
   function tableWrites(base, scene, owner, ops, place, vault) {
@@ -65,7 +67,7 @@
     const old = layers ? layers.before.layers : scene.layers;
     const known = new Set(ops.map((op) => op.id));
     const all = ops.concat(layers ? scene.items.filter((it) => !known.has(it.id) && shelfOf(it, old, owner) !== shelfOf(it, scene.layers, owner)).map((it) => ({ t: 'item', id: it.id, before: it, after: it })) : []);
-    const doc = (it) => { const o = itemAt(it, place.at); return isNoted(it, owner) ? Object.assign({}, o, { note: undefined }) : o; };
+    const doc = (it) => Object.assign({}, itemAt(it, place.at), isNoted(it, owner) && { note: undefined }, isMasked(it) && { name: it.mask, mask: undefined });
     all.forEach((op) => {
       if (op.t === 'floor') { if (op.after) floors.add(op.id); else writes.push({ path: base + '/floors/' + op.id, data: null }); }
       if (op.t !== 'item') return;
@@ -148,15 +150,16 @@
       const known = new Set(live.items.map((it) => it.id));
       const open = props.filter((it) => !known.has(it.id)).concat(live.items);
       open.forEach((it) => known.add(it.id));
-      const { items: hidden, notes } = live.secret || { items: [], notes: {} };
-      let scene = Object.assign(settingsOf(live.table), { floors: live.floors, items: open.map((it) => (notes[it.id] ? Object.assign({}, it, { note: notes[it.id] }) : it)).concat(hidden.filter((it) => !known.has(it.id))) });
+      const { items: hidden, notes, names } = live.secret || { items: [], notes: {}, names: {} };
+      const told = (it) => (notes[it.id] || names[it.id] ? Object.assign({}, it, notes[it.id] && { note: notes[it.id] }, names[it.id] && { name: names[it.id], mask: it.name }) : it);
+      let scene = Object.assign(settingsOf(live.table), { floors: live.floors, items: open.map(told).concat(hidden.filter((it) => !known.has(it.id))) });
       // o piso de hoje usa letra minúscula, e o antigo nunca usou: vale o chão, se o ajuste da mesa chegar um instante depois
       const legacy = live.table.v !== 2 && !live.floors.some((f) => /[a-z]/.test(f.rows.join('')));
       let border = 0; // casas que a conversão abriu em volta do mapa
       if (legacy) { scene = M.upgrade(Object.assign(scene, { theme: live.table.theme })); border = (scene.floors[0].rows.length - live.floors[0].rows.length) / 2; }
       const done = M.tidy(Object.assign(scene, { v: 2, back: scene.back || '' }), true);
       const { owner, layers } = live.table;
-      stale = legacy || done.changed || props.some(loose) || (isGm() && open.some((it) => isSecret(it, layers) || isNoted(it, owner)));
+      stale = legacy || done.changed || props.some(loose) || (isGm() && open.some((it) => isSecret(it, layers) || isNoted(it, owner) || isMasked(it)));
       place = { at: done.at, frame: done.frame };
       moved = Object.fromEntries(live.floors.map((f) => [f.id, (done.moved[f.id] || [0, 0]).map((n, i) => n + border + done.at[i])]));
       return isGm() ? done.scene : M.withoutHidden(done.scene, (it) => playable(it, live.me));
@@ -224,7 +227,7 @@
         vault.body = d ? d.body : '';
         const got = JSON.parse(vault.body || NOTHING);
         vault.points = got.points;
-        live.secret = { items: got.items.map((o) => M.fullItem(o)), notes: got.notes };
+        live.secret = { items: got.items.map((o) => M.fullItem(o)), notes: got.notes, names: got.names || {} };
         sync();
       }, onFail));
     }
