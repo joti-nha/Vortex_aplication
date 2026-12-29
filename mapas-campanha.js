@@ -171,8 +171,28 @@
       ed().put(items.filter((it) => !it.char), []);
     }
 
+    // Os outros mapas da campanha, para a passagem que leva de um a outro. A lista só é pedida quando alguém precisa dela
+    let maps = [];
+    let unwatch = null;
+    function otherMaps() { // [[código, nome]]
+      if (!unwatch) unwatch = C.cards.watch((all) => { maps = all; touch(); }, (err) => console.warn(err));
+      return maps.filter((m) => m.id !== code()).map((m) => [m.id, m.name]).sort((a, b) => a[1].localeCompare(b[1], 'pt-BR'));
+    }
+    // Um personagem vai para outro mapa. Quem joga com ele vai junto, e entra lá pelo aviso de quem ainda não está no mapa
+    async function send(it, to) {
+      if (!it.char) throw K.fail('Só personagem vai para outro mapa. Leve ' + it.name + ' pelo Acervo ou pela arena.');
+      const { map, apart } = C.now();
+      const next = Object.assign({}, apart, { [it.char]: to });
+      if (to === map) delete next[it.char];
+      await C.point({ apart: next });
+      ed().drop(it);
+      ctx.toast(it.name + ' foi para ' + cast.mapName(to) + '.');
+    }
+
     const cast = {
-      gm: C.gm, keyOf, who, bump, hurt, fresh, adjust, after, moved, missing, touch, aside, opens, stallForm,
+      gm: C.gm, keyOf, who, bump, hurt, fresh, adjust, after, moved, missing, touch, aside, opens, stallForm, otherMaps, send,
+      turn: C.turn,
+      mapName: (id) => (otherMaps().find((m) => m[0] === id) || [])[1] || '',
       self: () => (C.gm ? 'Mestre' : (C.people().get('chr:' + C.playing()) || {}).name), // como os outros veem quem está aqui
       stallMark: (ref) => C.stall(ref).mark,
       openStall: C.openStall,
@@ -201,7 +221,7 @@
         const team = p.team && K.field('Time', K.select(C.teams().map((t) => [t.id, t.name]), p.team.id, (v) => run(C.setTeam)(p.id, v)));
         return [team, ...stallForm(it), it.foe && K.row(ghost('Tirar da arena', () => { aside.add(it.id); ed().change([it], K.loosened(it, who(it))); }))].filter(Boolean);
       },
-      destroy() { late.forEach((l, id) => { if (l.timer) flush(id, l); }); }
+      destroy() { if (unwatch) unwatch(); late.forEach((l, id) => { if (l.timer) flush(id, l); }); }
     };
     return cast;
   }
@@ -295,6 +315,7 @@
       if (bar && aim.hidden) ed().open('fight', true, true); // começou a mira: no celular a gaveta sai da frente do mapa
       aim.hidden = !bar;
       aim.replaceChildren(...(bar ? [bar] : []));
+      ed().turned(); // as áreas que disparam na vez de alguém ou na virada da rodada
       const next = turn ? turn.list.find((x) => x.now).id : '';
       if (turn && (!fight || (turn.mine && next !== now))) ed().open('fight', true); // começou o combate ou chegou a vez da pessoa
       fight = Boolean(turn);
@@ -308,9 +329,9 @@
     const find = (id) => (/^(chr|foe):/.test(id) ? tokenOf(id) : ed().scene().items.find((it) => cast.opens(it) === id));
     function show(id) {
       const it = find(id);
-      if (it) { ed().show(it.id); return; }
+      if (it && ed().sees(it)) { ed().show(it.id); return; }
       const p = C.people().get(id) || C.stall(id);
-      ctx.toast((p ? p.name : 'Esse lutador') + ' não está neste mapa.');
+      ctx.toast((p ? p.name : 'Esse lutador') + (it ? ' está onde você não vê agora.' : ' não está neste mapa.'));
     }
     /* Quem pode ser alvo ganha um anel com a distância e, com vários tiros, quantos já são dele. lift: tokens fora do lugar enquanto são arrastados */
     function paint(c, px, label, lift) {
@@ -321,7 +342,7 @@
       const spot = (it) => (lift && lift.get(it.id)) || it;
       scene.items.forEach((raw) => {
         const id = cast.keyOf(raw);
-        if (!id || !a.valid.includes(id)) return;
+        if (!id || !a.valid.includes(id) || !ed().sees(raw)) return;
         const it = spot(raw);
         const shots = a.shots[id] || 0;
         const r = M.tokenRadius(it) + 5 * px;

@@ -7,10 +7,13 @@
    Um item posto no mapa pela Busca (item: id da Oficina) também pode ser pego.
    Numa campanha, uma peça também abre uma loja, um armazém ou um saque dela, na janela de app.js (camp, em mapas-campanha.js).
 
+   Porta: use diz quem abre ({ who: 'gm' | 'team:cor', far: de quantas casas }) e lock, o que destranca ({ by: 'test', test, dc } ou
+   { by: 'key', item, name }). Peça com plug: o interruptor de um circuito de luz.
+
    Numa mesa ao vivo, a troca com a mochila de uma ficha é uma gravação só (ctx.items.trade): duas pessoas não pegam a mesma
    coisa e nada some no caminho. Por isso o que está dentro muda direto no que está gravado, fora do desfazer. Num mapa do
    perfil não há troca: quem mestra só arruma o que o recipiente guarda.
-   Índice: 1 Contas · 2 Quem alcança · 3 Trocas · 4 A janela · 5 No painel e no mapa
+   Índice: 1 Contas · 2 Quem alcança · 3 Trocas · 4 A janela · 5 Portas e interruptores · 6 No painel e no mapa
    ===================================================================== */
 (function () {
   'use strict';
@@ -60,39 +63,52 @@
 
   /* s: { gm, me, live: o que vem de mapas-mesa.js, ou nada num mapa do perfil, camp: a campanha, se há uma, links, scene(), order(id do andar): a altura dele,
           change(itens, mudança), show(id, mudança): só na tela, place(peça, vizinha): completa uma peça nova, sent(): espera o que
-          ainda está sendo gravado, refresh(): refaz o painel } */
+          ainda está sendo gravado, acted(): esta pessoa mudou uma porta ou um interruptor, refresh(): refaz o painel,
+          roll(rolagem, nome, token): mostra a todos, ask({ door, name }): pede a quem mestra } */
   function createBags(s) {
     const { gm, links, live, camp } = s;
     const now = (id) => s.scene().items.find((it) => it.id === id);
     const isLoose = (it) => it.k === 'obj' && Boolean(it.bag ? it.bag.loose : it.item && (!it.by || !live || it.by === live.owner));
     const isBag = (it) => it.k === 'obj' && Boolean(it.bag) && !it.bag.loose;
     const stallOf = (it) => (camp ? camp.opens(it) : ''); // a loja, o armazém ou o saque que a peça abre
-    const isDoor = (it) => { const d = it.k === 'door' && M.defOf(it); return Boolean(d && d.states && d.states.open && d.states.closed) && !M.looksWall(it, false); };
+    const isDoor = (it) => { const d = it.k === 'door' && M.defOf(it); return Boolean(d && d.states && d.states.open && d.states.closed) && it.state !== 'broken' && !M.looksWall(it, false); };
+    const isSwitch = (it) => it.k === 'obj' && Boolean(it.plug) && !it.bag && !it.item && !stallOf(it);
 
     /* ---------- 2. QUEM ALCANÇA ----------
        Quem mestra mexe em tudo. Quem joga, no que está ao lado do token da ficha dele, se o mestre deixar */
     const rules = () => Object.assign({ use: true, near: true }, s.scene().play);
-    const beside = (a, b) => s.order(a.f) === s.order(b.f) && gap(a, b) < TOUCH;
+    const beside = (a, b, far) => s.order(a.f) === s.order(b.f) && gap(a, b) < TOUCH + (far || 1) - 1;
     let own = { items: null, list: [] };
     function heroes() { // os tokens com ficha: os da pessoa ou, para quem mestra, os de todos
       const { items } = s.scene();
       if (own.items !== items) own = { items, list: items.filter((it) => it.k === 'token' && it.char && (gm || links.mine(it))) };
       return own.list;
     }
-    const heroesFor = (it) => heroes().filter((q) => gm || !rules().near || beside(q, it)).sort((a, b) => gap(a, it) - gap(b, it));
+    // Quem alcança a peça, do mais perto para o mais longe
+    const near = (it) => heroes().filter((q) => gm || !rules().near || beside(q, it, (it.use || {}).far)).sort((a, b) => gap(a, it) - gap(b, it));
+    // E, numa porta que só abre para um time, só os dele
+    function heroesFor(it) {
+      const { who } = it.use || {};
+      return !who || gm ? near(it) : near(it).filter((q) => who === 'team:' + ((links.who(q) || {}).color || q.color));
+    }
     const isShut = (it) => (it.k === 'door' ? it.state === 'locked' : Boolean(it.bag && it.bag.shut) && !gm && it.by !== s.me);
     const shutText = (it) => nameOf(it) + ' não abre: tem tranca.';
     function barred(it) { // por que não dá para mexer nisto agora
       if (gm) return '';
       if (!rules().use) return 'O mestre fechou portas, recipientes e itens por enquanto.';
       if (!heroes().length) return 'Primeiro ligue um token do mapa à sua ficha.';
-      if (!heroesFor(it).length) return 'Chegue mais perto: o seu token precisa estar ao lado.';
-      return isShut(it) ? shutText(it) : '';
+      const { who, far } = it.use || {};
+      if (who === 'gm') return nameOf(it) + ' só abre com o mestre.';
+      if (!near(it).length) return far > 1 ? 'Chegue mais perto: dá para abrir de até ' + far + ' casas.' : 'Chegue mais perto: o seu token precisa estar ao lado.';
+      if (!heroesFor(it).length) return nameOf(it) + ' não abre para o seu time.';
+      return it.k !== 'door' && isShut(it) ? shutText(it) : ''; // a porta trancada tem a janela dela
     }
 
     /* ---------- 3. TROCAS ---------- */
     const heroName = (hero) => (links.who(hero) || {}).name || hero.name;
     async function trade(hero, id, fn) {
+      const piece = now(id);
+      if (piece && live.secret(piece)) throw fail('Mostre ' + nameOf(piece) + ' aos jogadores antes de mexer com a mochila de alguém.'); // escondida, ela só está no perfil de quem mestra
       await s.sent();
       const { over, used, max } = I.bag(await I.trade(hero.char, (sheet, doc) => fn(sheet.inventory, doc), live.part(id)));
       if (over) ctx.toast(heroName(hero) + ' passou da carga: ' + I.number(used) + ' de ' + I.number(max) + '.');
@@ -155,8 +171,10 @@
     }
     // Muda o recipiente em si: o tamanho, a tranca, o que quem mestra pôs ou tirou
     async function edit(piece, fn) {
-      if (!live) { s.change([piece], (it) => ({ bag: fn(it.bag) })); return; }
-      const { bag } = now(piece.id);
+      const cur = now(piece.id);
+      if (!cur) throw fail(nameOf(piece) + ' já não está no mapa.');
+      if (!live || live.secret(cur)) { s.change([cur], (it) => ({ bag: fn(it.bag) })); return; }
+      const { bag } = cur;
       s.show(piece.id, { bag: fn(bag) }); // aparece na hora; o que foi gravado chega em seguida
       try {
         await s.sent();
@@ -178,7 +196,6 @@
       });
       if (full) ctx.toast((n ? 'Entraram ' + n + ' de ' + picked.length + '. ' : '') + full);
     }
-    const turnDoor = (it) => live.change(it.id, (doc) => (doc && doc.state !== 'locked' ? { data: { state: doc.state === 'open' ? 'closed' : 'open' }, merge: true } : null));
 
     /* ---------- 4. A JANELA ----------
        De um lado o recipiente, ou o que está no chão em volta do token; do outro, a mochila de uma ficha.
@@ -287,7 +304,37 @@
       ].filter(Boolean));
     }
 
-    /* ---------- 5. NO PAINEL E NO MAPA ---------- */
+    /* ---------- 5. PORTAS E INTERRUPTORES ----------
+       O que quem joga muda com um toque, direto no que está gravado: dois toques ao mesmo tempo não se atropelam */
+    const turn = (it, fn) => { s.acted(); return live.change(it.id, fn); };
+    const turnDoor = (it) => turn(it, (doc) => (doc && doc.state !== 'locked' && doc.state !== 'broken' ? { data: { state: doc.state === 'open' ? 'closed' : 'open', wait: undefined }, merge: true } : null));
+    async function flip(it) {
+      await turn(it, (doc) => (doc ? { data: { off: doc.off ? undefined : true }, merge: true } : null));
+      ctx.toast('Circuito ' + it.plug + (it.off ? ' ligado.' : ' desligado.'));
+    }
+    // Porta trancada: abre com o item certo, num teste ou quando quem mestra deixa
+    function unlock(it) {
+      const [hero] = heroesFor(it);
+      const { sheet, tests } = links.who(hero) || {};
+      const lock = it.lock || {};
+      const key = lock.by === 'key' && sheet && sheet.inventory.find((x) => (lock.item ? x.id === lock.item : x.name === lock.name));
+      const test = lock.by === 'test' && tests && tests().find((t) => t.id === lock.test);
+      const enter = async (says) => { await turn(it, (doc) => (doc && doc.state === 'locked' ? { data: { state: 'open' }, merge: true } : null)); ctx.toast(says); };
+      async function attempt() {
+        const r = ctx.rollTest(test.make());
+        await s.roll(r, heroName(hero), hero);
+        if (r.total >= lock.dc) await enter(heroName(hero) + ' abriu ' + nameOf(it) + '.'); else ctx.toast(nameOf(it) + ' continua trancada.');
+      }
+      const says = key ? heroName(hero) + ' tem ' + key.name + ', que serve aqui.' : test ? heroName(hero) + ' pode tentar abrir num teste.' : lock.by === 'key' ? 'Falta o item que abre esta tranca.' : 'Só o mestre abre esta tranca.';
+      K.modal(nameOf(it) + ' está trancada', [h('p', '', says)], (close) => [
+        key && primary('Usar ' + key.name, () => { close(); return enter(heroName(hero) + ' abriu ' + nameOf(it) + '.'); }),
+        test && primary('Rolar ' + test.label, () => { close(); return attempt(); }),
+        ghost('Pedir ao mestre', () => { close(); s.ask({ door: it.id, name: heroName(hero) }); ctx.toast('O pedido foi para o mestre.'); }),
+        ghost('Fechar', () => close())
+      ].filter(Boolean));
+    }
+
+    /* ---------- 6. NO PAINEL E NO MAPA ---------- */
     function open(it) {
       const no = barred(it);
       if (no) throw fail(no);
@@ -330,11 +377,12 @@
     // As ações rápidas de uma peça: [nome, ação]
     const acts = (it) => (stallOf(it) ? [[it.opens ? 'Abrir' : 'Ver o saque', () => open(it)]] : isBag(it) ? [['Abrir', () => open(it)]] : isLoose(it) && live ? [['Pegar', () => open(it)]] : it.char && live && (gm || links.mine(it)) ? [['Mochila', () => openWindow(null, it)]] : []);
     // Quem joga toca no que não é dele: porta, recipiente, item no chão, ou uma loja, um armazém e um saque da campanha
-    const usable = (it) => Boolean(live) && !gm && (isDoor(it) || isBag(it) || isLoose(it) || Boolean(stallOf(it)));
+    const usable = (it) => Boolean(live) && !gm && (isDoor(it) || isBag(it) || isLoose(it) || isSwitch(it) || Boolean(stallOf(it)));
     function use(it) {
       const no = barred(it);
       if (no) throw fail(no);
-      return it.k === 'door' ? turnDoor(it) : open(it);
+      if (it.k === 'door') return it.state === 'locked' ? unlock(it) : turnDoor(it);
+      return isSwitch(it) ? flip(it) : open(it);
     }
     // A marca no canto da peça: para quem mestra, em todo recipiente; para quem joga, no que está ao alcance
     function badge(it) {

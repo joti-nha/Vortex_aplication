@@ -25,6 +25,7 @@
     scene.dark = got.dark;
     scene.back = got.back || '';
     scene.sources = got.sources || ['old'];
+    scene.fog = { mode: 'explore' }; // um lugar pronto já nasce para ser explorado; Em branco, sem névoa
     const base = first.level || 0;
     const named = (f, order) => (f.name === M.autoName(f.level || 0) ? M.autoName(order) : f.name);
     scene.floors[0].name = named(first, 0);
@@ -84,7 +85,7 @@
       const c = canvas.getContext('2d');
       paint = paint || M.createPainter(K.getImage, () => { more = true; });
       more = false;
-      paint(c, now.scene, { view, ratio, floorId: floor.id, plain: true, noGrid: !now.grid, gm: now.gm });
+      paint(c, now.scene, { view, ratio, floorId: floor.id, plain: true, noGrid: !now.grid, gm: now.gm, soft: true });
       if (now.names) label(c, now.names, view, ratio);
       if (more) redraw(); else if (now.cover) paint = null; // cartão pronto: solta a memória dos blocos
     }

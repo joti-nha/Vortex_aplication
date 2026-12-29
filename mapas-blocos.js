@@ -33,9 +33,9 @@
     const floors = made.map((x) => x.f);
     return { floors, groups, items: made.flatMap((x) => x.items), shown: (floors.find((f) => f.id === sc.shown) || M.ground({ floors })).id };
   }
-  // A moldura justa: o que há em qualquer andar conta, e os contornos e as imagens de fundo também. null: não há nada
+  // A moldura justa: o que há em qualquer andar conta, e os contornos e as imagens de fundo também; as marcas da névoa, não. null: não há nada
   function tightOn(sc) {
-    const boxes = sc.floors.map((f) => M.contentBox(f.rows, sc.items.filter((it) => it.f === f.id)))
+    const boxes = sc.floors.map((f) => M.contentBox(f.rows, sc.items.filter((it) => it.f === f.id && !K.isMark(it))))
       .concat(sc.groups.map((g) => M.areaOf(g.area).box), sc.floors.filter((f) => f.bg).map((f) => { const [x, y, w, hh] = M.bgBox(sc, f); return { x, y, w, h: hh }; })).filter(Boolean);
     if (!boxes.length) return null;
     const { cols, rows } = M.sizeOf(sc.floors[0]);
@@ -46,7 +46,7 @@
 
   /* ed: o que o editor empresta: { opt, kind, me, scene(), floor(), save(mudança), tool(), setTool(id), planOf(andar, caixa, lugar), levelName(),
      fit(caixa), framed(caixa), mid(): a casa do meio da tela, label(...), redraw(), refresh(), keep(bloco), toMap(bloco), toTable(bloco),
-     floorsFor(bloco), markPart(aviso, fn), release() }.
+     floorsFor(bloco), markPart(aviso, fn), release(), goOp({ from, to, turn, flip }) e cutOp(casas): a memória da névoa que vai junto ou sai }.
      Um bloco vem de M.blocksOf(): { id, name, x, y, w, h, hidden, frame }. O que se faz com ele sai do mapa como um mapa pequeno
      (cropScene), muda e volta (pasteBox), e save() grava só a diferença. */
   function createBlocks(ed) {
@@ -88,11 +88,15 @@
       pick(mine);
       return b.frame ? frames : frames.concat(mine);
     }
-    function save(next) {
+    function save(next, more) { // more: o que muda na memória da névoa
       const { floors, items, groups, blocks, grid, shown } = M.wipe(next);
-      ed.save({ floors, items, groups, blocks, grid, shown });
+      ed.save({ floors, items, groups, blocks, grid, shown }, more);
       if (!ed.framed(now())) ed.fit(now());
     }
+    // O bloco foi inteiro para outra caixa: o que apontava para lá e o que já se conhecia dele vão junto
+    const carried = (was, next, go) => save(Object.assign(next, { items: M.relink(was, next.items, go) }), [ed.goOp(go)]);
+    const split = (b) => K.splitMarks(ed.scene(), b); // o mapa com as marcas da névoa e as regras de parede partidas na borda do bloco
+    const solid = (items) => items.filter((it) => !K.isMark(it)).length;
     const lostText = (cells, pieces) => [cells > 0 && ctx.plural(cells, 'casa pintada', 'casas pintadas'), pieces > 0 && ctx.plural(pieces, 'peça', 'peças')].filter(Boolean).join(' e ');
     const cellsIn = (floors) => floors.reduce((n, f) => n + M.filled(f.rows), 0);
 
@@ -102,10 +106,10 @@
       const to = { cols: box.w, rows: box.h, dx: b.x - box.x, dy: b.y - box.y };
       const before = M.cropScene(ed.scene(), b);
       const left = framedAs(before, to);
-      const pieces = before.items.length - left.items.length;
+      const pieces = solid(before.items) - solid(left.items);
       const lost = lostText(cellsIn(before.floors) - cellsIn(left.floors), pieces);
       if (pieces && !await ctx.askConfirm({ title: 'Cortar ' + b.name + '?', text: 'Fica de fora: ' + lost + '. Dá para desfazer com Ctrl+Z.', ok: 'Cortar' })) { ed.refresh(); return; }
-      const sc = ed.scene(); // enquanto a pergunta esperava, a mesa pode ter mudado
+      const sc = split(b); // enquanto a pergunta esperava, a mesa pode ter mudado
       const part = M.cropScene(sc, b);
       const rest = Object.assign(M.clearBox(sc, b), { blocks: framesWith(b, box) });
       save(M.pasteBox(rest, Object.assign(part, framedAs(part, to, spread)), box.x, box.y));
@@ -134,38 +138,41 @@
       if (!dx && !dy) { ed.redraw(); return; }
       const box = M.shiftBox(boxOf(b), dx, dy);
       needRoom(box, b);
-      const sc = ed.scene();
+      const sc = split(b);
       const blocks = framesWith(b, box);
       const rest = Object.assign(M.clearBox(sc, b), { blocks }, blocks[0].id === b.id && { grid: M.gridFrom(sc.grid, dx, dy) });
-      save(M.pasteBox(rest, M.cropScene(sc, b), box.x, box.y));
+      carried(sc.items, M.pasteBox(rest, M.cropScene(sc, b), box.x, box.y), { from: boxOf(b), to: box, turn: 0, flip: false });
     }
     function turn(b, quarter, flip) { // o canto de cima à esquerda fica no lugar
       const box = { x: b.x, y: b.y, w: quarter ? b.h : b.w, h: quarter ? b.w : b.h };
       needRoom(box, b, 'Girado, ele fica em cima de ');
-      const sc = ed.scene();
+      const sc = split(b);
       const part = M.cropScene(sc, b);
-      save(M.pasteBox(Object.assign(M.clearBox(sc, b), { blocks: framesWith(b, box) }), Object.assign(part, M.turnScene(part, quarter, flip)), box.x, box.y));
+      carried(sc.items, M.pasteBox(Object.assign(M.clearBox(sc, b), { blocks: framesWith(b, box) }), Object.assign(part, M.turnScene(part, quarter, flip)), box.x, box.y), { from: boxOf(b), to: box, turn: quarter, flip });
     }
     function twin(b) { // os tokens não são copiados: cada personagem é um só
       const box = spotFor(b);
       const sc = ed.scene();
-      const part = M.cropScene(sc, b);
+      const part = M.cropScene(split(b), b);
       const made = Object.assign({ id: B.newId(), name: freeName('Cópia de ' + b.name) }, box);
-      part.items = part.items.filter((it) => it.k !== 'token').map((it) => Object.assign({}, it, { id: B.newId(), by: ed.me }));
+      const ids = new Map(part.items.filter((it) => it.k !== 'token' && !it.on && !(it.k === 'area' && K.MARKS.includes(it.t))).map((it) => [it.id, B.newId()])); // o que anda com um token também fica
+      part.items = part.items.filter((it) => ids.has(it.id)).map((it) => Object.assign({}, it, { id: ids.get(it.id), by: ed.me }, it.shut && { shut: undefined, fired: undefined }));
+      const was = sc.items.filter((it) => ids.has(it.id)).map((it) => Object.assign({}, it, { id: ids.get(it.id) }));
+      const next = M.pasteBox(Object.assign({}, sc, { blocks: M.framesOf(sc).concat(made) }), part, box.x, box.y);
       pick(made);
-      save(M.pasteBox(Object.assign({}, sc, { blocks: M.framesOf(sc).concat(made) }), part, box.x, box.y));
+      save(Object.assign(next, { items: M.relink(was, next.items, { from: boxOf(b), to: box, turn: 0, flip: false }) }));
       if (part.floors.some((f) => f.bg)) ctx.toast('A imagem de fundo ficou só no original: cada andar tem uma.');
     }
     async function erase(b) {
       const inside = M.cropScene(ed.scene(), b);
-      const lost = lostText(cellsIn(inside.floors), inside.items.length);
+      const lost = lostText(cellsIn(inside.floors), solid(inside.items));
       if (lost && !await ctx.askConfirm({ title: 'Apagar ' + b.name + '?', text: 'Some com o que está nele, em todos os andares: ' + lost + '. Dá para desfazer com Ctrl+Z.', ok: 'Apagar' })) return;
-      const sc = ed.scene();
+      const sc = split(b);
       const others = list().filter((q) => q.id !== b.id);
       const blocks = M.framesOf(sc).filter((f) => f.id !== b.id);
       if (!blocks.length) blocks.push(Object.assign({ id: B.newId(), name: others[0].name }, boxOf(others[0]))); // sobraram só blocos soltos
       pick(blocks[0]);
-      save(Object.assign(M.clearBox(sc, b), { blocks }));
+      save(Object.assign(M.clearBox(sc, b), { blocks }), [ed.cutOp([b.x, b.y, b.w, b.h].join())]);
     }
     const hide = (b) => ed.save({ blocks: framesWith(b, { hidden: !b.hidden || undefined }) });
     async function rename(b) {

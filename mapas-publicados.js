@@ -5,7 +5,8 @@
    mapa pode ir ao ar e o que vai com ele, a janela de publicar e a página de cada mapa.
    Só vale o que foi feito aqui: exemplo do site, cópia do mapa de outra pessoa e arquivo importado não
    podem. E nunca vão junto: imagem do aparelho, ficha, token de personagem, o que está guardado em
-   recipientes, itens no chão, anotações e desenhos escondidos.
+   recipientes, itens no chão, anotações, desenhos e áreas que só o mestre vê. Criatura escondida e porta
+   secreta vão, porque são parte do mapa, e a janela de publicar diz quais.
    Índice: 1 O que pode e o que vai · 2 Planta · 3 Publicar · 4 Página de um mapa
    ===================================================================== */
 (function () {
@@ -16,7 +17,7 @@
   const R = window.VORTEX_MAPAS_PRONTOS;
   const K = window.VORTEX_MAPAS.kit;
   const F = K.search;
-  const { ctx, h, root, button, primary, ghost, danger, iconButton, field, textInput, check, group, modal, run, report, fail } = K;
+  const { ctx, h, root, icon, button, primary, ghost, danger, iconButton, field, textInput, check, group, modal, run, report, fail } = K;
   const day = (ms) => new Date(ms).toLocaleDateString('pt-BR');
 
   /* ---------- 1. O QUE PODE E O QUE VAI ---------- */
@@ -89,6 +90,7 @@
   const PLACE = ['id', 'f', 'l', 'z', 'x', 'y', 'rot', 'hidden'];
   const FIGURE = ['k', 'name', 'cat', 'size', 'color', 'look', 'dye', 'species', 'bare', 'emoji'];
   const DRAWN = ['line', 'rect', 'circle', 'text'];
+  const PLAYED = ['by', 'note', 'opens', 'wait', 'saw', 'told', 'at', 'fired', 'shut']; // o que é de quem mestra ou do jogo que aconteceu nele
   /* O mapa como vai ao ar: { scene, left }. left são as imagens de fora, que ficam com a pessoa, com o lugar de cada uma:
      { name, ref, f: andar, id: peça } */
   function clean(scene) {
@@ -106,11 +108,17 @@
       if (it.k === 'token') return token(it);
       if (it.item || (it.bag && it.bag.loose)) return null; // item no chão
       if (DRAWN.includes(it.k) && (it.hidden || unseen.has(it.l))) return null; // lembrete de quem mestra
+      // do que o pincel fez, só ficam as paredes com regra própria; das áreas, as que os jogadores veriam
+      if (it.k === 'area' && (K.isMark(it) ? it.t !== 'wall' : K.areaHides(it) || (it.to && it.to.map))) return null;
       if (picture(it.img)) left.push({ name: it.name || 'Objeto', ref: it.img, f: it.f, id: it.id });
       if (it.img) return null;
       const o = Object.assign({}, it);
-      ['by', 'note', 'opens'].forEach((k) => delete o[k]);
+      PLAYED.forEach((k) => delete o[k]);
       if (o.bag) o.bag = Object.assign(some(o.bag, ['size', 'load', 'shut']), { items: [] });
+      if (o.rounds) o.left = o.rounds;
+      if (o.lock && o.lock.by === 'key') delete o.lock; // a chave pode ser um item que só a pessoa tem
+      if (o.use) o.use = some(o.use, o.use.who === 'gm' ? ['who', 'far'] : ['far']);
+      if (o.eye) o.eye = some(o.eye, ['on', 'near', 'span', 'dir', 'share', 'state']); // sem as fichas que veem por ela
       return o;
     }
     const floors = scene.floors.map((f) => {
@@ -119,8 +127,11 @@
       ['bgAt', 'bgTurn', 'bgFlip'].forEach((k) => delete o[k]);
       return o;
     });
-    const items = scene.items.map(piece).filter(Boolean);
-    return { scene: Object.assign(some(scene, ['name', 'dark', 'back', 'grid', 'layers', 'groups', 'blocks', 'shown']), { v: 2, floors, items }), left };
+    const all = scene.items.map(piece).filter(Boolean);
+    const went = new Set(all.map((it) => it.id));
+    const items = all.filter((it) => !it.on || went.has(it.on)); // a luz e a área presas a um token só vão com ele
+    const fog = scene.fog && Object.assign(some(scene.fog, Object.keys(K.FOG).filter((k) => k !== 'image')), scene.fog.back === 'image' && { back: K.FOG.back });
+    return { scene: Object.assign(some(scene, ['name', 'dark', 'back', 'grid', 'layers', 'groups', 'blocks', 'shown']), fog && { fog }, { v: 2, floors, items }), left };
   }
 
   /* ---------- 2. PLANTA ----------
@@ -189,6 +200,12 @@
       h('span', 'mp-left__text', h('strong', '', x.name), h('small', '', nameOf(x.f))), go && ghost('Ver no mapa', () => go(x)))));
   }
 
+  // O que os jogadores não veriam e vai junto: "2 criaturas escondidas e 1 porta secreta"
+  function openly(scene) {
+    const count = (one, many, test) => { const n = scene.items.filter(test).length; return n && ctx.plural(n, one, many); };
+    return [count('criatura escondida', 'criaturas escondidas', (it) => it.k === 'token' && it.hidden), count('porta secreta', 'portas secretas', (it) => it.k === 'door' && it.state === 'secret')].filter(Boolean).join(' e ');
+  }
+
   /* Põe um mapa no ar, ou atualiza o que já está. id: o mapa no perfil · scene: ele agora, fora do espaço de trabalho ·
      go(imagem): leva até uma imagem que ficou de fora · done(): no ar */
   async function publish(id, scene, { go, done } = {}) {
@@ -207,6 +224,7 @@
     const unsure = !old && M.sourcesOf(scene.sources).includes('old'); // de antes de o site anotar de onde cada mapa veio
     let place = old ? old.place : guess(scene);
     let mine = !unsure;
+    const seen = openly(out);
     const name = textInput(old ? old.name : scene.name.slice(0, 60), null, { max: 60 });
     const desc = textInput(old ? old.desc : '', null, { long: true, max: 600, placeholder: 'Para que serve e o que ele tem de especial' });
     const tags = textInput(old ? old.tags.join(', ') : '', null, { max: 140, placeholder: 'Ex.: emboscada, chuva, gangue' });
@@ -234,7 +252,8 @@
       h('div', 'mp-publish__rest', h('h3', 'mp-sub', 'O que não vai junto'),
         left.length > 0 && h('p', 'block__hint', ctx.plural(left.length, 'imagem veio do seu aparelho e fica só com você:', 'imagens vieram do seu aparelho e ficam só com você:')),
         left.length > 0 && leftList(scene, left, go && ((x) => { got.close(); go(x); })),
-        h('p', 'block__hint', 'Fichas, tokens de personagem, itens guardados ou no chão, anotações e desenhos escondidos nunca vão.')))
+        h('p', 'block__hint', 'Fichas, tokens de personagem, itens guardados ou no chão, anotações, desenhos escondidos e áreas que só você vê nunca vão.'),
+        seen && h('p', 'block__hint mp-publish__seen', icon('eye'), h('span', '', 'Vai junto, e qualquer pessoa vê: ' + seen + '.'))))
     ], (close) => [ghost('Cancelar', () => close()), primary(old ? 'Atualizar' : 'Publicar', () => send(close))]);
     form.addEventListener('submit', (ev) => { ev.preventDefault(); run(send)(got.close); });
     got.dlg.classList.add('mp-dialog--wide');

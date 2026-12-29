@@ -1,6 +1,7 @@
 /* =====================================================================
    VORTEX | mapas-sinais.js
    O que cada um mostra aos outros na hora, sem mudar o mapa: Apontar, Régua dividida, Traço rápido e Reunir a vista.
+   E os recados do mapa: o texto e a passagem de uma área que só quem mestra vê, e o pedido de abrir uma porta trancada.
 
    Em signals/ da mesa, cada pessoa tem um documento por tipo, e o sinal novo grava por cima do anterior. Quem entra
    depois não vê os antigos. Tudo aparece numa camada em cima do mapa, para a animação não redesenhar o mapa.
@@ -37,7 +38,7 @@
 
   /* o: { live (de mapas-mesa.js), me, gm, name(): como a pessoa aparece para os outros, measure(a, b): o texto de uma medida,
      order(): a altura que está na tela, floorName(altura), edges(): o que cobre as bordas do mapa, { l, t, r, b },
-     look(ponto, altura): leva a vista até lá, gather(ponto, altura): o mestre reuniu a vista } */
+     look(ponto, altura): leva a vista até lá, gather(ponto, altura): o mestre reuniu a vista, heard(tipo, recado): chegou um recado } */
   function createSignals(o) {
     const { store, base } = o.live;
     const self = B.newId(); // este aparelho: o que ele mesmo mandou não volta
@@ -154,6 +155,11 @@
       send('trace', { pts: packed() });
     }
     const gather = (p) => send('view', { p: raw(p) }, 'view');
+    // Um recado. kind: 'text', 'pass' ou 'ask' · d.to: a ficha de quem ele é, e sem ela, o de quem mestra · d.dest: um lugar do mapa, { f, x, y }
+    function tell(kind, d) {
+      const [x, y] = d.dest ? raw(d.dest) : [];
+      send(kind, d.dest ? Object.assign({}, d, { dest: { f: d.dest.f, x, y } }) : d, [o.me, kind, d.to].filter(Boolean).join('-'));
+    }
 
     /* ---------- O QUE CHEGA ---------- */
     function take({ id, by, kind }, d) {
@@ -164,6 +170,10 @@
       const [p, a, b] = [d.p, d.a, d.b].map((q) => point(q, 1));
       if (kind === 'ping' && p) show(id, kind, Object.assign(about, { p }));
       else if (kind === 'view' && p) o.gather(p, order);
+      else if (['text', 'pass', 'ask'].includes(kind)) {
+        const spot = d.dest && point([d.dest.x, d.dest.y], 1);
+        o.heard(kind, Object.assign({}, d, { dest: spot ? Object.assign({ f: d.dest.f }, spot) : null }));
+      }
       else if (kind === 'rule' && a && b) show(id, kind, Object.assign(about, { a, b }), d.done ? 0 : LOST);
       else if (kind === 'rule') drop(id);
       else if (kind === 'trace' && Array.isArray(d.pts)) {
@@ -185,7 +195,7 @@
     }, (err) => console.warn(err));
 
     return {
-      node, place, ping, rule, unrule, trace, gather, color: mine().color,
+      node, place, ping, rule, unrule, trace, gather, tell, color: mine().color,
       destroy() { stop(); unrule(); Array.from(on.keys()).forEach(drop); }
     };
   }

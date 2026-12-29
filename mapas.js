@@ -25,6 +25,11 @@
      mapas-fichas.js                 o token ligado a uma ficha
      mapas-recipientes.js            o objeto que guarda itens e a troca com a mochila de uma ficha
      mapas-sinais.js                 apontar, régua, traço rápido e reunir a vista
+     mapas-visao.js                  as contas do que se enxerga: paredes, portas, luz e caminho
+     mapas-nevoa.js                  o que cada um vê, o que só lembra e o que nunca viu
+     mapas-areas.js                  fumaça, escuridão, perigo, alarme, passagem e texto em casas do mapa
+     mapas-pinceis.js                as formas que se marcam no mapa: a névoa, uma área, a regra de uma parede
+     mapas-visibilidade.js           o painel Visibilidade, as regras das paredes e das portas e o Ver como
      mapas-editor.js                 editor
    De mapas-busca.js em diante, todos usam as peças de tela daqui por VORTEX_MAPAS.kit.
    Índice: 1 Peças de tela · 2 Formulários · 3 Início · 4 Biblioteca e packs
@@ -36,7 +41,7 @@
   const M = window.VORTEX_MAPAS_MOTOR;
   const B = window.VORTEX_MAPAS_BANCO;
   const { clamp } = M;
-  const PARTS = ['mapas-arte.js', 'mapas-terreno.js', 'mapas-pecas.js', 'mapas-encaixe.js', 'mapas-tokens.js', 'mapas-prancheta.js', 'mapas-geradores.js', 'mapas-prontos.js', 'mapas-construcoes.js', 'mapas-busca.js', 'mapas-medidas.js', 'mapas-andares.js', 'mapas-blocos.js', 'mapas-camadas.js', 'mapas-imagens.js', 'mapas-novo.js', 'mapas-publicados.js', 'mapas-mesa.js', 'mapas-campanha.js', 'mapas-fichas.js', 'mapas-recipientes.js', 'mapas-sinais.js', 'mapas-editor.js'];
+  const PARTS = ['mapas-arte.js', 'mapas-terreno.js', 'mapas-pecas.js', 'mapas-encaixe.js', 'mapas-tokens.js', 'mapas-prancheta.js', 'mapas-geradores.js', 'mapas-prontos.js', 'mapas-construcoes.js', 'mapas-busca.js', 'mapas-medidas.js', 'mapas-andares.js', 'mapas-blocos.js', 'mapas-camadas.js', 'mapas-imagens.js', 'mapas-novo.js', 'mapas-publicados.js', 'mapas-mesa.js', 'mapas-campanha.js', 'mapas-fichas.js', 'mapas-recipientes.js', 'mapas-sinais.js', 'mapas-visao.js', 'mapas-nevoa.js', 'mapas-areas.js', 'mapas-pinceis.js', 'mapas-visibilidade.js', 'mapas-editor.js'];
   const VERSION = document.currentScript.src.split('?')[1] || ''; // o mesmo ?v= da página
   let ctx = null; // utilitários do site
   let h = null;
@@ -83,8 +88,21 @@
     lock: 'M6 11h12v9H6zM8 11V8a4 4 0 0 1 8 0v3', unlock: 'M6 11h12v9H6zM8 11V8a4 4 0 0 1 7.5-2', up: 'M6 15l6-6 6 6', down: 'M6 9l6 6 6-6', left: 'M15 6l-6 6 6 6', right: 'M9 6l6 6-6 6', trash: 'M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13',
     fight: 'M4 4l10.5 10.5M4 4v3.5L12.5 16M4 4h3.5L16 12.5M11 17.5l6.5-6.5M15.5 15.5L20 20M20 4L13.5 10.5M20 4v3.5L15 12.5M20 4h-3.5L11.5 9M8.5 15.5L4 20M6 13l5 5',
     floors: 'M3 20.5h4.7v-4.7h4.6v-4.6h4.7V6.5H21', layers: 'M12 3.5l9 4.7-9 4.7-9-4.7zM3.5 12.3l8.5 4.4 8.5-4.4M3.5 16.3l8.5 4.4 8.5-4.4', size: 'M9.5 4H4v5.5M4 4l6.5 6.5M14.5 20H20v-5.5M20 20l-6.5-6.5', dice: 'M5 5h14v14H5zM9 9h.01M15 9h.01M12 12h.01M9 15h.01M15 15h.01', line: 'M5 19L19 5',
-    top: 'M5 4.5h14M12 20V8.5M7 13l5-5 5 5', bottom: 'M5 19.5h14M12 4v11.5M7 11l5 5 5-5', grip: 'M4 8h16M4 12h16M4 16h16', outline: 'M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5M8.5 8.5h7v7h-7z', merge: 'M12 3v9M8.5 8.5L12 12l3.5-3.5M4 16h16M4 20h16', clear: 'M8 20h12M5.5 14.5l9-9 5 5L11 19H8.5l-3-3a1 1 0 0 1 0-1.5zM10 10l5 5'
+    top: 'M5 4.5h14M12 20V8.5M7 13l5-5 5 5', bottom: 'M5 19.5h14M12 4v11.5M7 11l5 5 5-5', grip: 'M4 8h16M4 12h16M4 16h16', outline: 'M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5M8.5 8.5h7v7h-7z', merge: 'M12 3v9M8.5 8.5L12 12l3.5-3.5M4 16h16M4 20h16', clear: 'M8 20h12M5.5 14.5l9-9 5 5L11 19H8.5l-3-3a1 1 0 0 1 0-1.5zM10 10l5 5',
+    fog: 'M7 16.5a4 4 0 0 1-.4-8 5.5 5.5 0 0 1 10.6 1.2 3.4 3.4 0 0 1-.2 6.8zM5 20.5h8M16 20.5h3', moon: 'M19.5 14.2A8 8 0 1 1 9.8 4.5a6.3 6.3 0 0 0 9.7 9.7z', sun: 'M12 8a4 4 0 1 0 .01 0zM12 2.5V5M12 19v2.5M2.5 12H5M19 12h2.5M5.3 5.3l1.8 1.8M16.9 16.9l1.8 1.8M18.7 5.3l-1.8 1.8M7.1 16.9l-1.8 1.8', ban: 'M12 3.5a8.5 8.5 0 1 0 .01 0zM6 6l12 12',
+    zone: 'M4 8V4h4M16 4h4v4M20 16v4h-4M8 20H4v-4M12 8a4 4 0 1 0 .01 0z', cone: 'M4 12L18 5a8.5 8.5 0 0 1 0 14z', lasso: 'M12 4.5c5 0 8.5 2.2 8.5 5s-3.5 5-8.5 5-8.5-2.2-8.5-5 3.5-5 8.5-5zM8 14.1c-1.5.9-1.5 2.9.2 3.4 1.6.4 2.6 1.4 1.8 3.4', bell: 'M6 16.5V11a6 6 0 0 1 12 0v5.5l1.5 2h-15zM10 21.5h4',
+    flame: 'M12 3c.6 3.2 5 5.2 5 10a5 5 0 0 1-10 0c0-2 1-3.2 2-4.2.3 1.4 1 2 1.6 2.2C10.2 8 10.6 5 12 3z', rough: 'M3 17l3.5-5 3 3L13 8l3.5 6 2-2.5L21 17zM3 20.5h18', exit: 'M13 4h6v16h-6M3 12h11M10.5 8.5L14 12l-3.5 3.5', text: 'M5 5h14v11h-9l-4 4v-4H5zM8.5 9h7M8.5 12h5', camera: 'M3 8h11v8H3zM14 11l6-3v8l-6-3', key: 'M8 10.5a4 4 0 1 0 .01 0zM11.5 14.5L20 14.5M17 14.5v3.5M20 14.5v2.5', split: 'M4 5h16v14H4zM12 5v14'
   };
+  const strokes = new Map(); // os mesmos ícones, desenhados no mapa
+  function drawIcon(c, name, x, y, size, color) {
+    if (!strokes.has(name)) strokes.set(name, new Path2D(ICONS[name]));
+    c.save();
+    c.translate(x - size / 2, y - size / 2);
+    c.scale(size / 24, size / 24);
+    Object.assign(c, { strokeStyle: color, lineWidth: 2.2, lineCap: 'round', lineJoin: 'round' });
+    c.stroke(strokes.get(name));
+    c.restore();
+  }
   function icon(name) {
     const NS = 'http://www.w3.org/2000/svg';
     const svg = document.createElementNS(NS, 'svg');
@@ -394,6 +412,7 @@
         row(field('Tipo', select(B.CATEGORIES.map((c) => [c, c]), it.cat || 'Aliado', (v) => o.change((now) => Object.assign({ cat: v }, Object.values(B.TEAM).includes(now.color) && { color: B.TEAM[v] })))), field('Cor', colorInput(it.color || '#2b7896', (v) => o.change({ color: v })))),
         group('Tamanho', tiles(kit.SIZES.map((n) => ({ id: n, name: n + ' × ' + n, thumb: () => kit.footprint([n, n]) })), it.size || 1, (size) => o.change({ size }), 'mp-tiles--six')),
         ...face,
+        ...(o.vis ? o.vis.eyeForm(it, o) : []),
         it.char && !own && row(ghost('Abrir a ficha', () => window.open('#/character/' + encodeURIComponent(it.char), '_blank'))),
         it.creature && (/^c:/.test(it.creature) ? row(ghost('Abrir a ficha', () => window.open('#/character/' + encodeURIComponent(it.creature.slice(2)), '_blank'))) : source(it.creature, 'Ver a criatura'))
       ].concat(own ? [] : [
@@ -435,7 +454,8 @@
           def.states && field('Estado', select(Object.entries(def.states), it.state, (v) => o.change({ state: v })))),
         h('p', 'field__hint', ...(it.a === 'secreta' ? ['Fechada, ela é uma parede para quem joga.'] : kit.search.ruled(kit.search.tells(it)))),
         def.grow && row(field('Largura', numberInput(it.w, 1, 8, 1, (v) => o.change({ w: Math.round(v) }))), !def.wall && field('Altura', numberInput(it.h, 1, 8, 1, (v) => o.change({ h: Math.round(v) })))),
-        quarter()
+        quarter(),
+        ...(o.vis ? o.vis.doorForm(it, o) : [])
       ].filter(Boolean);
     }
     if (it.k === 'obj' && def) {
@@ -448,6 +468,7 @@
         field('Rotação', live('rot', it.rot || 0, 0, 345, 15)),
         def.light && check('Aceso', !it.off, (v) => o.change({ off: !v })),
         window.VORTEX_MAPAS_ARTE.fitting.adapts(it) && check('Encaixe automático', !it.solo, (v) => o.change({ solo: v ? undefined : true })),
+        ...(o.vis ? o.vis.lampForm(it, o).concat(o.vis.eyeForm(it, o)) : []),
         ...(o.bags ? o.bags.form(it) : [])
       ].filter(Boolean);
     }
@@ -461,18 +482,22 @@
         imageRow(768),
         row(field('Largura', numberInput(it.w, 0.25, 40, 0.25, (v) => o.change({ w: v }))), field('Altura', numberInput(it.h, 0.25, 40, 0.25, (v) => o.change({ h: v })))),
         field('Rotação', live('rot', it.rot || 0, 0, 355, 5)),
+        ...(o.vis ? o.vis.lampForm(it, o).concat(o.vis.eyeForm(it, o)) : []),
         ...(o.bags ? o.bags.form(it) : [])
       ].filter(Boolean);
     }
+    if (it.k === 'area') return o.areas ? o.areas.form(it, o) : [];
     if (it.k === 'light') return [
       check('Acesa', !it.off, (v) => o.change({ off: !v })),
       row(field('Cor', colorInput(it.color, (v) => o.change({ color: v }))), field('Alcance em casas', live('r', it.r, 1, 20, 0.5))),
-      field('Força', live('power', it.power || 1, 0.1, 1, 0.1))
+      field('Força', live('power', it.power || 1, 0.1, 1, 0.1)),
+      ...(o.vis ? o.vis.lampForm(it, o) : [])
     ];
     if (it.k === 'wall') return [
       field('Material', select(Object.entries(window.VORTEX_MAPAS_ARTE.WALLS).filter(([, w]) => !w.leaves).map(([ch, w]) => [ch, w.name]), it.mat, (v) => o.change({ mat: v }))),
       check('Aparece no mapa', it.show, (v) => o.change({ show: v })),
-      h('p', 'field__hint', 'Barra a luz mesmo sem aparecer. Serve para acompanhar as paredes de uma imagem de fundo.')
+      h('p', 'field__hint', 'Barra a luz, a visão e o passo mesmo sem aparecer. Serve para acompanhar as paredes de uma imagem de fundo.'),
+      ...(o.vis ? o.vis.wallForm(it, o) : [])
     ];
     if (it.k === 'entry') return [name, h('p', 'field__hint', 'Marca por onde o grupo entra. Só quem mestra vê.')];
     return [ // traço, retângulo e círculo
@@ -525,7 +550,7 @@
   function sceneThumb(scene) {
     const box = M.viewOf(scene);
     try {
-      const cv = M.snapshot(scene, mainFloor(scene).id, Math.min(480 / box.w, 300 / box.h, 32), getImage, { noGrid: true, box });
+      const cv = M.snapshot(scene, mainFloor(scene).id, Math.min(480 / box.w, 300 / box.h, 32), getImage, { noGrid: true, box, soft: true });
       for (const quality of [0.8, 0.6, 0.4]) {
         let data = cv.toDataURL('image/webp', quality);
         if (data.indexOf('data:image/webp') !== 0) data = cv.toDataURL('image/jpeg', quality);
@@ -1005,7 +1030,7 @@
   const kit = {
     get ctx() { return ctx; }, get h() { return h; }, get root() { return root; }, get bank() { return bank; },
     pending: null, // construção que espera um mapa abrir: { map, build }
-    motion, num, same, plain, fail, report, run, icon, button, primary, ghost, danger, iconButton, field, textInput, numberInput, slider, colorInput, select, check, row, refill, segmented, group, swatches, tiles,
+    motion, num, same, plain, fail, report, run, icon, drawIcon, button, primary, ghost, danger, iconButton, field, textInput, numberInput, slider, colorInput, select, check, row, refill, segmented, group, swatches, tiles,
     pickFiles, pickImage, getImage, pieceThumb, figureThumb, materialThumb, assetThumb, metres, sizeText, sizeOfCard, friendly, modal, ask, soon, pressed: () => pressing, itemForm, loading, newScene, mainFloor, sceneThumb, sceneSize, saveNewMap, storeScene, fetchScene, card, editors
   };
   window.VORTEX_MAPAS = { init, show, leave, ready, removeTables, tokenOn, kit };

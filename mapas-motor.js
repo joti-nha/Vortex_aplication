@@ -12,7 +12,8 @@
      bg é a imagem de fundo, com o lugar (bgAt) e o giro dela. ox e oy, iguais em todos os andares, dizem onde fica o canto das
      linhas, contando do canto do mapa original.
    Item:  { id, k, f: andar, l: camada, z, x, y, ... }   x e y são o centro
-     k: 'obj' | 'door' | 'wall' (parede traçada) | 'token' | 'light' | 'line' | 'rect' | 'circle' | 'entry'
+     k: 'obj' | 'door' | 'wall' (parede traçada) | 'token' | 'light' | 'area' | 'line' | 'rect' | 'circle' | 'entry'
+     Uma área (area) marca casas inteiras: x e y são o canto dela, e cells, os retângulos a contar dali. t diz o que ela faz (mapas-areas.js)
      a: qual peça do acervo (obj e door) · look: qual boneco do acervo (token), com dye, as cores dele. rot diz para onde ele olha: 0 é para baixo
    Índice: 1 Casas · 2 Mapas antigos · 3 Itens · 4 Andares e estruturas · 5 Girar, espelhar e medir · 6 Blocos · 7 Guardar
            8 Grade · 9 Imagens · 10 Luz · 11 Desenho da cena · 12 Dungeondraft · 13 Dados
@@ -29,7 +30,7 @@
   const SPACE = 2560;
   const HOME = 1152;
   const MAX_FLOORS = 40; // somando os das estruturas
-  const LIMITS = { piece: 1000, light: 60, token: 200 }; // peças e luzes por andar, tokens por mapa
+  const LIMITS = { piece: 1000, light: 60, area: 60, token: 200 }; // peças, luzes e áreas por andar, tokens por mapa
   const CELL = 16; // pixels de arte por casa
   const clamp = (v, min, max) => Math.max(min, Math.min(max, v));
   const isFloor = (c) => c >= 'a' && c <= 'z';
@@ -269,6 +270,7 @@
     if (it.k === 'token') { const r = tokenRadius(it); return { x: it.x - r, y: it.y - r, w: r * 2, h: r * 2 }; }
     if (it.k === 'light' || it.k === 'entry') return { x: it.x - 0.4, y: it.y - 0.4, w: 0.8, h: 0.8 };
     if (it.k === 'circle') return { x: it.x - it.r, y: it.y - it.r, w: it.r * 2, h: it.r * 2 };
+    if (it.k === 'area') return cellsOf(it).box || { x: it.x, y: it.y, w: 0, h: 0 };
     if (it.pts) {
       const xs = it.pts.filter((_, i) => i % 2 === 0);
       const ys = it.pts.filter((_, i) => i % 2 === 1);
@@ -286,8 +288,13 @@
   function slide(it, dx, dy) {
     if (!dx && !dy) return it;
     const key = dx + ',' + dy;
-    if (!slid.has(it) || slid.get(it).key !== key) slid.set(it, { key, it: Object.assign({}, it, { x: exact(it.x + dx), y: exact(it.y + dy) }) });
+    if (!slid.has(it) || slid.get(it).key !== key) slid.set(it, { key, it: Object.assign({}, it, { x: exact(it.x + dx), y: exact(it.y + dy) }, linked(it, ([x, y, w, h]) => [x + dx, y + dy, w, h])) });
     return slid.get(it).it;
+  }
+  // O destino de uma passagem (to) e a parte que uma área abre (open) são lugares do mapa: mudam quando ele muda. box diz para onde vai um retângulo
+  function linked(it, box) {
+    const point = it.k === 'area' && it.to && it.to.f && box([it.to.x, it.to.y, 0, 0]);
+    return Object.assign({}, point && { to: Object.assign({}, it.to, { x: exact(point[0]), y: exact(point[1]) }) }, it.k === 'area' && it.open && { open: areaOf(it.open).rects.map((r) => box(r).join(',')).join(';') });
   }
   function segmentDistance(px, py, ax, ay, bx, by) {
     const dx = bx - ax;
@@ -299,6 +306,7 @@
     if (it.k === 'token') return Math.hypot(x - it.x, y - it.y) <= tokenRadius(it) + slack;
     if (it.k === 'light' || it.k === 'entry') return Math.hypot(x - it.x, y - it.y) <= 0.4 + slack;
     if (it.k === 'circle') return Math.hypot(x - it.x, y - it.y) <= it.r + slack;
+    if (it.k === 'area') { const [a, b] = heartOf(it); return Math.hypot(x - a, y - b) <= 0.45 + slack; } // pela marca: o resto dela não pode segurar quem arrasta o mapa
     if (it.pts) {
       const reach = (it.width || 0.16) / 2 + slack;
       for (let i = 0; i + 3 < it.pts.length; i += 2) {
@@ -339,7 +347,7 @@
     return {
       w: Math.round((x1 - x0) * 100) / 100,
       h: Math.round((y1 - y0) * 100) / 100,
-      items: items.map((it) => { const o = Object.assign({}, it, { x: it.x - cx, y: it.y - cy }); ['id', 'f', 'l', 'hidden'].forEach((k) => delete o[k]); return o; })
+      items: items.map((it) => { const o = Object.assign({}, it, { x: it.x - cx, y: it.y - cy }); ['id', 'f', 'l', 'hidden', 'on', 'ride', 'fired', 'shut', 'saw', 'told'].forEach((k) => delete o[k]); return o; })
     };
   }
   // Porta que fica no lugar da parede: casas que ela ocupa, [[x, y], ...]
@@ -405,6 +413,25 @@
       open = now;
     }
     return out.map((r) => r.join(',')).join(';');
+  }
+  // As casas de uma área no mapa: { rects, cells, box, has(x, y) }. E de volta: { x, y, cells } a partir de um contorno, ou null se ele está vazio
+  const placed = new WeakMap();
+  function cellsOf(it) {
+    if (!placed.has(it)) placed.set(it, areaOf(shiftArea(it.cells || '', Math.round(it.x), Math.round(it.y))));
+    return placed.get(it);
+  }
+  function cellsFrom(text) {
+    const { box } = areaOf(text);
+    return box ? { x: box.x, y: box.y, cells: shiftArea(text, -box.x, -box.y) } : null;
+  }
+  // Onde fica a marca de uma área: no meio dela ou, se ali há um buraco, no meio do maior pedaço. [x, y]
+  function heartOf(it) {
+    const { box, rects, has } = cellsOf(it);
+    if (!box) return [it.x, it.y];
+    const [x, y] = [box.x + box.w / 2, box.y + box.h / 2];
+    if (has(Math.floor(x), Math.floor(y))) return [x, y];
+    const [a, b, w, h] = rects.reduce((p, q) => (q[2] * q[3] > p[2] * p[3] ? q : p));
+    return [a + w / 2, b + h / 2];
   }
   // Leva um contorno dx e dy casas para o lado. Com cols e count, o que passar dessa moldura sai
   const shiftArea = (text, dx, dy, cols, count) => areaOf(text).rects.map(([x, y, w, hh]) => {
@@ -671,21 +698,37 @@
 
   /* ---------- 5. GIRAR, ESPELHAR E MEDIR ---------- */
   const round2 = (v) => Math.round(v * 100) / 100;
+  const cellsTurned = (it, box) => { // sem arredondar o canto: numa seleção girada ele conta do meio dela, que pode cair em meia casa
+    const rects = areaOf(it.cells || '').rects.map(([x, y, w, h]) => box([x + it.x, y + it.y, w, h]));
+    const [x, y] = [0, 1].map((i) => Math.min(...rects.map((r) => r[i])));
+    return Object.assign({}, it, { x: round2(x), y: round2(y), cells: rects.map((r) => [Math.round(r[0] - x), Math.round(r[1] - y), r[2], r[3]].join(',')).join(';') }, linked(it, box));
+  };
+  // rule.way é para onde a vista passa numa parede de um lado só: 0 direita, 1 baixo, 2 esquerda, 3 cima (numa parede traçada, 1 ou -1)
+  const wayTurned = (o, it, way) => { if (it.rule && it.rule.way !== undefined) o.rule = Object.assign({}, it.rule, { way }); return o; };
+  const eyeTurned = (o, turn) => { if (o.eye && o.eye.dir !== undefined) o.eye = Object.assign({}, o.eye, { dir: turn(o.eye.dir) % 360 }); return o; }; // para onde a peça olha, quando não é para onde ela está virada
   const flipItem = (it, W) => { // W: largura do pedaço; 0 espelha em volta do centro
-    const o = Object.assign({}, it, { x: round2(W - it.x) });
+    const way = it.rule ? (it.k === 'wall' ? -it.rule.way : (6 - it.rule.way) % 4) : 0;
+    if (it.k === 'area') return wayTurned(cellsTurned(it, ([x, y, w, hh]) => [W - x - w, y, w, hh]), it, way);
+    const o = eyeTurned(wayTurned(Object.assign({}, it, { x: round2(W - it.x) }), it, way), (dir) => 360 - dir);
     if (it.pts) o.pts = it.pts.map((v, i) => (i % 2 ? v : -v));
     if (it.rot) o.rot = (360 - it.rot) % 360;
     if (it.k === 'obj' || it.k === 'door' || (it.k === 'token' && turns(it))) o.flip = !it.flip;
     return o;
   };
   const turnItem = (it, H) => { // um quarto de volta no sentido do relógio
-    const o = Object.assign({}, it, { x: round2(H - it.y), y: it.x });
+    const way = it.rule ? (it.k === 'wall' ? it.rule.way : (it.rule.way + 1) % 4) : 0;
+    if (it.k === 'area') return wayTurned(cellsTurned(it, ([x, y, w, hh]) => [H - y - hh, x, hh, w]), it, way);
+    const o = eyeTurned(wayTurned(Object.assign({}, it, { x: round2(H - it.y), y: it.x }), it, way), (dir) => dir + 90);
     if (it.pts) o.pts = it.pts.map((_, n) => (n % 2 ? it.pts[n - 1] : -it.pts[n + 1]));
-    if (it.k === 'rect') { o.w = it.h; o.h = it.w; } else if (it.w || (it.k === 'token' && turns(it))) o.rot = ((it.rot || 0) + 90) % 360;
+    if (it.k === 'rect') { o.w = it.h; o.h = it.w; } else if (it.w || it.angle || (it.k === 'token' && turns(it))) o.rot = ((it.rot || 0) + 90) % 360;
     return o;
   };
-  // Gira ou espelha itens em volta do ponto 0,0
-  const turnItems = (items, turn, flip) => { let out = flip ? items.map((it) => flipItem(it, 0)) : items; for (let i = 0; i < (turn || 0) % 4; i++) out = out.map((it) => turnItem(it, 0)); return out; };
+  // Gira ou espelha itens em volta do ponto 0,0. O lugar para onde uma passagem leva e o que uma área abre continuam onde estavam no mapa
+  function turnItems(items, turn, flip) {
+    let out = flip ? items.map((it) => flipItem(it, 0)) : items;
+    for (let i = 0; i < (turn || 0) % 4; i++) out = out.map((it) => turnItem(it, 0));
+    return out.map((it, i) => (it.k === 'area' && (it.to || it.open) ? Object.assign({}, it, items[i].to && { to: items[i].to }, items[i].open && { open: items[i].open }) : it));
+  }
   // Gira (quartos de volta no sentido do relógio) e espelha um pedaço de mapa: { rows, items }
   function turnPart(part, turn, flip) {
     let { rows, items } = part;
@@ -748,8 +791,15 @@
       const core = line.slice(from, to);
       return more(line[0], left) + (old ? core : core.replace(/[^a-z]/g, EMPTY)) + more(line[w - 1], right);
     });
-    const items = part.items.map((it) => slide(it, dx, dy)).filter((it) => it.x >= 0 && it.y >= 0 && it.x <= cols && it.y <= count);
+    const items = part.items.map((it) => (it.k === 'area' ? areaInside(slide(it, dx, dy), cols, count) : slide(it, dx, dy))).filter((it) => it && it.x >= 0 && it.y >= 0 && it.x <= cols && it.y <= count);
     return { rows, items };
+  }
+  // O que sobra de uma área numa moldura: só as casas de dentro, ou null
+  function areaInside(it, cols, count) {
+    const { box, rects } = cellsOf(it);
+    if (box && box.x >= 0 && box.y >= 0 && box.x + box.w <= cols && box.y + box.h <= count) return it;
+    const left = cellsFrom(shiftArea(rects.map((r) => r.join(',')).join(';'), 0, 0, cols, count));
+    return left && Object.assign({}, it, left);
   }
   // Menor retângulo com tudo que não é vazio: { x, y, w, h } ou null
   function contentBox(rows, items) {
@@ -849,8 +899,21 @@
   }
   const blockAt = (scene, x, y) => blocksOf(scene).find((b) => inBox(b, x, y)) || null;
 
-  const holds = (b, it) => it.x >= b.x && it.y >= b.y && it.x <= b.x + b.w && it.y <= b.y + b.h; // a peça é de uma caixa se o meio dela está ali
+  const holds = (b, it) => { const [x, y] = it.k === 'area' ? heartOf(it) : [it.x, it.y]; return x >= b.x && y >= b.y && x <= b.x + b.w && y <= b.y + b.h; }; // a peça é de uma caixa se o meio dela está ali
   const shiftBox = (b, dx, dy) => Object.assign({}, b, { x: b.x + dx, y: b.y + dy });
+  // Para onde foi um retângulo de um bloco que mudou de caixa. go: { from, to, turn: quartos de volta, flip }
+  function movedBy({ from, to, turn, flip }, [x, y, w, h]) {
+    let [W, H] = [from.w, from.h];
+    let r = [flip ? W - (x - from.x) - w : x - from.x, y - from.y, w, h];
+    for (let i = 0; i < (turn || 0) % 4; i++) { r = [H - r[1] - r[3], r[0], r[3], r[2]]; [W, H] = [H, W]; }
+    return [r[0] + to.x, r[1] + to.y, r[2], r[3]];
+  }
+  // Um bloco andou: o que as áreas guardam de lugares do mapa anda só se estava nele. was: as peças como eram; items: como ficaram
+  function relink(was, items, go) {
+    const old = new Map(was.filter((it) => it.k === 'area' && (it.to || it.open)).map((it) => [it.id, it]));
+    const box = (r) => (inBox(go.from, Math.floor(r[0]), Math.floor(r[1])) ? movedBy(go, r) : r);
+    return old.size ? items.map((it) => (old.has(it.id) ? Object.assign({}, it, linked(old.get(it.id), box)) : it)) : items;
+  }
   const overlaps = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
   /* Um pedaço do mapa como um mapa só dele: o que está na caixa { x, y, w, h }. Com all, as peças de fora vão junto, cada uma no lugar dela,
      e a lista de blocos também */
@@ -949,7 +1012,7 @@
   }
   // Tudo o que está no mapa: os blocos e os objetos e desenhos soltos em volta. Token estacionado do lado de fora não conta
   function reachOf(scene) {
-    const loose = scene.items.filter((it) => !it.hidden && !['token', 'light', 'entry'].includes(it.k)).map(boundsOf);
+    const loose = scene.items.filter((it) => !it.hidden && !['token', 'light', 'area', 'entry'].includes(it.k)).map(boundsOf);
     const box = [extentOf(scene)].concat(loose).reduce((q, b) => join(q, { x0: Math.floor(b.x), y0: Math.floor(b.y), x1: Math.ceil(b.x + b.w), y1: Math.ceil(b.y + b.h) }), null);
     return boxFrom({ x0: Math.max(0, box.x0), y0: Math.max(0, box.y0), x1: Math.min(SPACE, box.x1), y1: Math.min(SPACE, box.y1) });
   }
@@ -1156,8 +1219,9 @@
   }
   const BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
   const halos = new Map();
-  function halo(r, color, power) { // mancha de luz redonda, em degraus pontilhados como o resto da arte
-    const key = r + color + power;
+  // Mancha de luz redonda, em degraus pontilhados como o resto da arte. core: até onde ela é toda clara, em casas · flat: uma cor só, sem clarear no meio
+  function halo(r, color, power, core, flat) {
+    const key = [r, color, power, core, flat].join();
     if (halos.has(key)) return halos.get(key);
     if (halos.size > 200) halos.clear();
     const R = Math.max(4, Math.round(r * CELL));
@@ -1165,20 +1229,70 @@
     const c = cv.getContext('2d');
     const img = c.createImageData(R * 2, R * 2);
     const rgb = [1, 3, 5].map((i) => parseInt(color.slice(i, i + 2), 16));
+    const full = core ? Math.min(0.95, core / r) : 0;
     for (let y = 0; y < R * 2; y++) for (let x = 0; x < R * 2; x++) {
       const d = Math.hypot(x + 0.5 - R, y + 0.5 - R) / R;
       if (d >= 1) continue;
-      const v = (1 - d * d) ** 1.6 * power;
+      const v = (1 - Math.max(0, (d - full) / (1 - full)) ** 2) ** 1.6 * power;
       const step = Math.floor(v * 9 + (BAYER[(y % 4) * 4 + (x % 4)] + 0.5) / 16) / 9;
-      const core = Math.max(0, 1 - d * 2.4) * 0.5; // perto do meio a cor clareia
+      const white = flat ? 0 : Math.max(0, 1 - d * 2.4) * 0.5; // perto do meio a cor clareia
       const i = (y * R * 2 + x) * 4;
-      for (let k = 0; k < 3; k++) img.data[i + k] = rgb[k] + (255 - rgb[k]) * core;
+      for (let k = 0; k < 3; k++) img.data[i + k] = rgb[k] + (255 - rgb[k]) * white;
       img.data[i + 3] = Math.min(1, step) * 255;
     }
     c.putImageData(img, 0, 0);
     halos.set(key, cv);
     return cv;
   }
+
+  /* As luzes de um mapa. Uma luz solta (light) tem r, até onde ela chega, e core, o foco todo claro. angle abre um cone na direção
+     rot, anim é o jeito de ela se mexer (SHINE), wire é o circuito dela, auto só acende no escuro, on é o token que a carrega e
+     gloom é uma fonte de escuridão. Uma luminária do acervo usa wire e auto. A peça com plug liga e desliga um circuito inteiro. */
+  const SHINE = { // o que muda na luz no instante t: beat, a força, e spin, quantos graus ela girou
+    fogo: (t, seed) => ({ beat: [1, 0.82, 0.92][Math.floor(art().hash(t, seed, 7) * 3)] }),
+    pulso: (t, seed) => ({ beat: [1, 0.8, 0.55, 0.8][Math.floor(t / 2 + seed) % 4] }),
+    defeito: (t, seed) => ({ beat: art().hash(t, seed, 5) < 0.22 ? 0.15 : 1 }),
+    estrobo: (t) => ({ beat: t % 2 ? 0.06 : 1 }),
+    giro: (t) => ({ spin: (t % 16) * 22.5 }),
+    holofote: (t) => ({ spin: (Math.abs((t % 32) - 16) - 8) * 5.6 }) // varre de um lado ao outro
+  };
+  const rigs = new WeakMap(); // lista de itens: o que vale para as luzes do mapa todo
+  function rigOf(scene) { // { cut: circuitos desligados, dark, on: luzes presas a um token, tokens: os que carregam alguma }
+    const cuts = (scene.fog && scene.fog.cut) || [];
+    const old = rigs.get(scene.items);
+    if (old && old.dark === scene.dark && old.cuts === cuts) return old;
+    const on = scene.items.filter((it) => it.k === 'light' && it.on);
+    const ids = new Set(on.map((it) => it.on));
+    const tokens = new Map(ids.size ? scene.items.filter((it) => it.k === 'token' && ids.has(it.id)).map((it) => [it.id, it]) : []);
+    const rig = { cuts, dark: scene.dark, cut: new Set(cuts.concat(scene.items.filter((it) => it.plug && it.off).map((it) => it.plug))), on: on.filter((it) => tokens.has(it.on)), tokens };
+    rigs.set(scene.items, rig);
+    return rig;
+  }
+  const isLit = (it, rig) => !it.off && !(it.wire && rig.cut.has(it.wire)) && !(it.auto && rig.dark < 0.5);
+  function lampFrom(it, x, y, rot, t) {
+    const now = t !== undefined && it.anim && SHINE[it.anim] ? SHINE[it.anim](t, seedOf(it)) : {};
+    return { id: it.id, x, y, r: it.r, c: it.color, p: it.power || 1, core: it.core, span: it.angle && it.angle < 360 ? (it.angle * Math.PI) / 180 : 0, turn: ((rot + (now.spin || 0) + 90) * Math.PI) / 180, gloom: it.gloom, beat: now.beat || 1, anim: it.anim };
+  }
+  // As luzes acesas entre estas peças, no instante t (sem ele, paradas). A luz presa a um token sai em carried
+  function lampsOf(items, rig, t) {
+    const out = [];
+    items.forEach((it) => {
+      if (it.k === 'light') { if (isLit(it, rig) && !rig.tokens.has(it.on)) out.push(lampFrom(it, it.x, it.y, it.rot || 0, t)); return; }
+      const d = defOf(it);
+      if (!d || !d.light || !isLit(it, rig)) return;
+      const [ax, ay] = d.light.at || [0, 0]; // de onde sai a luz, contando do meio da peça
+      const q = ((it.rot || 0) * Math.PI) / 180;
+      const fx = it.flip ? -ax : ax;
+      out.push({ id: it.id, x: it.x + fx * Math.cos(q) - ay * Math.sin(q), y: it.y + fx * Math.sin(q) + ay * Math.cos(q), r: d.light.r * (d.grow ? Math.max(1, Math.sqrt((it.w * it.h) / (d.w * d.h))) : 1), c: d.light.c || d.tints[(it.tint || 0) % d.tints.length], p: d.light.p, beat: d.anim ? art().MOTION[d.anim].power[frameOf(it, t)] : 1 });
+    });
+    return out;
+  }
+  // As que vão com um token que está num destes andares. lift: tokens fora do lugar enquanto são arrastados
+  const carried = (rig, floors, t, lift) => rig.on.flatMap((it) => {
+    const own = rig.tokens.get(it.on);
+    const who = (lift && lift.get(own.id)) || own;
+    return isLit(it, rig) && floors.includes(who.f) ? [Object.assign(lampFrom(it, who.x, who.y, who.rot || 0, t), { by: who })] : [];
+  });
 
   /* ---------- 11. DESENHO DA CENA ---------- */
   const rgba = (hex, a) => 'rgba(' + parseInt(hex.slice(1, 3), 16) + ',' + parseInt(hex.slice(3, 5), 16) + ',' + parseInt(hex.slice(5, 7), 16) + ',' + a + ')';
@@ -1201,6 +1315,7 @@
      mapas-encaixe.js), who: de quem é o token, quando ele é de uma ficha: { img, color, cuts, down } (mapas-fichas.js) } */
   function drawItem(c, it, getImage, o) {
     if (it.k === 'light') return;
+    if (it.k === 'area') { if (art().paintArea) art().paintArea(c, it, o || {}); return; } // mapas-areas.js
     const fit = (o && o.fit) || {};
     const [dx, dy] = fit.move || [0, 0];
     const put = (s, zoom) => c.drawImage(s.cv, (Math.round(it.x * CELL - (s.w * zoom) / 2) + dx) / CELL, (Math.round(it.y * CELL - (s.h * zoom) / 2) + dy) / CELL, (s.w * zoom) / CELL, (s.h * zoom) / CELL);
@@ -1654,6 +1769,9 @@
      quem muda algo troca por outra, e é assim que o pintor sabe o que refazer.
      draw(ctx, cena, opções): view { x, y, s } em pixels; ratio da tela; floorId (a altura de quem olha é a desse andar);
      only (só esse andar, sem os de baixo); gm (vê o que está oculto); lift (itens fora do lugar enquanto são arrastados);
+     sees (se um token ou uma área está à vista), veil (cobre a cena já iluminada com a névoa) e over (o que fica por cima dela, [{ it, alpha }]), de
+     mapas-nevoa.js; glow (claridade em volta de quem olha, no escuro);
+     dark (a escuridão agora, enquanto ela muda aos poucos; sem ela, a da cena);
      who (o que a ficha de um token diz: who(token), de mapas-fichas.js); plain (sem marcas); now (espera tudo ficar pronto); t (instante da animação; sem ele tudo fica parado);
      edge (imagem de um bloco só: a caixa dele, [x0, y0, x1, y1], vale como borda do mapa).
      Devolve em quantos instantes o que está à vista muda, ou 0. */
@@ -1751,6 +1869,7 @@
       };
 
       let next = 0;
+      const rig = rigOf(scene);
       const whoOf = (it) => (it.k === 'token' && o.who ? o.who(it) : null);
       const veil = (from, to) => { const a = 1 - seenFrom(floor.order - from) / seenFrom(floor.order - to); if (a > 0) plate(page, view, 'rgba(5, 8, 14, ' + a + ')'); }; // quanto mais embaixo, mais escuro
       passes.forEach((p, i) => {
@@ -1767,7 +1886,7 @@
           page.restore();
         }
         p.items = itemsOf(p);
-        p.visible = p.items.filter((it) => o.gm || (!secret(it) && it.k !== 'entry'));
+        p.visible = p.items.filter((it) => o.gm || ((!secret(it) || (o.own && o.own(it))) && it.k !== 'entry' && ((it.k !== 'token' && it.k !== 'area') || !o.sees || o.sees(it))));
         const gaps = [];
         p.items.forEach((it) => { if (it.k === 'door' && !looksWall(it, o.gm)) doorCells(it).forEach(([x, y]) => gaps.push(x + ',' + y)); });
         const key = gaps.join(' ');
@@ -1805,21 +1924,37 @@
             drawGrid(c, 1 - (1 - grid.alpha) / (1 - faint), blocksOf(scene));
           }
         }
-        p.visible.forEach((it) => {
+        const show = (it) => {
           if (!near(it) || buried(p, it)) return;
+          const now = (it.wire || it.auto) && !isLit(it, rig) ? undefined : t; // luminária sem energia não se mexe
           c.imageSmoothingEnabled = !(it.a || it.look) || scale < CELL;
           c.globalAlpha = secret(it) ? 0.45 : 1;
-          drawItem(c, it, getImage, { gm: o.gm, wall: it.k === 'door' ? wallColor(p.rows, it) : '', t, fit: fits.get(it), who: whoOf(it) });
-          const rest = restOf(it, t);
+          drawItem(c, it, getImage, { gm: o.gm, plain: o.plain, wall: it.k === 'door' ? wallColor(p.rows, it) : '', t: now, fit: fits.get(it), who: whoOf(it) });
+          const rest = restOf(it, now);
           if (rest) next = Math.min(next || rest, rest);
-        });
+        };
+        const zones = p.visible.filter((it) => it.k === 'area'); // a fumaça cobre as peças; o entulho e o perigo ficam no chão
+        const onTop = (it) => (art().AREAS && (art().AREAS[it.t] || {}).over) || false;
+        zones.forEach((it) => { if (!onTop(it)) show(it); });
+        p.visible.forEach((it) => { if (it.k !== 'area') show(it); });
+        zones.forEach((it) => { if (onTop(it)) show(it); });
         c.globalAlpha = 1;
         if (p.alpha < 1) { page.setTransform(1, 0, 0, 1, 0, 0); page.globalAlpha = p.alpha; page.drawImage(sheet, 0, 0); page.globalAlpha = 1; }
       });
       if (passes.length && passes[passes.length - 1].order < floor.order) veil(passes[passes.length - 1].order, floor.order);
       ground.trim(side, frame);
 
-      paintLight(page, scene, passes, area, side, place, o, t);
+      const shine = paintLight(page, scene, passes, area, side, place, o, t);
+      if (shine) next = Math.min(next || shine, shine);
+      if (o.veil) o.veil(page, area, side, place);
+      (o.over || []).forEach(({ it, alpha }) => {
+        if (!near(it)) return;
+        page.setTransform(side, 0, 0, side, ox, oy);
+        page.globalAlpha = alpha;
+        page.imageSmoothingEnabled = !it.look || scale < CELL;
+        drawItem(page, it, getImage, { who: whoOf(it) });
+        page.globalAlpha = 1;
+      });
       if (shrink) {
         ctx.imageSmoothingEnabled = true;
         ctx.imageSmoothingQuality = 'medium';
@@ -1827,8 +1962,8 @@
       }
 
       ctx.setTransform(scale, 0, 0, scale, x0, y0);
-      if (o.gm && !o.plain) passes.forEach((p) => { if (p.order === floor.order) p.visible.filter((it) => it.k === 'light').forEach((l) => {
-        ctx.fillStyle = l.off ? '#3b4352' : l.color; ctx.strokeStyle = '#000000'; ctx.lineWidth = 1.5 * px;
+      if (o.gm && !o.plain) passes.forEach((p) => { if (p.order === floor.order) p.visible.filter((it) => it.k === 'light' && !rig.tokens.has(it.on)).forEach((l) => {
+        ctx.fillStyle = isLit(l, rig) && !l.gloom ? l.color : '#3b4352'; ctx.strokeStyle = '#000000'; ctx.lineWidth = 1.5 * px;
         ctx.beginPath(); ctx.arc(l.x, l.y, 7 * px, 0, 7); ctx.fill(); ctx.stroke();
       }); });
       if (o.badge) passes.forEach((p) => { if (p.order === floor.order) p.visible.forEach((it) => { const kind = near(it) && o.badge(it); if (kind) drawMark(ctx, it, px, kind); }); });
@@ -1850,19 +1985,6 @@
       const ch = cell ? cellAt(rows, cell[0], cell[1]) : '';
       return isWall(ch) && art().WALLS[ch] ? art().WALLS[ch].color : '';
     }
-    function lampsOf(items, t) { // as luzes acesas entre estas peças
-      const out = [];
-      items.forEach((it) => {
-        if (it.k === 'light') { if (!it.off) out.push({ id: it.id, x: it.x, y: it.y, r: it.r, c: it.color, p: it.power || 1 }); return; }
-        const d = defOf(it);
-        if (!d || !d.light || it.off) return;
-        const [ax, ay] = d.light.at || [0, 0]; // de onde sai a luz, contando do meio da peça
-        const q = ((it.rot || 0) * Math.PI) / 180;
-        const fx = it.flip ? -ax : ax;
-        out.push({ id: it.id, x: it.x + fx * Math.cos(q) - ay * Math.sin(q), y: it.y + fx * Math.sin(q) + ay * Math.cos(q), r: d.light.r * (d.grow ? Math.max(1, Math.sqrt((it.w * it.h) / (d.w * d.h))) : 1), c: d.light.c || d.tints[(it.tint || 0) % d.tints.length], p: d.light.p, beat: d.anim ? art().MOTION[d.anim].power[frameOf(it, t)] : 1 });
-      });
-      return out;
-    }
     function poolsOf(rows) { // lava e Éter brilham sozinhos: uma mancha pequena a cada duas casas
       if (!glowing.has(rows)) {
         const list = [];
@@ -1875,6 +1997,7 @@
     function shadeColor(dark) { // de noite: azulado
       return 'rgb(' + [0.07, 0.09, 0.17].map((t) => Math.round(255 * (1 - dark * (1 - t)))).join(',') + ')';
     }
+    function hexOf(rgb) { return '#' + rgb.match(/\d+/g).map((v) => Number(v).toString(16).padStart(2, '0')).join(''); }
     // Da parte à vista, a que tem blocos ou luz. Fora dela o mapa de luz seria liso, e refazer ele a cada passo da vista custa caro
     function zoneOf(scene, plan, area) {
       const e = extentOf(scene);
@@ -1884,31 +2007,41 @@
       return zone.x1 > zone.x0 && zone.y1 > zone.y0 ? zone : { x0: area.x0, y0: area.y0, x1: area.x0 + 1, y1: area.y0 + 1 }; // só espaço livre à vista
     }
 
-    // A luz de cada desenho para nas paredes da altura dele, e os andares de cima tapam a que vem de baixo
+    /* A luz de cada desenho para nas paredes da altura dele, e os andares de cima tapam a que vem de baixo.
+       Devolve em quantos instantes ela muda, ou 0 */
     function paintLight(ctx, scene, passes, area, scale, place, o, t) {
-      const dark = o.gm && o.dimDark ? scene.dark * 0.65 : scene.dark;
+      const rig = rigOf(scene);
+      const dim = o.soft || (o.gm && o.dimDark) ? 0.65 : 1; // quem mestra enxerga um pouco no escuro
+      const dark = o.soft ? Math.min(scene.dark, 0.7) : (o.dark === undefined ? scene.dark : o.dark) * dim; // e numa prévia o mapa aparece até no apagão
       const inView = (x, y, r) => x + r > area.x0 && x - r < area.x1 && y + r > area.y0 && y - r < area.y1;
+      let next = 0;
       const plan = passes.map((p) => {
-        const lit = lampsOf(p.visible, t).filter((l) => inView(l.x, l.y, l.r));
+        const night = p.items.filter((it) => it.k === 'area' && it.t === 'dark' && !it.off); // a escuridão apaga as luzes de dentro, menos a que alguém carrega
+        const inside = (l) => night.some((it) => cellsOf(it).has(Math.floor(l.x), Math.floor(l.y)));
+        const all = lampsOf(p.visible, rig, t).filter((l) => l.gloom || !inside(l)).concat(carried(rig, p.floors, t, o.lift).filter((l) => o.gm || !l.by.hidden || (o.own && o.own(l.by))), (o.glow || []).filter((l) => p.floors.includes(l.f))).filter((l) => inView(l.x, l.y, l.r));
+        const lit = all.filter((l) => !l.gloom);
+        const gloom = all.filter((l) => l.gloom);
+        if (t !== undefined && all.some((l) => l.anim)) next = 1;
         const glowed = poolsOf(p.rows);
         const pools = glowed.list.filter(([x, y]) => inView(x, y, 2) && !(p.hides && p.hides(Math.floor(x), Math.floor(y))));
-        return { p, lit, pools, glowed };
+        return { p, lit, pools, glowed, gloom, night };
       });
-      if (!dark && plan.every((l) => !l.lit.length && !l.pools.length)) return;
+      const shaded = dark > 0 || plan.some((l) => l.gloom.length || l.night.length);
+      if (!shaded && plan.every((l) => !l.lit.length && !l.pools.length)) return next;
       const zone = scene.blocks ? zoneOf(scene, plan, area) : area;
       let q = scale >= CELL ? CELL : scale >= 8 ? 8 : 4; // resolução do mapa de luz, em pixels por casa
       while (q > 1 && (zone.x1 - zone.x0) * (zone.y1 - zone.y0) * q * q > 4e6) q /= 2; // de muito longe, menos detalhe
       const [w, hh] = [(zone.x1 - zone.x0) * q, (zone.y1 - zone.y0) * q];
-      plan.forEach((l) => { l.beams = l.lit.length ? castAll(l.p.order, passes.filter((p) => p.order === l.p.order), l.lit) : []; });
+      plan.forEach((l) => { const same = passes.filter((p) => p.order === l.p.order); l.beams = l.lit.length ? castAll(l.p.order, same, l.lit) : []; l.shadows = l.gloom.length ? castAll(l.p.order, same, l.gloom, shadeColor(dim)) : []; });
       const from = plan.findIndex((l) => l.lit.length || l.pools.length); // andares que só tapam a luz de quem tem luz embaixo
-      const now = [zone.x0, zone.y0, w, hh, q, dark].concat(plan.map((l, i) => [i > from && from >= 0 ? mark(l.p.cover) + '/' + l.p.alpha : '', l.pools.length ? mark(l.glowed) : 0].concat(l.beams.map((b, j) => b.n + '*' + (l.lit[j].beat || 1))).join(' '))).join('|');
-      if (glow !== now) mixLight(plan, zone, q, w, hh, dark);
+      const now = [zone.x0, zone.y0, w, hh, q, dark].concat(plan.map((l, i) => [i > from && from >= 0 ? mark(l.p.cover) + '/' + l.p.alpha : '', l.pools.length ? mark(l.glowed) : 0].concat(l.beams.map((b, j) => b.n + '*' + (l.lit[j].beat || 1)), l.shadows.map((b) => b.n), l.night.map((it) => [it.x, it.y, it.cells])).join(' '))).join('|');
+      if (glow !== now) mixLight(plan, zone, q, w, hh, dark, dim, shaded);
       glow = now;
       const [a, b] = place(zone.x0, zone.y0);
       const [c, d] = place(zone.x1, zone.y1);
       ctx.setTransform(1, 0, 0, 1, 0, 0);
       ctx.imageSmoothingEnabled = scale < CELL;
-      if (dark > 0) { // o escuro multiplica a cena: noite azulada, com as luzes por cima
+      if (shaded) { // o escuro multiplica a cena: noite azulada, com as luzes por cima
         ctx.globalCompositeOperation = 'multiply';
         ctx.drawImage(shade, a, b, c - a, d - b);
         if (zone !== area) { // em volta não chega luz nenhuma: é o escuro liso
@@ -1923,10 +2056,11 @@
       ctx.drawImage(glowMap, a, b, c - a, d - b);
       ctx.globalAlpha = 1;
       ctx.globalCompositeOperation = 'source-over';
+      return next;
     }
 
     // O desenho de cada luz, já cortado pelas paredes. Só refaz a luz que mudou ou que teve algo mudado em volta
-    function castAll(order, same, lit) { // same: os desenhos desta altura
+    function castAll(order, same, lit, black) { // same: os desenhos desta altura. black: a cor do escuro, para as fontes que apagam
       const list = [].concat(...same.map((p) => p.items.filter((it) => it.k === 'door' || it.k === 'wall' || blocksLight(it))));
       let barrier = barriers.get(order);
       if (!barrier || barrier.parts.length !== same.length || same.some((p, i) => p.rows !== barrier.parts[i]) || barrier.list.length !== list.length || list.some((it, i) => it !== barrier.list[i])) {
@@ -1935,13 +2069,13 @@
       }
       const { walls } = barrier;
       const got = lit.map((l) => {
-        const key = [order, l.x, l.y, l.r, l.c, l.p].join('|');
+        const key = [order, l.x, l.y, l.r, l.c, l.p, l.core, l.span, l.span ? l.turn : '', black].join('|');
         const old = beams.get(l.id);
         if (old && old.key === key && old.seen === barrier.n) return old;
         const [x1, y1, x2, y2] = [Math.floor(l.x - l.r) - 1, Math.floor(l.y - l.r) - 1, Math.ceil(l.x + l.r) + 1, Math.ceil(l.y + l.r) + 1];
         const sign = walls.sign(x1, y1, x2, y2);
         if (old && old.key === key && old.sign === sign) { old.seen = barrier.n; return old; }
-        const base = halo(l.r, l.c, l.p);
+        const base = halo(l.r, black ? hexOf(black) : l.c, l.p, black ? l.r * 0.7 : l.core, Boolean(black));
         const cv = old ? old.cv : document.createElement('canvas');
         cv.width = base.width;
         cv.height = base.height;
@@ -1951,6 +2085,9 @@
           c.beginPath();
           sightPolygon(l.x, l.y, l.r + 0.5, stops).forEach(([a, d], i) => { const [X, Y] = [(a - l.x) * CELL + base.width / 2, (d - l.y) * CELL + base.height / 2]; if (i) c.lineTo(X, Y); else c.moveTo(X, Y); });
           c.closePath(); c.clip();
+        }
+        if (l.span) { // um cone
+          c.beginPath(); c.moveTo(base.width / 2, base.height / 2); c.arc(base.width / 2, base.height / 2, base.width, l.turn - l.span / 2, l.turn + l.span / 2); c.closePath(); c.clip();
         }
         c.drawImage(base, 0, 0);
         const b = { key, sign, seen: barrier.n, cv, n: ++marks, used: frames };
@@ -1962,7 +2099,7 @@
       return got;
     }
     // Soma as luzes no mapa de luz (glowMap), de baixo para cima, e, com o mapa escuro, monta a sombra que cobre a cena (shade)
-    function mixLight(plan, area, q, w, hh, dark) {
+    function mixLight(plan, area, q, w, hh, dark, dim, shaded) {
       [glowMap, shade].forEach((cv) => { if (cv.width !== w || cv.height !== hh) { cv.width = w; cv.height = hh; } });
       const g = glowMap.getContext('2d');
       g.setTransform(1, 0, 0, 1, 0, 0);
@@ -1986,17 +2123,24 @@
         l.lit.forEach((k, i) => { g.globalAlpha = k.beat || 1; stamp(l.beams[i].cv, k.x, k.y); }); // a luz pisca junto com o desenho
       });
       g.globalAlpha = 1;
-      if (!(dark > 0)) return;
+      if (!shaded) return;
       const s = shade.getContext('2d');
       s.globalCompositeOperation = 'source-over';
       s.fillStyle = shadeColor(dark);
       s.fillRect(0, 0, w, hh);
+      s.imageSmoothingEnabled = q < CELL;
+      plan.forEach((l) => { // áreas de escuridão e fontes que apagam
+        s.fillStyle = shadeColor(dim);
+        l.night.forEach((it) => cellsOf(it).rects.forEach(([x, y, a, b]) => s.fillRect((x - area.x0) * q, (y - area.y0) * q, a * q, b * q)));
+        l.shadows.forEach((b, i) => { const [k, R] = [l.gloom[i], b.cv.width / CELL / 2]; s.drawImage(b.cv, Math.round((k.x - R - area.x0) * q), Math.round((k.y - R - area.y0) * q), R * 2 * q, R * 2 * q); });
+      });
       s.globalCompositeOperation = 'lighter';
       s.drawImage(glowMap, 0, 0);
     }
   }
 
-  // Imagem do mapa visto da altura de um andar, sem marcas de edição (miniatura, prévia e "Baixar imagem"). s: pixels por casa. box: só esse pedaço
+  // Imagem do mapa visto da altura de um andar, sem marcas de edição (miniatura, prévia e "Baixar imagem"). s: pixels por casa. box: só esse
+  // pedaço. soft: numa miniatura, o escuro não esconde o mapa
   function snapshot(scene, floorId, s, getImage, opts) {
     const floor = scene.floors.find((f) => f.id === floorId) || scene.floors[0];
     const o = opts || {};
@@ -2004,7 +2148,7 @@
     const cv = o.target || document.createElement('canvas');
     cv.width = Math.round(b.w * s);
     cv.height = Math.round(b.h * s);
-    createPainter(getImage)(cv.getContext('2d'), scene, { view: { x: -b.x * s, y: -b.y * s, s }, floorId: floor.id, plain: true, now: true, noGrid: o.noGrid, only: o.only, gm: o.gm, edge: [b.x, b.y, b.x + b.w, b.y + b.h] });
+    createPainter(getImage)(cv.getContext('2d'), scene, { view: { x: -b.x * s, y: -b.y * s, s }, floorId: floor.id, plain: true, now: true, noGrid: o.noGrid, only: o.only, gm: o.gm, soft: o.soft, edge: [b.x, b.y, b.x + b.w, b.y + b.h] });
     return cv;
   }
 
@@ -2051,6 +2195,7 @@
   window.VORTEX_MAPAS_MOTOR = {
     EMPTY, MIN_SIDE, MAX_SIDE, SPACE, HOME, PATCH, MAX_FLOORS, LIMITS,
     clamp, isFloor, isWall, defOf, emptyRows, sizeOf, cellAt, paintedIn, filled, sameRows, fillRect, strokeRect, paintLine, outsideOf, wallAround, unwall, flood, dress, upgrade, fromEmoji,
+    BAYER, cellsOf, cellsFrom, heartOf, movedBy, relink, blocksLight, rigOf, lampsOf, carried,
     looksWall, tokenRadius, cellsBetween, turns, figureOf, facing, spanOf, boundsOf, slide, hits, lineFrom, bandOf, sortedItems, structureFrom, doorCells, pieceItem, turnItems, turnPart, turnScene, alignStairs, reframe, contentBox,
     autoName, areaOf, areaFrom, shiftArea, contour, buildingAt, overlay, ground, heights, groupOf, inScope, isHidden, covers, bgBox, stackOf, floorAt, landing, shellOf, within, footprint, raise, tidy, gridFrom,
     framesOf, blocksOf, blockAt, inBox, shiftBox, overlaps, cropScene, clearBox, pasteBox, wipe, withoutHidden, extentOf, reachOf, viewOf, trim, floorInFrame, packRows, readRows,
