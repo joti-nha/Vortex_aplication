@@ -4343,7 +4343,7 @@ dt.rule-hot:hover, dt.rule-hot:focus-visible { color: var(--mare, #5ef2ff); }
 .mp-tiles--three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .mp-tiles--five { grid-template-columns: repeat(5, minmax(0, 1fr)); }
 .mp-tiles--six { grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 0.3rem; }
-.mp-tiles--six .mp-tile { padding: 0.35rem 0 0.3rem; font-size: 0.76rem; }
+.mp-tiles--six .mp-tile { grid-template-rows: 1fr auto; align-content: stretch; align-items: center; padding: 0.35rem 0 0.3rem; font-size: 0.76rem; }
 /* As casas que uma peça ocupa: 6 × 6 enchem o quadro */
 .mp-foot { display: grid; place-items: end center; width: 37px; height: 37px; }
 .mp-foot__cells { width: calc(var(--w) * 6px + 1px); height: calc(var(--h) * 6px + 1px); background: linear-gradient(var(--ambar) 1px, transparent 1px) 0 0 / 6px 6px, linear-gradient(90deg, var(--ambar) 1px, transparent 1px) 0 0 / 6px 6px, rgba(var(--ambar-rgb), 0.2); }
@@ -4381,6 +4381,15 @@ dt.rule-hot:hover, dt.rule-hot:focus-visible { color: var(--mare, #5ef2ff); }
 .mp-nine { display: grid; grid-template-columns: repeat(3, 44px); gap: 4px; }
 .mp-nine__at { display: grid; place-items: center; height: 40px; padding: 0; border: 1px solid var(--linha-forte); border-radius: 8px; background: none; color: var(--nevoa-2); cursor: pointer; }
 .mp-nine__at[aria-pressed="true"] { border-color: var(--ambar); background: rgba(var(--ambar-rgb), 0.18); color: var(--ambar-claro); }
+.mp-nine__me { display: grid; place-items: center; height: 40px; }
+.mp-nine__me .mp-thumb { width: 40px; height: 40px; }
+/* Direção de uma peça: o quadro das setas e, ao lado, girar e espelhar */
+.mp-compass { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1rem; }
+.mp-compass__acts { display: grid; grid-template-columns: repeat(2, 44px); gap: 4px; }
+.mp-compass__acts .mp-ibtn { width: 44px; height: 44px; border-color: var(--linha-forte); }
+.mp-compass__left .mp-icon { scale: -1 1; }
+.mp-compass__down .mp-icon { rotate: 90deg; }
+.mp-told { float: right; color: var(--nevoa); }
 
 /* Novo mapa */
 .mp-newhead { margin-bottom: 1rem; }
@@ -4481,20 +4490,22 @@ dt.rule-hot:hover, dt.rule-hot:focus-visible { color: var(--mare, #5ef2ff); }
 .mp-opt { flex: none; padding-inline: 0.4rem 0.2rem; font-size: var(--t-s); font-weight: 600; color: var(--nevoa-2); }
 .mp-opts > span.mp-opt:first-child { flex: 0 1 auto; line-height: 1.3; } /* a instrução quebra a linha para o botão caber */
 strong.mp-opt { flex: 0 1 auto; min-width: 4rem; overflow: hidden; color: var(--nevoa); white-space: nowrap; text-overflow: ellipsis; }
-.mp-menu { position: absolute; z-index: 4; display: grid; width: max-content; min-width: 13.5rem; max-width: min(18rem, 100% - 8px); max-height: calc(100% - 8px); padding: 0.35rem; overflow-y: auto; overscroll-behavior: contain; border: 1px solid var(--linha-forte); border-radius: 12px; background: var(--casco); box-shadow: var(--sombra); }
+.mp-menu { position: absolute; z-index: 4; display: grid; width: max-content; min-width: 13.5rem; max-width: min(19rem, 100% - 8px); max-height: calc(100% - 8px); padding: 0.35rem; overflow-y: auto; overscroll-behavior: contain; border: 1px solid var(--linha-forte); border-radius: 12px; background: var(--casco); box-shadow: var(--sombra); }
 .mp-menu__item { min-height: 38px; padding: 0.3rem 0.75rem; border: 0; border-radius: 8px; background: none; color: var(--nevoa); font: 600 var(--t-s) var(--fonte-ui); text-align: left; cursor: pointer; }
 .mp-menu__item:hover, .mp-menu__item:focus-visible { background: rgba(var(--hover-rgb), 0.9); }
 .mp-menu.is-held { pointer-events: none; }
 .mp-menu--low { width: calc(100% - 8px); max-width: 26rem; max-height: 60%; }
 .mp-menu__item--danger { color: var(--erro); }
-.mp-menu__item--more { display: flex; align-items: center; justify-content: space-between; }
+.mp-menu__item--more, .mp-menu__item[aria-pressed] { display: flex; align-items: center; justify-content: space-between; }
+.mp-menu__item[aria-pressed="true"] { color: var(--ambar-claro); }
 .mp-menu__back { display: flex; align-items: center; gap: 0.5rem; padding-left: 0.4rem; font-size: 1rem; font-weight: 700; }
 .mp-menu__item .mp-icon { width: 1.1rem; height: 1.1rem; }
-.mp-menu__sizes { display: flex; align-items: center; gap: 0.3rem; padding: 0.15rem 0.15rem 0.35rem 0.75rem; margin-bottom: 0.25rem; border-bottom: 1px solid var(--linha); font: 600 var(--t-s) var(--fonte-ui); color: var(--nevoa-2); }
-.mp-menu__sizes span { flex: 1; }
-.mp-menu__size { width: 30px; height: 34px; padding: 0; border: 1px solid var(--linha-forte); border-radius: 8px; background: none; color: var(--nevoa); font: 700 var(--t-s) var(--fonte-ui); cursor: pointer; }
+.mp-menu__sizes { display: flex; align-items: center; gap: 0.25rem; padding: 0.15rem 0.4rem 0.35rem 0.75rem; margin-bottom: 0.25rem; border-bottom: 1px solid var(--linha); font: 600 var(--t-s) var(--fonte-ui); color: var(--nevoa-2); }
+.mp-menu__sizes span { flex: 1 0 auto; padding-right: 0.25rem; }
+.mp-menu__size { min-width: 30px; height: 34px; padding: 0 0.15rem; border: 1px solid var(--linha-forte); border-radius: 8px; background: none; color: var(--nevoa); font: 700 var(--t-s) var(--fonte-ui); cursor: pointer; }
 .mp-menu__size:hover { border-color: var(--ambar); }
 .mp-menu__size[aria-pressed="true"] { border-color: var(--ambar); background: rgba(var(--ambar-rgb), 0.16); color: var(--ambar-claro); }
+.mp-menu > .mp-facing > .field__label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); } /* o título do menu já diz */
 .mp-menu > .field { padding: 0.5rem 0.4rem 0.3rem; margin: 0.35rem 0 0; border-top: 1px solid var(--linha); }
 .mp-menu .mp-chips { gap: 0.3rem; }
 .mp-menu__note { margin: 0.3rem 0 0; padding: 0.45rem 0.75rem 0.3rem; border-top: 1px solid var(--linha); color: var(--nevoa-2); font-size: var(--t-s); }
@@ -4583,6 +4594,7 @@ a.mp-ready { text-decoration: none; }
 .mp-hand { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 0.35rem; padding: 0.55rem 0.85rem; border-top: 1px solid var(--ambar); background: var(--casco-2); }
 .mp-hand strong.mp-opt { flex: 1 1 7rem; padding-inline: 0; }
 .mp-hand .mp-tints { flex: 1 1 100%; order: 1; }
+.mp-hand .mp-menu__sizes { flex: 1 1 100%; order: 1; margin: 0; padding: 0; border: 0; }
 .mp-hand .mp-tint { width: 32px; height: 32px; }
 .mp-panel__title { margin: 0; font-size: 1.2rem; overflow-wrap: anywhere; }
 .mp-panel__size { font-weight: 600; }

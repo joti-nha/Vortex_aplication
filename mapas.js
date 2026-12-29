@@ -17,6 +17,7 @@
      mapas-andares.js                a lista de andares e as estruturas
      mapas-blocos.js                 os blocos do espaço de trabalho: medida, mover, baixar um só
      mapas-camadas.js                em cima ou embaixo de que peça
+     mapas-alcas.js                  aumentar e girar uma peça sem trocar o desenho dela, e as alças que fazem isso
      mapas-imagens.js                imagem do aparelho que vira peça, e peça que vira imagem
      mapas-novo.js                   página Novo mapa e a lista de lugares do editor
      mapas-publicados.js             publicar um mapa e a página de cada mapa publicado
@@ -41,7 +42,7 @@
   const M = window.VORTEX_MAPAS_MOTOR;
   const B = window.VORTEX_MAPAS_BANCO;
   const { clamp } = M;
-  const PARTS = ['mapas-arte.js', 'mapas-terreno.js', 'mapas-pecas.js', 'mapas-encaixe.js', 'mapas-tokens.js', 'mapas-prancheta.js', 'mapas-geradores.js', 'mapas-prontos.js', 'mapas-construcoes.js', 'mapas-busca.js', 'mapas-medidas.js', 'mapas-andares.js', 'mapas-blocos.js', 'mapas-camadas.js', 'mapas-imagens.js', 'mapas-novo.js', 'mapas-publicados.js', 'mapas-mesa.js', 'mapas-campanha.js', 'mapas-fichas.js', 'mapas-recipientes.js', 'mapas-sinais.js', 'mapas-visao.js', 'mapas-nevoa.js', 'mapas-areas.js', 'mapas-pinceis.js', 'mapas-visibilidade.js', 'mapas-editor.js'];
+  const PARTS = ['mapas-arte.js', 'mapas-terreno.js', 'mapas-pecas.js', 'mapas-encaixe.js', 'mapas-tokens.js', 'mapas-prancheta.js', 'mapas-geradores.js', 'mapas-prontos.js', 'mapas-construcoes.js', 'mapas-busca.js', 'mapas-medidas.js', 'mapas-andares.js', 'mapas-blocos.js', 'mapas-camadas.js', 'mapas-alcas.js', 'mapas-imagens.js', 'mapas-novo.js', 'mapas-publicados.js', 'mapas-mesa.js', 'mapas-campanha.js', 'mapas-fichas.js', 'mapas-recipientes.js', 'mapas-sinais.js', 'mapas-visao.js', 'mapas-nevoa.js', 'mapas-areas.js', 'mapas-pinceis.js', 'mapas-visibilidade.js', 'mapas-editor.js'];
   const VERSION = document.currentScript.src.split('?')[1] || ''; // o mesmo ?v= da página
   let ctx = null; // utilitários do site
   let h = null;
@@ -80,7 +81,7 @@
     measure: 'M3 16L16 3l5 5L8 21zM7 12l2 2M10 9l3 3M13 6l2 2', undo: 'M9 7L4 12l5 5M4 12h10a6 6 0 0 1 6 6', redo: 'M15 7l5 5-5 5M20 12H10a6 6 0 0 0-6 6',
     point: 'M12 21s-6-5.4-6-10.2a6 6 0 0 1 12 0C18 15.6 12 21 12 21zM12 11h.01', gather: 'M4 4l6 6M10 5.5V10H5.5M20 4l-6 6M14 5.5V10h4.5M4 20l6-6M5.5 14H10v4.5M20 20l-6-6M18.5 14H14v4.5', flash: 'M3 17c2.5-8.5 5.6-9 7.6-4s4.4 4 5.4-1.5M18.6 7.6h.01M20.6 4h.01M21 11.4h.01',
     back: 'M15 5l-7 7 7 7', plus: 'M12 5v14M5 12h14', minus: 'M5 12h14', fit: 'M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5', close: 'M6 6l12 12M18 6L6 18', more: 'M5 12h.01M12 12h.01M19 12h.01', check: 'M5 12.5l4.5 4.5L19 7.5',
-    rotate: 'M19.5 12.5a7.5 7.5 0 1 1-2.3-5.9M19.5 3v4.5H15', flip: 'M12 3v18M9 7L3 17h6zM15 7l6 10h-6z', copy: 'M8.5 8.5H20V20H8.5zM15.5 8.5V4H4v11.5h4.5',
+    rotate: 'M19.5 12.5a7.5 7.5 0 1 1-2.3-5.9M19.5 3v4.5H15', arrow: 'M12 20V4.5M5.5 11L12 4.5l6.5 6.5', loose: 'M6 4v8a6 6 0 0 0 12 0V4h-4v8a2 2 0 0 1-4 0V4zM6 8h4M14 8h4M3 21L21 3', flip: 'M12 3v18M9 7L3 17h6zM15 7l6 10h-6z', copy: 'M8.5 8.5H20V20H8.5zM15.5 8.5V4H4v11.5h4.5',
     box: 'M4 7.8l8-4.3 8 4.3v8.4l-8 4.3-8-4.3zM4 7.8l8 4.4 8-4.4M12 12.2v8.3', pieces: 'M4 4h7v7H4zM14 4h6v7h-6zM4 14h7v6H4zM14 14h6v6h-6z', people: 'M9 11a3.5 3.5 0 1 0-.01 0zM2.5 20c0-3.5 3-5.8 6.5-5.8s6.5 2.3 6.5 5.8M15.5 11a3.3 3.3 0 1 0-1-6.3M18 14.6c2.2.7 3.5 2.7 3.5 5.4',
     image: 'M4 5h16v14H4zM4 16.5l5-5 4 4 2.5-2.5 4.5 4.5M15.5 9.3v.01', map: 'M9 4L3 6.5V20l6-2.5 6 2.5 6-2.5V4l-6 2.5zM9 4v13.5M15 6.5V20',
     eye: 'M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12zM12 9a3 3 0 1 0 .01 0z', eyeoff: 'M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12zM4 4l16 16',
@@ -259,7 +260,7 @@
     thumbs.forEach((t) => { if (t.canvas.isConnected) t.paint(); else thumbs.delete(t); });
   });
   // Desenho pequeno de peça ou material, sem a margem vazia e ampliado em pixels inteiros da tela para não borrar
-  function crisp(cv, room) {
+  function crisp(cv, room, whole) { // whole: ocupa o quadro inteiro, mesmo que os pixels do desenho não caiam inteiros na tela
     const { width: w, height: hh } = cv;
     const px = cv.getContext('2d').getImageData(0, 0, w, hh).data;
     let [x0, y0, x1, y1] = [w, hh, 0, 0];
@@ -267,18 +268,43 @@
     const [cw, ch] = [Math.max(1, x1 - x0), Math.max(1, y1 - y0)];
     const ratio = window.devicePixelRatio || 1;
     const out = h('canvas', '');
-    out.width = cw;
-    out.height = ch;
-    out.getContext('2d').drawImage(cv, -x0, -y0);
     const fit = (room * ratio) / Math.max(cw, ch); // pixels da tela para cada pixel do desenho
-    const zoom = (fit > 1 ? Math.floor(fit) : fit) / ratio;
+    const grain = whole ? Math.max(1, Math.ceil(fit)) : 1; // desenhada maior e encolhida pela tela, ela não borra
+    out.width = cw * grain;
+    out.height = ch * grain;
+    const c = out.getContext('2d');
+    c.imageSmoothingEnabled = false;
+    c.drawImage(cv, -x0 * grain, -y0 * grain, w * grain, hh * grain);
+    const zoom = (fit > 1 && !whole ? Math.floor(fit) : fit) / ratio;
     out.style.width = cw * zoom + 'px';
     out.style.height = ch * zoom + 'px';
-    if (fit < 1) out.style.imageRendering = 'auto';
+    if (fit < 1 || whole) out.style.imageRendering = 'auto';
     return h('span', 'mp-thumb', out);
   }
-  const pieceThumb = (it, room) => crisp(window.VORTEX_MAPAS_ARTE.sprite(M.defOf(it), { w: it.w, h: it.h, rot: it.rot, flip: it.flip, tint: it.k === 'door' ? '#8d99a9' : it.tint, seed: it.seed || 0, state: it.state, gm: true }).cv, room || 64);
-  const figureThumb = (it, room) => crisp(window.VORTEX_MAPAS_ARTE.sprite(M.figureOf(it), { rot: it.rot, flip: it.flip, dye: it.dye }).cv, room || 64);
+  function upright(s, rot) { // o desenho já no ângulo da peça: num ângulo quebrado, ele vem do quarto de volta mais perto
+    if (s.turn === undefined) return s.cv;
+    const cv = h('canvas', '');
+    cv.width = cv.height = Math.ceil(Math.hypot(s.w, s.h)) * 3;
+    const c = cv.getContext('2d');
+    c.imageSmoothingEnabled = false;
+    c.translate(cv.width / 2, cv.height / 2);
+    c.rotate(((rot - s.turn * 90) * Math.PI) / 180);
+    c.drawImage(s.cv, -s.w * 1.5, -s.h * 1.5, s.w * 3, s.h * 3);
+    return cv;
+  }
+  const thumbOf = (def, it, o, room, whole) => crisp(upright(window.VORTEX_MAPAS_ARTE.sprite(def, Object.assign({ rot: it.rot, flip: it.flip }, o)), it.rot), room || 64, whole);
+  function pieceThumb(it, room, whole) {
+    const [w, hh] = M.drawnOf(it);
+    return thumbOf(M.defOf(it), it, { w, h: hh, keep: it.keep, tint: it.k === 'door' ? '#8d99a9' : it.tint, seed: it.seed || 0, state: it.state, gm: true }, room, whole);
+  }
+  const figureThumb = (it, room, whole) => thumbOf(M.figureOf(it), it, { dye: it.dye }, room, whole);
+  function itemThumb(it, px) { // a peça como está no mapa, com o lado maior dela neste tamanho na tela
+    if (M.defOf(it)) return pieceThumb(it, px, true);
+    if (M.figureOf(it)) return figureThumb(it, px, true);
+    const t = assetThumb({ kind: it.k, data: it });
+    t.style.width = t.style.height = px / 0.9 + 'px'; // uma imagem deixa margem em volta
+    return t;
+  }
   const materialThumb = (ch, room) => crisp(window.VORTEX_MAPAS_ARTE.material(ch), room || 32);
   function assetThumb(a, room) { // room: o lado do quadro, em pixels, para a peça e o boneco caberem nele
     if (a.thumb) { const img = h('img', 'mp-thumb'); img.src = a.thumb; img.alt = ''; img.draggable = false; return img; }
@@ -302,7 +328,7 @@
     return canvas;
   }
   const metres = (cells, unit) => String(Math.round(cells * (unit || 1.5) * 10) / 10).replace('.', ',');
-  const sizeText = (cols, rows, unit) => cols + ' × ' + rows + ' casas · ' + metres(cols, unit) + ' × ' + metres(rows, unit) + ' m';
+  const sizeText = (cols, rows, unit) => [cols, rows].map((v) => String(Math.round(v * 100) / 100).replace('.', ',')).join(' × ') + ' casas · ' + metres(cols, unit) + ' × ' + metres(rows, unit) + ' m';
 
   /* =====================================================================
      2. FORMULÁRIOS
@@ -372,8 +398,8 @@
   /* Campos de um item, usados no painel do editor e na biblioteca.
      o: change(patch) grava (patch pode ser uma função do item atual); preview(patch) só mostra; roll(resultado) publica um teste.
      Só no editor: links, a ligação dos tokens com as fichas (mapas-fichas.js), link(token, mudança), que liga um deles,
-     bags, os objetos que guardam itens (mapas-recipientes.js), buttons(token): outras ações de um token ligado, e
-     camp: o que a campanha põe no painel de um token (mapas-campanha.js) */
+     bags, os objetos que guardam itens (mapas-recipientes.js), buttons(token): outras ações de um token ligado,
+     camp: o que a campanha põe no painel de um token (mapas-campanha.js), e fit e unit, para mudar o tamanho (mapas-alcas.js) */
   function itemForm(it, o) {
     // Item ou criatura que veio da Oficina: a janela de detalhes de lá abre aqui mesmo
     const source = (id, label) => row(ghost(label, async () => { const e = await ctx.search.entry(id); if (!e) throw fail('Não está mais na Oficina.'); ctx.search.open(e); }));
@@ -399,10 +425,11 @@
       if (pick) { pick.append(figureThumb(it, 40), h('span', '', figure.name), icon('down')); pick.setAttribute('aria-label', 'Boneco: ' + figure.name + '. Trocar'); }
       const face = [
         segmented('Aparência', [[false, 'Retrato'], [true, 'Boneco']], Boolean(figure), (v) => wear(v ? kit.search.lookOf(it.species) : '', {})),
-        figure && row(pick, ghost('Virar', () => o.change((now) => ({ rot: ((now.rot || 0) + 45) % 360 })))),
+        figure && row(pick),
         figure && h('div', 'mp-dyes', ...Object.entries(figure.dyes).map(([part, list]) => group(window.VORTEX_MAPAS_ARTE.DYES[part], swatches(list, (it.dye || {})[part], (i) => wear(it.look, Object.assign({}, it.dye, { [part]: i })))))),
         !figure && !it.char && imageRow(512),
-        !figure && it.img && segmented('Moldura', [[false, 'Redonda'], [true, 'Sem moldura']], Boolean(it.bare), (v) => o.change({ bare: v || undefined }))
+        !figure && it.img && segmented('Moldura', [[false, 'Redonda'], [true, 'Sem moldura']], Boolean(it.bare), (v) => o.change({ bare: v || undefined })),
+        ...(M.turns(it) ? kit.turnForm(it, o) : [])
       ];
       const rec = o.links && o.links.who(it);
       const own = o.links && (it.char || (it.foe && rec && !rec.gone)); // os números são os da ficha ou os da arena
@@ -410,7 +437,7 @@
         ...(own ? kit.sheetForm(it, o).concat(o.camp || []) : (o.camp || []).concat([field('Nome', textInput(it.name, (v) => o.change({ name: v }))), o.links && row(ghost('Ligar a uma ficha', () => kit.linkTo(it, o)))])),
         own && h('h3', 'mp-sub', 'No mapa'),
         row(field('Tipo', select(B.CATEGORIES.map((c) => [c, c]), it.cat || 'Aliado', (v) => o.change((now) => Object.assign({ cat: v }, Object.values(B.TEAM).includes(now.color) && { color: B.TEAM[v] })))), field('Cor', colorInput(it.color || '#2b7896', (v) => o.change({ color: v })))),
-        group('Tamanho', tiles(kit.SIZES.map((n) => ({ id: n, name: n + ' × ' + n, thumb: () => kit.footprint([n, n]) })), it.size || 1, (size) => o.change({ size }), 'mp-tiles--six')),
+        ...kit.sizeForm(it, o),
         ...face,
         ...(o.vis ? o.vis.eyeForm(it, o) : []),
         it.char && !own && row(ghost('Abrir a ficha', () => window.open('#/character/' + encodeURIComponent(it.char), '_blank'))),
@@ -446,15 +473,16 @@
     }
     const def = M.defOf(it);
     const name = field('Nome', textInput(it.name, (v) => o.change({ name: v || (def ? def.name : it.name) })));
-    const quarter = (key) => row(ghost('Girar 90°', () => o.change((now) => ({ rot: ((now.rot || 0) + 90) % 360 }))), ghost('Espelhar', () => o.change((now) => ({ flip: !now.flip }))), key);
     if (it.k === 'door' && def) {
       const same = Object.values(window.VORTEX_MAPAS_ARTE.DOORS).filter((d) => Boolean(d.wall) === Boolean(def.wall));
       return [
         row(field('Tipo', select(same.map((d) => [d.id, d.name]), it.a, (v) => o.change((now) => { const p = M.pieceItem(v, true); return { a: v, name: p.name, w: p.w, h: p.h, state: p.state, x: now.x, y: now.y }; }))),
           def.states && field('Estado', select(Object.entries(def.states), it.state, (v) => o.change({ state: v })))),
         h('p', 'field__hint', ...(it.a === 'secreta' ? ['Fechada, ela é uma parede para quem joga.'] : kit.search.ruled(kit.search.tells(it)))),
-        def.grow && row(field('Largura', numberInput(it.w, 1, 8, 1, (v) => o.change({ w: Math.round(v) }))), !def.wall && field('Altura', numberInput(it.h, 1, 8, 1, (v) => o.change({ h: Math.round(v) })))),
-        quarter(),
+        ...(kit.resizes(it) ? kit.sizeForm(it, o).concat(kit.turnForm(it, o)) : [
+          def.grow && field('Largura', numberInput(it.w, 1, 8, 1, (v) => o.change({ w: Math.round(v) }))),
+          row(ghost('Girar 90°', () => o.change((now) => ({ rot: ((now.rot || 0) + 90) % 360 }))), ghost('Espelhar', () => o.change((now) => ({ flip: !now.flip }))))
+        ]),
         ...(o.vis ? o.vis.doorForm(it, o) : [])
       ].filter(Boolean);
     }
@@ -462,10 +490,9 @@
       return [
         name,
         def.tints && group('Cor', swatches(def.tints, it.tint, (v) => o.change({ tint: v }))),
-        def.grow ? row(field('Largura', numberInput(it.w, 0.5, 40, 0.5, (v) => o.change({ w: v }))), field('Altura', numberInput(it.h, 0.5, 40, 0.5, (v) => o.change({ h: v })))) : h('p', 'field__hint', 'Ocupa ' + sizeText(it.w, it.h)),
+        ...kit.sizeForm(it, o),
         h('p', 'field__hint', ...kit.search.ruled(kit.search.tells(it))),
-        quarter(),
-        field('Rotação', live('rot', it.rot || 0, 0, 345, 15)),
+        ...kit.turnForm(it, o),
         def.light && check('Aceso', !it.off, (v) => o.change({ off: !v })),
         window.VORTEX_MAPAS_ARTE.fitting.adapts(it) && check('Encaixe automático', !it.solo, (v) => o.change({ solo: v ? undefined : true })),
         ...(o.vis ? o.vis.lampForm(it, o).concat(o.vis.eyeForm(it, o)) : []),
@@ -480,8 +507,8 @@
         it.item && source(it.item, 'Ver o item'),
         !it.img && field('Emoji', textInput(it.emoji, (v) => o.change({ emoji: v || '📦' }), { max: 12 }), 'Aparece enquanto o objeto não tem imagem.'),
         imageRow(768),
-        row(field('Largura', numberInput(it.w, 0.25, 40, 0.25, (v) => o.change({ w: v }))), field('Altura', numberInput(it.h, 0.25, 40, 0.25, (v) => o.change({ h: v })))),
-        field('Rotação', live('rot', it.rot || 0, 0, 355, 5)),
+        ...kit.sizeForm(it, o),
+        ...kit.turnForm(it, o),
         ...(o.vis ? o.vis.lampForm(it, o).concat(o.vis.eyeForm(it, o)) : []),
         ...(o.bags ? o.bags.form(it) : [])
       ].filter(Boolean);
@@ -1017,21 +1044,25 @@
   }
   function init(site) { ctx = site; h = site.h; root = site.root; }
 
-  // Animação de água, fogo e telas: vale por aparelho e, enquanto ninguém escolhe, segue o "reduzir movimento" dele
-  const MOTION_KEY = 'vortex.maps.motion';
+  // Escolha que vale por aparelho. start(): o que vale enquanto ninguém escolhe
+  function choice(key, start) {
+    let now = null; // o que valeu nesta visita, se o aparelho não deixar guardar
+    return {
+      on() { let v = null; try { v = localStorage.getItem(key); } catch (e) { /* sem armazenamento */ } v = v || now; return v ? v === 'on' : start(); },
+      set(on) { now = on ? 'on' : 'off'; try { localStorage.setItem(key, now); } catch (e) { /* vale até fechar */ } }
+    };
+  }
   const lessMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
-  const motion = {
-    chosen: null, // o que valeu nesta visita, se o aparelho não deixar guardar
-    on() { let v = null; try { v = localStorage.getItem(MOTION_KEY); } catch (e) { /* sem armazenamento */ } v = v || motion.chosen; return v ? v === 'on' : !lessMotion.matches; },
-    set(on) { motion.chosen = on ? 'on' : 'off'; try { localStorage.setItem(MOTION_KEY, motion.chosen); } catch (e) { /* vale até fechar */ } }
-  };
+  const motion = choice('vortex.maps.motion', () => !lessMotion.matches); // água, fogo e telas se mexem. Começa como o "reduzir movimento" do aparelho
+  const freeMove = choice('vortex.maps.free', () => false); // peças e tokens param em qualquer lugar, sem encaixar nas casas
+  const keepArt = choice('vortex.maps.keep', () => true); // a peça girada com a mão continua com o mesmo desenho
 
   // O que os outros arquivos usam daqui. Eles põem sceneFrom, newPage, openTable, createEditor e o resto do que fazem
   const kit = {
     get ctx() { return ctx; }, get h() { return h; }, get root() { return root; }, get bank() { return bank; },
     pending: null, // construção que espera um mapa abrir: { map, build }
-    motion, num, same, plain, fail, report, run, icon, drawIcon, button, primary, ghost, danger, iconButton, field, textInput, numberInput, slider, colorInput, select, check, row, refill, segmented, group, swatches, tiles,
-    pickFiles, pickImage, getImage, pieceThumb, figureThumb, materialThumb, assetThumb, metres, sizeText, sizeOfCard, friendly, modal, ask, soon, pressed: () => pressing, itemForm, loading, newScene, mainFloor, sceneThumb, sceneSize, saveNewMap, storeScene, fetchScene, card, editors
+    motion, freeMove, keepArt, num, same, plain, fail, report, run, icon, drawIcon, button, primary, ghost, danger, iconButton, field, textInput, numberInput, slider, colorInput, select, check, row, refill, segmented, group, swatches, tiles,
+    pickFiles, pickImage, getImage, pieceThumb, figureThumb, itemThumb, materialThumb, assetThumb, metres, sizeText, sizeOfCard, friendly, modal, ask, soon, pressed: () => pressing, itemForm, loading, newScene, mainFloor, sceneThumb, sceneSize, saveNewMap, storeScene, fetchScene, card, editors
   };
   window.VORTEX_MAPAS = { init, show, leave, ready, removeTables, tokenOn, kit };
 })();

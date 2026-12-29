@@ -24,6 +24,7 @@
   const FIT = ART.fitting; // o encaixe automático na hora de pôr uma peça
   const { clamp, EMPTY, turns } = M;
   const round = (v, step) => Math.round(v / step) * step;
+  const PIXEL = 1 / ART.SIDE; // um pixel do desenho, em casas: o passo do movimento livre
   let clipboard = []; // itens copiados: valem de um mapa para outro
 
   /* ---------- 1. ÍCONES E FERRAMENTAS ----------
@@ -101,6 +102,7 @@
   const PAUSE = 180; // mas só depois de ficar ali por tantos ms: quem solta perto da borda não quer que ela ande
   const DRAGS = ['paint', 'room', 'crop', 'trace', 'pen', 'rect', 'circle', 'measure', 'box', 'move', 'stamp', 'pile', 'block', 'zone'];
   const FINGER = 18; // o dedo pega um token a esta distância do meio dele, em pixels, por menor que ele apareça
+  const GRIP = 14; // e o mouse, a borda de um bloco a esta distância da alça dela
   const ITEM_NAME = { token: 'Token', obj: 'Objeto', door: 'Porta', wall: 'Parede traçada', light: 'Luz', area: 'Área', entry: 'Ponto de entrada', line: 'Traço', rect: 'Retângulo', circle: 'Círculo' };
   const nameOf = (it) => it.name || ITEM_NAME[it.k];
   let sharing = true; // o grupo vê as medidas que a pessoa faz
@@ -138,6 +140,8 @@
     let found = null; // peça que a busca acabou de achar no mapa: { it, until }. Fica com um anel em volta por um instante
     let tapped = false; // o toque que está terminando usou uma peça
     const lift = new Map(); // itens mostrados fora do lugar enquanto são arrastados ou ajustados
+    let hot = ''; // a alça que está embaixo do mouse
+    let alt = false; // Alt apertado: neste arrasto, o contrário do que está valendo entre encaixar nas casas e andar livre
     const pointers = new Map();
     // as escolhas de cada painel. at: a parte do desenho que fica parada ao mudar a medida · step: casas por clique · spread: o espaço novo continua o chão da borda
     // newSize e newGround: a medida e o chão de um bloco novo
@@ -167,6 +171,11 @@
     const pinned = (it) => it.k !== 'token' && Boolean((floorBy(it.f) || {}).locked); // a trava do andar prende as peças, e não os tokens
     const reachable = (it) => canEdit(it) && (s.gm || !it.hidden || links.mine(it)) && (!layer(it.l) || free(layer(it.l), links.mine(it))) && !pinned(it);
     const eyes = () => (s.gm ? vis.who() : 'me'); // por quem se olha: '' é quem mestra, que vê tudo
+    // Movimento livre: peças e tokens param em qualquer lugar. Cada pessoa liga o seu, e o mapa pode deixar livre para todos
+    const unlocked = () => !scene.grid.snap || K.freeMove.on();
+    const loose = () => unlocked() !== alt;
+    const toGrid = (x, y, w, hh) => (loose() ? { x: round(x, PIXEL), y: round(y, PIXEL) } : M.snap(Object.assign({}, scene.grid, { snap: true }), x, y, w, hh));
+    const fitted = (it, patch) => K.growTo(it, patch, loose() || scene.grid.type === 'hex' ? [0, 0] : K.alongGrid(it)); // a mudança de tamanho, com a peça ainda alinhada às casas
     // O que aparece de onde se olha, sem estar todo embaixo de outro andar nem na névoa. Devolve o teste
     function inSight() {
       const all = stack();
@@ -397,9 +406,9 @@
       const boxes = items.map(M.boundsOf);
       const mid = (a, b) => (Math.min(...boxes.map((q) => q[a])) + Math.max(...boxes.map((q) => q[a] + q[b]))) / 2;
       let [cx, cy] = [mid('x', 'w'), mid('y', 'h')];
-      if (scene.grid.snap && turn && items.length > 1) { cx = round(cx, 0.5); cy = round(cy, 0.5); }
+      if (!loose() && turn && items.length > 1) { cx = round(cx, 0.5); cy = round(cy, 0.5); }
       if (items.some((it) => it.k === 'area')) { cx = round(cx, 0.5); cy = round(cy, 0.5); if (turn && (cx - cy) % 1) cy += 0.5; } // em volta de um ponto que leva casas inteiras a casas inteiras
-      const done = M.turnItems(items.map((it) => Object.assign({}, it, { x: it.x - cx, y: it.y - cy })), turn, flip);
+      const done = M.turnItems(items.map((it) => Object.assign({}, it, K.readyToTurn(it), { x: it.x - cx, y: it.y - cy })), turn, flip);
       commit(items.map((it, i) => { const to = Object.assign({}, done[i], { x: done[i].x + cx, y: done[i].y + cy }); to.f = floorFor(to, floorBy(it.f)); return { t: 'item', id: it.id, before: it, after: to }; }));
     }
     let lastPile = ''; // a estrutura em que a pessoa mexeu por último
@@ -479,18 +488,9 @@
       queued = true;
       requestAnimationFrame(() => { queued = false; if (canvas.isConnected) paint(); });
     }
-    const fixedSize = (it) => { const d = M.defOf(it); return d && !d.grow; };
-    function handlesOf(it, reach) { // reach: a que distância o ponteiro pega uma alça, em pixels
-      const turned = (x, y) => { const a = ((it.rot || 0) * Math.PI) / 180; return { x: it.x + x * Math.cos(a) - y * Math.sin(a), y: it.y + x * Math.sin(a) + y * Math.cos(a) }; };
-      const out = {};
-      if (it.k === 'token') { const r = M.tokenRadius(it) * 0.71; out.size = { x: it.x + r, y: it.y + r }; }
-      if (it.k === 'circle' || it.k === 'light') out.size = { x: it.x + it.r, y: it.y };
-      if (it.k === 'rect' || (it.k === 'obj' && !fixedSize(it)) || (it.k === 'door' && !fixedSize(it) && !M.defOf(it).wall)) out.size = turned(it.w / 2, it.h / 2);
-      if (it.k === 'obj' || (it.k === 'token' && turns(it))) out.rot = turned(0, -(it.h || it.size || 1) / 2 - 26 / view.s);
-      // peça pequena na tela: a alça de tamanho taparia ela, e arrastar viraria aumentar
-      if (out.size && Math.hypot(out.size.x - it.x, out.size.y - it.y) * view.s < reach * 1.7) delete out.size;
-      return out;
-    }
+    const handles = K.createHandles({ // girar, aumentar e esticar uma peça, no mapas-alcas.js
+      view: () => view, loose, label, open() { const e = edges(); return Object.assign(e, { r: canvas.clientWidth - e.r, b: canvas.clientHeight - e.b }); }
+    });
     const css = (name, fallback) => getComputedStyle(canvas).getPropertyValue(name).trim() || fallback;
 
     function setMotion(on) { K.motion.set(on); draw(); }
@@ -555,13 +555,13 @@
       c.strokeStyle = accent;
       const items = chosen().map((it) => lift.get(it.id) || it);
       items.forEach((it) => outline(it, 3 * px));
-      if (items.length === 1) Object.values(handlesOf(items[0], wide.matches ? 9 : 18)).forEach((p) => { c.fillStyle = '#ffffff'; c.beginPath(); c.arc(p.x, p.y, 6 * px, 0, 7); c.fill(); c.stroke(); });
+      if (items.length === 1 && tool === 'select' && !(lift.size && g && g.type === 'move')) handles.paint(c, items[0], g && g.type === 'handle' ? g : null, hot, accent);
       if (spot) { spot.cells.forEach(([x, y]) => cellBox(x, y, 1, 1, spot.ok ? good : bad)); if (spot.ok && !spot.cells.length) { c.strokeStyle = good; outline(spot.it, 0); } }
       if (ghosts.length && stamp) { c.strokeStyle = accent; ghosts.forEach((it) => outline(it, 2 * px)); }
       if (g && g.line) label(c, px, ctx.plural(Math.round(g.line.reduce((n, it) => n + it.w, 0)), 'casa', 'casas'), hover.x, hover.y);
       if (stamp && stamp.build && stamp.at) drawBuild(c, px, good, bad, accent);
       if (g && g.draft) M.drawItem(c, g.draft, getImage, { gm: s.gm });
-      if (main === 'size') blocks.draw(c, px, accent, wide.matches, hover && cellAt(hover), g);
+      if (main === 'size') blocks.draw(c, px, accent, wide.matches, hover && cellAt(hover), g, hot);
       if (main === 'fog') vis.draw(c, px, accent, hover, g);
       if (g && g.box) { c.strokeStyle = accent; c.setLineDash([5 * px, 4 * px]); c.strokeRect(g.box.x, g.box.y, g.box.w, g.box.h); c.setLineDash([]); if (g.tag) label(c, px, g.tag, g.box.x + g.box.w / 2, g.box.y); }
       if (hover && !g && !spot) {
@@ -597,11 +597,11 @@
       const cells = M.cellsBetween(a, b, scene.grid);
       return ctx.plural(cells, 'casa', 'casas') + ' · ' + K.metres(cells, scene.grid.unit) + ' m';
     }
-    function label(c, px, text, x, y) {
+    function label(c, px, text, x, y, align) {
       c.save();
       c.translate(x, y);
       c.scale(px, px);
-      c.font = '700 15px Figtree, system-ui, sans-serif'; c.textAlign = 'center';
+      c.font = '700 15px Figtree, system-ui, sans-serif'; c.textAlign = align || 'center';
       c.lineWidth = 5; c.lineJoin = 'round'; c.strokeStyle = 'rgba(0,0,0,0.85)'; c.strokeText(text, 0, -14); c.fillStyle = '#ffffff'; c.fillText(text, 0, -14);
       c.restore();
     }
@@ -616,7 +616,7 @@
       const it = M.pieceItem(id, true, d.states && d.states[opt.doorState] ? { state: opt.doorState } : {});
       const wide2 = d.grow && size ? size : d.w;
       if (!d.wall) {
-        it.rot = opt.doorTurn * 90;
+        if (opt.doorTurn) Object.assign(it, K.readyToTurn(it), { rot: opt.doorTurn * 90 });
         const [a, b] = M.spanOf(it);
         return { ok: true, f: f.id, it: Object.assign(it, M.snap(Object.assign({}, scene.grid, { snap: true }), p.x, p.y, a, b)), cells: [], rows: null };
       }
@@ -674,7 +674,7 @@
     const carrySet = (set, more) => carry(Object.assign({ items: set.items, w: set.w, h: set.h }, more));
     const carryItems = (items, more) => { const set = M.structureFrom(items.map((it) => Object.assign({ x: 0, y: 0 }, it))); carry(Object.assign({ items: set.items, w: set.w, h: set.h, name: items.length === 1 ? nameOf(items[0]) : ctx.plural(items.length, 'peça', 'peças') }, more)); };
     const single = () => (stamp && stamp.items && stamp.items.length === 1 ? stamp.items[0] : null);
-    const pullable = () => opt.fit && Boolean(single()) && FIT.pulls(single());
+    const pullable = () => opt.fit && !loose() && Boolean(single()) && FIT.pulls(single());
     function around(p) { // o chão e os vãos de porta do andar que recebe a peça posta ali
       const f = floorBy(floorFor({ k: 'obj', x: p.x, y: p.y }));
       return { rows: f.rows, gaps: new Set([].concat(...scene.items.filter((it) => it.k === 'door' && it.f === f.id && !M.defOf(it).see).map(M.doorCells)).map(String)) };
@@ -683,11 +683,11 @@
       const p = at || stamp.at;
       const one = single();
       if (one && FIT.adapts(one) && !((one.rot || 0) % 90)) { // móvel com costas vira para a parede, até a pessoa girar com a mão
-        const put = (rot) => { const it = Object.assign({}, one, { rot }, !opt.fit && { solo: true }); const [w, hh] = M.spanOf(it); return Object.assign(it, M.snap(scene.grid, p.x, p.y, w, hh)); };
-        return [stamp.turned || !opt.fit ? put(one.rot || 0) : FIT.faceWall(one, put, p, around(p))];
+        const put = (rot) => { const it = Object.assign({}, one, { rot }, !opt.fit && { solo: true }); const [w, hh] = M.spanOf(it); return Object.assign(it, toGrid(p.x, p.y, w, hh)); };
+        return [stamp.turned || !opt.fit || loose() ? put(one.rot || 0) : FIT.faceWall(one, put, p, around(p))];
       }
-      const c = M.snap(scene.grid, p.x, p.y, one && one.k === 'token' ? one.size || 1 : stamp.w, one && one.k === 'token' ? one.size || 1 : stamp.h);
-      return stamp.items.map((it) => Object.assign({}, it, { x: round(it.x + c.x, 0.01), y: round(it.y + c.y, 0.01) }));
+      const c = toGrid(p.x, p.y, one && one.k === 'token' ? one.size || 1 : stamp.w, one && one.k === 'token' ? one.size || 1 : stamp.h);
+      return stamp.items.map((it) => Object.assign({}, it, { x: round(it.x + c.x, 0.0001), y: round(it.y + c.y, 0.0001) }));
     }
     function turnStamp(flip) {
       if (stamp.build && places && places.now() === stamp.build) { places.turn(flip); return; } // veio do painel Prontos: a opção de lá gira junto
@@ -696,11 +696,18 @@
         stamp.image = null;
       } else {
         if (single() && stamp.at) stamp.items = [Object.assign({}, single(), { rot: stampItems()[0].rot })]; // gira a partir do que está à vista
-        stamp.items = M.turnItems(stamp.items, flip ? 0 : 1, flip);
+        stamp.items = M.turnItems(stamp.items.map((it) => Object.assign({}, it, K.readyToTurn(it))), flip ? 0 : 1, flip);
         stamp.turned = true;
         if (!flip) [stamp.w, stamp.h] = [stamp.h, stamp.w];
       }
       draw();
+    }
+    function sizeStamp(i) { // a peça que está na mão, noutro tamanho
+      const set = M.structureFrom([Object.assign({ x: 0, y: 0 }, single(), K.sizesOf(single())[i].patch)]);
+      Object.assign(stamp, { items: set.items, w: set.w, h: set.h });
+      renderOptions();
+      draw();
+      canvas.focus({ preventScroll: true });
     }
     function release() { // solta o que está na mão; o painel aberto continua o mesmo
       stamp = null;
@@ -1021,7 +1028,7 @@
       }
       if (tool === 'trace') { gesture = { type: 'trace', a: corner(p) }; return; }
       if (['size', 'block', 'shift'].includes(tool)) { // sem alça embaixo do ponteiro, a vista anda, e um toque escolhe o bloco
-        gesture = blocks.begin(p, cell, (ev.pointerType === 'mouse' ? 14 : 24) / view.s, 1 / view.s, wide.matches);
+        gesture = blocks.begin(p, cell, (ev.pointerType === 'mouse' ? GRIP : 24) / view.s, 1 / view.s, wide.matches);
         if (gesture) Object.assign(gesture, { from: sp, still: true }); else gesture = { type: 'pan', last: sp, still: true, block: true };
         draw();
         return;
@@ -1038,10 +1045,8 @@
       if (mark && s.camp.pick(mark)) { gesture = { type: 'aim' }; return; }
       const only = selected.size === 1 && chosen()[0];
       if (only) {
-        const reach = ev.pointerType === 'mouse' ? 9 : 18;
-        const handles = handlesOf(only, reach);
-        const near = Object.keys(handles).find((k) => Math.hypot(handles[k].x - p.x, handles[k].y - p.y) <= reach / view.s);
-        if (near) { gesture = { type: 'handle', handle: near, item: only }; return; }
+        const grip2 = handles.pick(only, p, ev.pointerType !== 'mouse');
+        if (grip2) { gesture = handles.grab(only, grip2, p); draw(); return; }
       }
       const right = !s.gm && !pick(p, false, 0) && usableAt(p, 0); // o que está bem embaixo do dedo ganha de um token que só está perto
       const hit = !right && (pick(p) || (ev.pointerType !== 'mouse' && nearToken(p)));
@@ -1080,6 +1085,14 @@
       stamp.at = p;
       draw();
     }
+    // O mouse passa por cima de uma alça: ela acende, e o cursor mostra para que lado puxar
+    function pointAt(ev, p) {
+      const mouse = ev.pointerType === 'mouse' && !space;
+      const only = mouse && tool === 'select' && selected.size === 1 && chosen()[0];
+      const q = only ? handles.pick(only, p) : mouse && tool === 'size' && blocks.over(p, GRIP / view.s, 1 / view.s, wide.matches);
+      if ((q ? q.id : '') !== hot) { hot = q ? q.id : ''; draw(); }
+      canvas.style.cursor = q ? K.cursorOf(q) : '';
+    }
     function move(ev) {
       const sp = screenPoint(ev);
       const p = toCell(sp.x, sp.y);
@@ -1088,6 +1101,7 @@
       const g = gesture;
       if (!g) {
         if (stamp && (ev.pointerType === 'mouse' || !stamp.build)) stamp.at = p;
+        pointAt(ev, p);
         if (!['select', 'pan', 'measure', 'pen', 'rect', 'circle', 'light', 'size'].includes(tool)) draw();
         return;
       }
@@ -1188,8 +1202,8 @@
       }
       const freeForm = m.k === 'line' || m.k === 'circle' || m.k === 'rect' || m.k === 'wall';
       const [w, hh] = m.k === 'token' ? [m.size || 1, m.size || 1] : M.spanOf(m);
-      let at = M.snap(scene.grid, to.x, to.y, w, hh);
-      if (m.k === 'area' || (freeForm && scene.grid.snap)) at = { x: m.x + Math.round(to.x - m.x), y: m.y + Math.round(to.y - m.y) }; // desenhos andam de casa em casa, sem sair do alinhamento
+      let at = toGrid(to.x, to.y, w, hh);
+      if (m.k === 'area' || (freeForm && !loose())) at = { x: m.x + Math.round(to.x - m.x), y: m.y + Math.round(to.y - m.y) }; // desenhos andam de casa em casa, sem sair do alinhamento
       g.items.forEach((it) => lift.set(it.id, walk(it, at.x - m.x, at.y - m.y)));
       const tied = scene.items.filter((it) => it.k === 'area' && it.on && lift.has(it.on) && !selected.has(it.id)); // e as áreas presas a um token aparecem indo com ele
       if (tied.length) K.ride(g.items.map((it) => lift.get(it.id)).concat(tied)).forEach((it) => { if (tied.some((q) => q.id === it.id)) lift.set(it.id, it); });
@@ -1204,22 +1218,55 @@
       return Object.assign({}, patch, at, { f: floorFor(Object.assign({}, it, at), floorBy(it.f)) });
     }
     function moveHandle(g, p) {
-      const it = g.item;
-      const [dx, dy] = [p.x - it.x, p.y - it.y];
-      const step = scene.grid.snap ? 0.5 : 0.05;
-      const a = ((it.rot || 0) * Math.PI) / 180;
-      const [cos, sin] = [Math.cos(a), Math.sin(a)];
-      let patch;
-      if (g.handle === 'rot') patch = { rot: (round((Math.atan2(dy, dx) * 180) / Math.PI + 90, !scene.grid.snap ? 1 : it.look ? 45 : 15) + 360) % 360 };
-      else if (it.k === 'token') patch = { size: clamp(Math.round(Math.hypot(dx, dy) / 0.45), 1, 4) };
-      else if (it.k === 'circle' || it.k === 'light') patch = { r: clamp(round(Math.hypot(dx, dy), step), 0.5, 50) };
-      else { // o canto oposto fica parado
-        const [cx, cy] = [it.x - (it.w / 2) * cos + (it.h / 2) * sin, it.y - (it.w / 2) * sin - (it.h / 2) * cos];
-        const w = clamp(round((p.x - cx) * cos + (p.y - cy) * sin, step), step, 200);
-        const hh = clamp(round((p.y - cy) * cos - (p.x - cx) * sin, step), step, 200);
-        patch = { w, h: hh, x: round(cx + (w / 2) * cos - (hh / 2) * sin, 0.01), y: round(cy + (w / 2) * sin + (hh / 2) * cos, 0.01) };
-      }
-      lift.set(it.id, Object.assign({}, it, patch));
+      if (!lift.size && Math.hypot(p.x - g.start.x, p.y - g.start.y) * view.s < 3) return; // um toque na alça não é arrasto
+      lift.set(g.item.id, Object.assign({}, g.item, handles.pull(g, p)));
+    }
+    // Acabou o arrasto: grava só o que ele mudou, sem pisar no que outra pessoa editou. items: como estavam antes; more: o que vai junto
+    function land(items, more) {
+      const moved = new Map(lift);
+      lift.clear();
+      commit((more || []).concat(items.filter((it) => moved.has(it.id) && itemNow(it)).map((it) => {
+        const m = moved.get(it.id);
+        const patch = {};
+        ['x', 'y', 'w', 'h', 'r', 'rot', 'size', 'scale', 'keep', 'f'].forEach((k) => { if (m[k] !== it[k]) patch[k] = m[k]; });
+        return itemOp(itemNow(it), reached(itemNow(it), patch) || {});
+      })));
+    }
+    /* No movimento livre, cada toque numa seta anda um pixel do desenho. A peça anda só na tela, e uma pausa grava tudo de uma vez: um
+       passo só para desfazer. pushed: { items: como estavam, timer } */
+    let pushed = null;
+    function nudge(dx, dy) {
+      const items = chosen();
+      const why = halted(items);
+      if (why) throw fail(why);
+      if (!pushed) pushed = { items };
+      clearTimeout(pushed.timer);
+      pushed.timer = setTimeout(rest, 500);
+      items.forEach((it) => lift.set(it.id, walk(lift.get(it.id) || it, dx, dy)));
+      draw();
+    }
+    function rest() {
+      if (!pushed) return;
+      const { items, timer } = pushed;
+      clearTimeout(timer);
+      pushed = null;
+      land(items);
+    }
+    function setLoose(on2) {
+      K.freeMove.set(on2);
+      if (!on2 && !scene.grid.snap && s.gm) setScene({ grid: Object.assign({}, scene.grid, { snap: true }) });
+      ctx.toast(on2 ? 'Movimento livre ligado: peças e tokens param em qualquer lugar.' + (wide.matches ? ' Segurar Alt no arrasto encaixa.' : '') : 'Peças e tokens voltam a encaixar nas casas.');
+      renderHead();
+      renderPanel();
+      renderOptions();
+      draw();
+    }
+    // Alt apertado ou solto no meio do arrasto vale na hora, sem esperar o ponteiro andar
+    function setAlt(ev, down2) {
+      if (gesture || stamp) ev.preventDefault(); // sozinho, ele abriria o menu do navegador
+      if (alt === down2) return;
+      alt = down2;
+      if (gesture && drag.last) move(drag.last); else draw();
     }
     function up(ev) {
       if (!pointers.delete(ev.pointerId)) return;
@@ -1238,19 +1285,11 @@
       else if (g.type === 'zone') run(vis.finish)(g);
       else if (g.type === 'door') run(putDoor)(p);
       else if (g.type === 'pick') run(takeSample)(p);
-      else if (g.type === 'light') { const q = scene.grid.snap ? M.snap(scene.grid, p.x, p.y, 1, 1) : p; run(() => addItems([{ k: 'light', x: q.x, y: q.y, r: opt.radius, color: opt.light, power: 1 }], true))(); } else if (g.type === 'crop') { if (g.box) run(part.done)(g.box); } else if (g.type === 'block') run(blocks.finish)(g, g.still); else if (g.type === 'stamp') { if (!stamp.build || !touch || (g.sure && g.still)) run(drop)(null, g.line); else renderOptions(); } else if (g.type === 'measure') shareRule(g, true);
+      else if (g.type === 'light') { const q = toGrid(p.x, p.y, 1, 1); run(() => addItems([{ k: 'light', x: q.x, y: q.y, r: opt.radius, color: opt.light, power: 1 }], true))(); } else if (g.type === 'crop') { if (g.box) run(part.done)(g.box); } else if (g.type === 'block') run(blocks.finish)(g, g.still); else if (g.type === 'stamp') { if (!stamp.build || !touch || (g.sure && g.still)) run(drop)(null, g.line); else renderOptions(); } else if (g.type === 'measure') shareRule(g, true);
       else if (g.quick) { if (g.draft) signals.trace(g.pts); } else if (g.draft) run(() => addItems([g.draft], true))();
       else if (g.type === 'move' || g.type === 'handle') {
-        const moved = new Map(lift);
-        lift.clear();
-        if (!moved.size && g.type === 'move') tapItem(g.main);
-        if (g.spot && !g.spot.ok) ctx.toast('A porta precisa de uma parede.');
-        else commit((g.spot && g.spot.rows ? [floorOp(floorBy(g.spot.f), { rows: g.spot.rows })] : []).concat((g.items || [g.item]).filter((it) => moved.has(it.id) && itemNow(it)).map((it) => {
-          const m = moved.get(it.id);
-          const patch = {};
-          ['x', 'y', 'w', 'h', 'r', 'rot', 'size', 'f'].forEach((k) => { if (m[k] !== it[k]) patch[k] = m[k]; }); // só o que o arrasto mudou, sem pisar no que outra pessoa editou
-          return itemOp(itemNow(it), reached(itemNow(it), patch) || {});
-        })));
+        if (!lift.size) { if (g.type === 'move') tapItem(g.main); else if (g.handle === 'rot') turnSelected(1, false); } // um toque na alça de girar já gira
+        else if (g.spot && !g.spot.ok) { lift.clear(); ctx.toast('A porta precisa de uma parede.'); } else land(g.items || [g.item], g.spot && g.spot.rows && [floorOp(floorBy(g.spot.f), { rows: g.spot.rows })]);
       } else if (g.type === 'pan' && g.still && g.menu) openMenu(screenPoint(ev), p);
       else if (g.type === 'pan' && g.still && g.block) blocks.tap(at);
       else if (g.type === 'pan' && g.still && g.use) { const it = itemNow(g.use); tapped = true; if (it) run(bags.use)(it); }
@@ -1287,6 +1326,8 @@
       if (!ev.ctrlKey && !ev.metaKey && t.matches('input, select')) return; // setas e letras mexem no próprio campo
       const key = ev.key.toLowerCase();
       const act = (fn) => { ev.preventDefault(); run(fn)(); };
+      if (key === 'alt') { setAlt(ev, true); return; }
+      if (!/^(arrow|shift)/.test(key)) rest();
       if (ev.ctrlKey || ev.metaKey) {
         if (key === 'z') act(ev.shiftKey ? forth : back);
         else if (key === 'y') act(forth);
@@ -1314,10 +1355,12 @@
         });
         return;
       }
+      if (arrow && selected.size && loose()) { act(() => nudge(...arrow.map((v) => v * (ev.shiftKey ? 1 : PIXEL)))); return; }
       if (arrow && selected.size) { act(() => { const why = halted(chosen()); if (why) throw fail(why); change(chosen(), (it) => reached(it, walk(it, arrow[0], arrow[1])) || {}); }); return; }
       if (key === '+' || key === '=') { act(() => stepZoom(1)); return; }
       if (key === '-') { act(() => stepZoom(-1)); return; }
       if (key === '0') { act(() => fit()); return; }
+      if (key === '.' && (s.gm || scene.grid.snap)) { act(() => setLoose(!unlocked())); return; }
       if (s.gm && (key === 'pageup' || key === 'pagedown')) { act(() => stepFloor(key === 'pageup' ? 1 : -1)); return; }
       if (key === 'e' && s.gm) { act(() => { opt.mat = EMPTY; setTool('paint'); }); return; }
       const next = TOOLS.find((x) => x.key.toLowerCase() === key && offered(x));
@@ -1358,7 +1401,8 @@
     const title = h('h1', 'visually-hidden', 'Editor de mapas');
     title.tabIndex = -1;
     const quickB = () => iconButton('search', 'Busca rápida (/)', () => openQuick('tudo')); // no PC fica no cabeçalho; no celular, junto do zoom
-    const zoom = h('div', 'mp-zoom', quickB(), iconButton('minus', 'Afastar', () => stepZoom(-1)), iconButton('fit', 'Ver o mapa todo (0)', () => fit()), iconButton('plus', 'Aproximar', () => stepZoom(1)));
+    const looseB = iconButton('loose', 'Movimento livre ligado. Voltar a encaixar nas casas (.)', () => setLoose(false), true); // só aparece enquanto ele está ligado
+    const zoom = h('div', 'mp-zoom', looseB, quickB(), iconButton('minus', 'Afastar', () => stepZoom(-1)), iconButton('fit', 'Ver o mapa todo (0)', () => fit()), iconButton('plus', 'Aproximar', () => stepZoom(1)));
     stage.append(options, feed, levels.node, zoom);
     const grip = button('', 'mp-side__grip', () => showDrawer(false));
     grip.setAttribute('aria-label', 'Fechar a gaveta');
@@ -1387,6 +1431,7 @@
       if (combat) { combat.hidden = main !== 'fight'; body.hidden = !combat.hidden; }
       box.dataset.main = main;
       stage.dataset.tool = tool;
+      if (tool !== 'select' && tool !== 'size') { hot = ''; canvas.style.cursor = ''; }
     }
     let tabsOf = null; // ícone cujas abas estão montadas
     function renderTabs(at) { // no topo do painel, no lugar do título. As abas são sempre as mesmas: só muda qual está aberta
@@ -1469,6 +1514,7 @@
       mapName.textContent = scene.name;
       undoB.disabled = !undo.length;
       redoB.disabled = !redo.length;
+      looseB.hidden = !K.freeMove.on() || !scene.grid.snap;
       const { order } = floor();
       const party = s.gm && byToken() ? fog.seers() : [];
       const onTable = s.kind === 'table' && !party.length ? K.mainFloor(scene).order : null; // a altura que os jogadores veem
@@ -1519,11 +1565,13 @@
     // A peça ou o lugar que segue o ponteiro: nome, posição e cores
     function inHand() {
       if (tool === 'crop') return [h('span', 'mp-opt', part.says), ghost('Cancelar', release)];
-      const one = stamp.items && stamp.items.length === 1 && M.defOf(stamp.items[0]);
+      const it = single();
+      const one = it && M.defOf(it);
       const small = !wide.matches && stamp.build; // no celular, a planta tem mais botões e o nome dela não cabe
       const hides = s.gm && s.live && stamp.items && stamp.items.every((it) => it.k === 'token'); // um token pode entrar já escondido
       return [!small && h('strong', 'mp-opt', stamp.name), wide.matches && pullable() && h('span', 'mp-opt', 'Arraste para puxar em linha'), iconButton('rotate', 'Girar (X)', () => turnStamp(false)), iconButton('flip', 'Espelhar (Shift+X)', () => turnStamp(true)),
-        one && one.tints && stamp.items[0].k === 'obj' && swatches(one.tints, stamp.items[0].tint, (i) => { stamp.items[0] = Object.assign({}, stamp.items[0], { tint: i }); draw(); }),
+        wide.matches && it && sizeRow([it], sizeStamp),
+        one && one.tints && it.k === 'obj' && swatches(one.tints, it.tint, (i) => { stamp.items = [Object.assign({}, single(), { tint: i })]; draw(); }),
         hides && check(wide.matches ? 'Escondido dos jogadores' : 'Escondido', Boolean(stamp.items[0].hidden), (v) => { stamp.items = stamp.items.map((it) => Object.assign({}, it, { hidden: v || undefined })); draw(); }),
         small && places && places.now() && ghost('Opções', () => showDrawer(true)),
         small && primary('Pôr aqui', () => drop()),
@@ -1595,19 +1643,20 @@
       const hidden = items.every((it) => it.hidden);
       const again = () => fillMenu(quickActs(id));
       const states = s.gm && hit.k === 'door' && d && d.states ? Object.entries(d.states).filter(([state]) => state !== hit.state) : [];
-      const layers = button('Camadas', 'mp-menu__item mp-menu__item--more', () => openLayers(again));
-      layers.append(icon('right'));
+      const more = (text, fn) => { const b = button(text, 'mp-menu__item mp-menu__item--more', fn); b.append(icon('right')); return b; };
       return [
         ...(one ? bags.acts(hit).map(([text, fn]) => menuItem(text, fn)) : []),
-        items.every((it) => it.k === 'token') && sizeRow(items, again),
+        sizeRow(items, (i) => { change(chosen(), (it) => fitted(it, K.sizesOf(it)[i].patch)); again(); }),
         ...states.map(([state, text]) => menuItem('Deixar ' + text.toLowerCase(), () => change([hit], { state }))),
         one && signals && menuItem('Apontar para todos', () => signals.ping(middle(hit))),
         one && (hit.k === 'light' || (d && d.light) || hit.plug) && menuItem(hit.plug ? (hit.off ? 'Ligar ' : 'Desligar ') + hit.plug : hit.off ? 'Acender' : 'Apagar a luz', () => flick(itemNow(hit))),
         items.some(turns) && menuItem(hit.k === 'token' && one ? 'Virar' : 'Girar 90°', () => turnSelected(1, false)),
-        items.some(turns) && menuItem('Espelhar', () => turnSelected(0, true)),
+        items.some(turns) && !(one && K.resizes(hit)) && menuItem('Espelhar', () => turnSelected(0, true)),
+        one && turns(hit) && K.resizes(hit) && more('Direção', () => openTurn(again)),
+        items.some(K.resizes) && (s.gm || scene.grid.snap) && looseItem(),
         menuItem('Duplicar', () => copies(chosen(), 1)),
         menuItem('Copiar', copySelected),
-        layerActs(again).length > 1 && layers,
+        layerActs(again).length > 1 && more('Camadas', () => openLayers(again)),
         s.gm && !items.every((it) => it.k === 'area') && menuItem(hidden ? 'Mostrar aos jogadores' : 'Esconder dos jogadores', () => change(chosen(), { hidden: !hidden })),
         one && s.gm && hit.k === 'token' && fog.on() && vis.watchers(hit).map((text) => h('p', 'mp-menu__note', text))[0],
         menuItem('Guardar na biblioteca', saveToLibrary),
@@ -1616,21 +1665,36 @@
         menuItem('Apagar', removeSelected, true)
       ].filter(Boolean);
     }
-    // Em cima ou embaixo de quê, sem sair do menu. O quadro fica aberto e mostra a ordem nova a cada toque
-    function layerActs(goBack) {
-      if (!chosen().length) return [];
-      const title = button(icon('left'), 'mp-menu__item mp-menu__back', goBack);
-      title.append('Camadas');
-      return [title, ...pile.view(chosen(), () => openLayers(goBack))];
+    function looseItem() {
+      const b = menuItem('Movimento livre', () => setLoose(!unlocked()));
+      b.setAttribute('aria-pressed', String(unlocked()));
+      if (unlocked()) b.append(icon('check'));
+      return b;
     }
+    // Um quadro que se abre dentro do menu, com o caminho de volta. Ele fica aberto e mostra o que mudou a cada toque
+    function backTo(goBack, name) {
+      const b = button(icon('left'), 'mp-menu__item mp-menu__back', goBack);
+      b.append(name);
+      return b;
+    }
+    const layerActs = (goBack) => (chosen().length ? [backTo(goBack, 'Camadas'), ...pile.view(chosen(), () => openLayers(goBack))] : []); // em cima ou embaixo de quê
     const openLayers = (goBack) => fillMenu(layerActs(goBack), chosen());
-    // Tamanho dos tokens, em casas
-    function sizeRow(items, done) {
-      return h('div', 'mp-menu__sizes', h('span', '', 'Tamanho'), ...K.SIZES.map((n) => {
-        const b = button(String(n), 'mp-menu__size', () => { change(chosen(), { size: n }); done(); });
-        b.title = n + ' × ' + n + (n === 1 ? ' casa' : ' casas');
+    function openTurn(goBack) {
+      const [one] = chosen();
+      const tools = one && Object.assign(formTools(one), { change(patch) { change([one], patch); K.soon(() => openTurn(goBack)); } });
+      fillMenu(one ? [backTo(goBack, 'Direção'), ...K.turnForm(one, tools)] : [], chosen());
+    }
+    /* Tamanho com um toque só. Várias de uma vez, só se todas contam do mesmo jeito: em casas (tokens e imagens) ou em vezes (as do Acervo).
+       set(i): o que fazer com a escolha, um número da lista do K.sizesOf */
+    function sizeRow(items, set) {
+      const kind = (it) => (it.k === 'token' ? 1 : M.defOf(it) ? 2 : 3);
+      if (!items.every((it) => K.resizes(it) && kind(it) === kind(items[0]))) return null;
+      const all = items.map(K.sizesOf);
+      return h('div', 'mp-menu__sizes', h('span', '', 'Tamanho'), ...all[0].map((x, i) => {
+        const b = button(x.text, 'mp-menu__size', () => set(i));
+        b.title = items.length > 1 ? x.text : x.name + (x.side > 1 ? ' casas' : ' casa');
         b.setAttribute('aria-label', 'Tamanho ' + b.title);
-        b.setAttribute('aria-pressed', String(items.every((it) => (it.size || 1) === n)));
+        b.setAttribute('aria-pressed', String(all.every((list) => list[i].on)));
         return b;
       }));
     }
@@ -1863,6 +1927,7 @@
       if (s.kind === 'table' && s.gm && order !== K.mainFloor(scene).order && !byToken()) list.push(['Mostrar este andar aos jogadores', 'mesa', () => setScene({ shown: floorId }), 'eye']);
       const still = !K.motion.on();
       list.push([still ? 'Ligar as animações' : 'Parar as animações', 'mexer movimento água fogo neon telas', () => { setMotion(still); ctx.toast(still ? 'Animações ligadas neste aparelho.' : 'Animações paradas neste aparelho.'); }, still ? 'eye' : 'eyeoff']);
+      if (s.gm || scene.grid.snap) list.push([unlocked() ? 'Voltar a encaixar nas casas' : 'Ligar o movimento livre', 'movimento livre grade solto mover peça token travar encaixe', () => setLoose(!unlocked()), 'loose']);
       list.push(['Ver o mapa todo', 'enquadrar zoom afastar', () => fit(), 'fit'], ['Procurar neste mapa', 'achar localizar onde está', () => K.soon(() => openQuick('aqui')), 'search']);
       TOOLS.filter((t) => offered(t) && !t.needs).forEach((t) => list.push([t.name, 'ferramenta', () => setTool(t.id), t.look || t.id]));
       mains.filter((m) => !m.tabs && toolsOf(m.id).every((t) => t.loose)).forEach((m) => list.push(['Abrir ' + m.title.toLowerCase(), 'painel opções', () => openMain(m.id, true), m.look]));
@@ -1957,7 +2022,7 @@
     // O que o formulário de uma peça precisa, em qualquer painel em que ele apareça
     const formTools = (one) => ({
       change: (patch) => change([one], patch), preview: (patch) => { lift.set(one.id, Object.assign({}, one, lift.get(one.id), patch)); draw(); }, roll: publish, links, link, bags,
-      buttons: (it) => bags.acts(it).map(([text, fn]) => primary(text, fn)), camp: s.camp && s.camp.form(one), unit: scene.grid.unit, areas, vis: s.gm && vis
+      buttons: (it) => bags.acts(it).map(([text, fn]) => primary(text, fn)), camp: s.camp && s.camp.form(one), fit: fitted, unit: scene.grid.unit, areas, vis: s.gm && vis
     });
     const endRow = (more) => h('div', 'mp-row mp-row--btns', ghost('Duplicar', () => copies(chosen(), 1)), more, danger('Apagar', removeSelected));
 
@@ -1970,7 +2035,7 @@
           if (tool === 'point') return [ways('move'), h('p', 'block__hint', 'Toque num lugar, e ele pisca na tela de todos. Em Selecionar, segurar parado no chão faz o mesmo.')];
           return [ways('move'), h('p', 'empty', 'Clique num item do mapa para mexer nele.'), !s.gm && h('p', 'block__hint', 'Você move os tokens aliados e tudo o que você mesmo puser no mapa. Toque numa porta, num recipiente ou num item do chão para usar, com o seu token ao lado.'),
             !wide.matches && h('p', 'block__hint', 'Segure o dedo numa peça para ver o que dá para fazer com ela.'),
-            wide.matches && h('div', 'mp-keys', h('h3', 'mp-sub', 'Atalhos'), h('p', 'block__hint', 'Roda do mouse aproxima. Botão direito arrastado, botão do meio ou Espaço move a vista. Botão direito numa peça mostra o que dá para fazer com ela. Shift soma à seleção e deixa a parede reta.'), h('p', 'block__hint', 'X gira, Shift+X espelha, setas andam uma casa, Enter põe a peça que está no ponteiro, Ctrl+Z desfaz, Ctrl+C e Ctrl+V copiam, Ctrl+D duplica, Delete apaga, Esc solta tudo. A tecla / abre a busca rápida e Ctrl+F procura neste mapa.' + (s.gm ? ' Dois cliques abrem uma porta ou acendem uma luz. Page Up e Page Down trocam de andar.' : '')))];
+            wide.matches && h('div', 'mp-keys', h('h3', 'mp-sub', 'Atalhos'), h('p', 'block__hint', 'Roda do mouse aproxima. Botão direito arrastado, botão do meio ou Espaço move a vista. Botão direito numa peça mostra o que dá para fazer com ela. Shift soma à seleção e deixa a parede reta. Alt, no meio de um arrasto, solta a peça ou o token da grade, e a tecla . (ponto) deixa o movimento livre ligado.'), h('p', 'block__hint', 'X gira, Shift+X espelha, setas andam uma casa, Enter põe a peça que está no ponteiro, Ctrl+Z desfaz, Ctrl+C e Ctrl+V copiam, Ctrl+D duplica, Delete apaga, Esc solta tudo. A tecla / abre a busca rápida e Ctrl+F procura neste mapa.' + (s.gm ? ' Dois cliques abrem uma porta ou acendem uma luz. Page Up e Page Down trocam de andar.' : '')))];
         }
         const one = items.length === 1 ? items[0] : null;
         const parts = [ways('move'), !(one && (links.who(one) || {}).name) && h('h3', 'mp-panel__title', one ? nameOf(one) : ctx.plural(items.length, 'item', 'itens'))]; // a ficha ligada já traz o nome
@@ -2092,6 +2157,7 @@
           ...(s.kind === 'table' ? playRules() : []),
           h('h3', 'mp-sub', 'Neste aparelho'),
           check('Animar água, fogo, neon e telas', K.motion.on(), setMotion),
+          check('Movimento livre de peças e tokens', K.freeMove.on(), setLoose),
           h('h3', 'mp-sub', s.kind === 'table' ? 'Mesa' : 'Usar o mapa'),
           h('div', 'mp-form',
             emojis.length > 0 && primary('Trocar ' + ctx.plural(emojis.length, 'emoji', 'emojis') + ' por pixel art', () => change(emojis, (it) => Object.assign(M.fromEmoji(it), { emoji: undefined }))),
@@ -2246,12 +2312,13 @@
     /* ---------- 13. LIGAÇÕES ---------- */
     let dragged = null; // resultado da Busca arrastado para o mapa
     let wheel = 0; // quanto a roda já andou desde o último degrau de zoom
+    ['pointerdown', 'pointermove'].forEach((type) => on(canvas, type, (ev) => { alt = ev.altKey; }, { capture: true }));
     on(canvas, 'pointerdown', run(down)); // andar travado ou escondido vira aviso
     on(canvas, 'pointermove', move);
     on(canvas, 'pointerup', up);
     on(canvas, 'pointercancel', up);
     on(canvas, 'touchend', (ev) => { if (tapped) ev.preventDefault(); tapped = false; }, { passive: false }); // a janela que o toque abriu não pode receber o clique que vem logo depois dele
-    on(canvas, 'pointerleave', (ev) => { hover = null; if (stamp && !stamp.build && ev.pointerType === 'mouse') stamp.at = null; draw(); });
+    on(canvas, 'pointerleave', (ev) => { hover = null; hot = ''; if (stamp && !stamp.build && ev.pointerType === 'mouse') stamp.at = null; draw(); });
     on(canvas, 'contextmenu', (ev) => ev.preventDefault());
     on(canvas, 'wheel', (ev) => {
       ev.preventDefault();
@@ -2280,8 +2347,8 @@
       else if (x && at) run(() => { take(x, true); drop(at); })();
     });
     on(document, 'keydown', keydown);
-    on(document, 'keyup', (ev) => { if (ev.key === ' ') { space = false; stage.classList.remove('is-pan'); } });
-    on(document, 'pointerdown', (ev) => { if (menu && !menu.node.contains(ev.target)) closeMenu(); }, { capture: true });
+    on(document, 'keyup', (ev) => { if (ev.key === 'Alt') setAlt(ev, false); if (ev.key === ' ') { space = false; stage.classList.remove('is-pan'); } });
+    on(document, 'pointerdown', (ev) => { rest(); if (menu && !menu.node.contains(ev.target)) closeMenu(); }, { capture: true });
     on(wide, 'change', () => showDrawer(false));
 
     (s.mount || root).replaceChildren(box);
@@ -2360,7 +2427,7 @@
         rolls = list;
         if (main === 'dice') renderPanel();
       },
-      destroy() { off.abort(); clearTimeout(late); hideFact(); watchSize.disconnect(); bags.destroy(); links.destroy(); fog.destroy(); areas.destroy(); vis.destroy(); if (signals) signals.destroy(); K.editors.delete(api); s.close(); }
+      destroy() { rest(); off.abort(); clearTimeout(late); hideFact(); watchSize.disconnect(); bags.destroy(); links.destroy(); fog.destroy(); areas.destroy(); vis.destroy(); if (signals) signals.destroy(); K.editors.delete(api); s.close(); }
     };
     K.editors.add(api);
     return api;
