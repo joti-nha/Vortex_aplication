@@ -27,7 +27,7 @@
        vary: os enfeites mudam de um lugar do mapa para outro
        draw(o): o desenho ligado, já no sentido do mapa. Sem draw, a fila inteira é desenhada como uma peça só }
        way 'pack' é o 'row' que também encosta a ponta na lateral de outro (sacos de areia).
-     Uma peça com solo: true fica de fora de tudo isto, com a forma original.
+     Uma peça com solo: true fica de fora de tudo isto, com a forma original. A ampliada (scale) também: os pixels dela são de outro tamanho.
      Cada casa da peça sai como { on: lados ligados (bit 0 é cima, em sentido horário), near: cantos ocupados, open: pontas soltas,
      wall: folga até a parede em cada lado }. */
   const placeOf = (it, def) => { // lugar da peça em casas, se ela está reta e tem tamanho inteiro. off: quanto está fora da grade
@@ -54,7 +54,7 @@
     list.forEach((it) => {
       const def = it.k === 'door' ? null : M.defOf(it);
       if (!def) return;
-      if (it.solo) return;
+      if (it.solo || it.scale) return;
       const q = Object.assign({ it, def }, placeOf(it, def));
       const { link } = def;
       q.move = leanOf(q, land);
@@ -472,8 +472,8 @@
 
   /* ---------- 7. NA HORA DE PÔR ---------- */
   const pieceOf = (it) => (it && it.k === 'obj' && M.defOf(it)) || {};
-  const adapts = (it) => Boolean(pieceOf(it).link || BACKED.has(pieceOf(it).id)); // tem encaixe automático para ligar e desligar
-  const pulls = (it) => Boolean(pieceOf(it).link) && !it.solo; // arrastar com ela na mão puxa uma fila
+  const adapts = (it) => !it.scale && Boolean(pieceOf(it).link || BACKED.has(pieceOf(it).id)); // tem encaixe automático para ligar e desligar
+  const pulls = (it) => Boolean(pieceOf(it).link) && !it.solo && !it.scale; // arrastar com ela na mão puxa uma fila
   // A peça está com as costas numa parede e com o resto no chão livre
   function leans(it, o) {
     const q = Object.assign({ it, def: pieceOf(it) }, placeOf(it, pieceOf(it)));

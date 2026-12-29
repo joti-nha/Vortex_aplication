@@ -265,6 +265,8 @@
   const lying = (it) => Math.round((it.rot || 0) / 90) % 2 !== 0; // virado de lado: largura e altura trocam
   // Quanto o item ocupa na grade, já girado
   const spanOf = (it) => (it.k === 'token' ? [it.size || 1, it.size || 1] : it.w ? (lying(it) ? [it.h, it.w] : [it.w, it.h]) : [1, 1]);
+  // scale diz quantas vezes o desenho de uma peça foi ampliado: w e h são o tamanho dela no mapa, e aqui sai o tamanho em que ela é desenhada
+  const drawnOf = (it) => [it.w, it.h].map((v) => Math.round((v / (it.scale || 1)) * CELL) / CELL);
   // Caixa em volta do item: { x, y, w, h } com x e y no canto
   function boundsOf(it) {
     if (it.k === 'token') { const r = tokenRadius(it); return { x: it.x - r, y: it.y - r, w: r * 2, h: r * 2 }; }
@@ -1110,11 +1112,11 @@
     }
     return { x: best.x, y: best.y };
   }
-  // Encaixa o centro de algo de w por h: lado ímpar fica no meio da célula; par, no cruzamento
+  // Encaixa o centro de algo de w por h: lado ímpar fica no meio da célula; par, no cruzamento; e com meia casa sobrando (1½), uma das bordas fica na linha
   function snap(grid, x, y, w, h) {
     if (!grid.snap) return { x, y };
     if (grid.type === 'hex') { const [ax, ay] = grid.at || [0, 0]; const c = hexCenter(x - ax, y - ay); return { x: c.x + ax, y: c.y + ay }; }
-    const fit = (v, side) => (Math.round(side || 1) % 2 ? Math.floor(v) + 0.5 : Math.round(v));
+    const fit = (v, side) => (side > 1 && side % 1 === 0.5 ? Math.round(v * 2 - 0.5) / 2 + 0.25 : Math.round(side || 1) % 2 ? Math.floor(v) + 0.5 : Math.round(v));
     return { x: fit(x, w), y: fit(y, h) };
   }
 
@@ -1283,10 +1285,10 @@
       if (it.k === 'light') { if (isLit(it, rig) && !rig.tokens.has(it.on)) out.push(lampFrom(it, it.x, it.y, it.rot || 0, t)); return; }
       const d = defOf(it);
       if (!d || !d.light || !isLit(it, rig)) return;
-      const [ax, ay] = d.light.at || [0, 0]; // de onde sai a luz, contando do meio da peça
+      const [ax, ay] = (d.light.at || [0, 0]).map((v) => v * (it.scale || 1)); // de onde sai a luz, contando do meio da peça
       const q = ((it.rot || 0) * Math.PI) / 180;
       const fx = it.flip ? -ax : ax;
-      out.push({ id: it.id, x: it.x + fx * Math.cos(q) - ay * Math.sin(q), y: it.y + fx * Math.sin(q) + ay * Math.cos(q), r: d.light.r * (d.grow ? Math.max(1, Math.sqrt((it.w * it.h) / (d.w * d.h))) : 1), c: d.light.c || d.tints[(it.tint || 0) % d.tints.length], p: d.light.p, beat: d.anim ? art().MOTION[d.anim].power[frameOf(it, t)] : 1 });
+      out.push({ id: it.id, x: it.x + fx * Math.cos(q) - ay * Math.sin(q), y: it.y + fx * Math.sin(q) + ay * Math.cos(q), r: d.light.r * (d.grow || it.scale ? Math.max(1, Math.sqrt((it.w * it.h) / (d.w * d.h))) : 1), c: d.light.c || d.tints[(it.tint || 0) % d.tints.length], p: d.light.p, beat: d.anim ? art().MOTION[d.anim].power[frameOf(it, t)] : 1 });
     });
     return out;
   }
@@ -1321,11 +1323,25 @@
     if (it.k === 'area') { if (art().paintArea) art().paintArea(c, it, o || {}); return; } // mapas-areas.js
     const fit = (o && o.fit) || {};
     const [dx, dy] = fit.move || [0, 0];
-    const put = (s, zoom) => c.drawImage(s.cv, (Math.round(it.x * CELL - (s.w * zoom) / 2) + dx) / CELL, (Math.round(it.y * CELL - (s.h * zoom) / 2) + dy) / CELL, (s.w * zoom) / CELL, (s.h * zoom) / CELL);
+    const put = (s, zoom) => {
+      const [w, hh] = [(s.w * zoom) / CELL, (s.h * zoom) / CELL];
+      const spin = s.turn !== undefined; // ângulo quebrado: a peça gira inteira, com os pixels dela
+      const soft = c.imageSmoothingEnabled;
+      if ((spin || zoom < 1) && c.getTransform().a * zoom < CELL * (spin ? 2 : 1)) c.imageSmoothingEnabled = true; // com tão poucos pixels de tela, ela perderia alguns dos dela
+      if (spin) {
+        c.save();
+        c.translate(it.x, it.y);
+        c.rotate((((it.rot || 0) - s.turn * 90) * Math.PI) / 180);
+        c.drawImage(s.cv, -w / 2, -hh / 2, w, hh);
+        c.restore();
+      } else c.drawImage(s.cv, (Math.round(it.x * CELL - (s.w * zoom) / 2) + dx) / CELL, (Math.round(it.y * CELL - (s.h * zoom) / 2) + dy) / CELL, w, hh);
+      c.imageSmoothingEnabled = soft;
+    };
     const def = defOf(it);
     if (def) {
       if (looksWall(it, o && o.gm) && !(o && o.gm)) return;
-      put(art().sprite(def, { w: it.w, h: it.h, rot: it.rot, flip: it.flip, tint: it.k === 'door' ? (o && o.wall) || '#8d99a9' : it.tint, seed: seedOf(it), state: it.state, gm: o && o.gm, frame: frameOf(it, o && o.t), join: fit.join, skirt: fit.skirt }), 1);
+      const [w, h] = drawnOf(it);
+      put(art().sprite(def, { w, h, rot: it.rot, flip: it.flip, keep: it.keep, tint: it.k === 'door' ? (o && o.wall) || '#8d99a9' : it.tint, seed: seedOf(it), state: it.state, gm: o && o.gm, frame: frameOf(it, o && o.t), join: fit.join, skirt: fit.skirt }), it.scale || 1);
       return;
     }
     const figure = figureOf(it);
@@ -1843,7 +1859,7 @@
         const come = [...o.lift.values()].filter((it) => p.floors.includes(it.f) && !list.some((q) => q.id === it.id));
         return list.map((it) => o.lift.get(it.id) || it).filter((it) => p.floors.includes(it.f)).concat(come);
       };
-      const near = (it) => { const b = boundsOf(it); return b.x < area.x1 + 2 && b.y < area.y1 + 2 && b.x + b.w > area.x0 - 2 && b.y + b.h > area.y0 - 2; };
+      const near = (it) => { const [b, over] = [boundsOf(it), 2 * Math.max(1, it.scale || 1)]; return b.x < area.x1 + over && b.y < area.y1 + over && b.x + b.w > area.x0 - over && b.y + b.h > area.y0 - over; }; // over: a sombra e o que passa da peça
       const buried = (p, it) => { // toda debaixo de um andar de cima
         if (!p.hides) return false;
         const b = boundsOf(it);
@@ -2206,7 +2222,7 @@
     EMPTY, MIN_SIDE, MAX_SIDE, SPACE, HOME, PATCH, MAX_FLOORS, LIMITS,
     clamp, isFloor, isWall, defOf, emptyRows, sizeOf, cellAt, paintedIn, filled, sameRows, fillRect, strokeRect, paintLine, outsideOf, wallAround, unwall, flood, dress, upgrade, fromEmoji,
     BAYER, TOUCH, cellsOf, cellsFrom, heartOf, movedBy, relink, blocksLight, rigOf, lampsOf, carried,
-    looksWall, tokenRadius, cellsBetween, turns, figureOf, facing, spanOf, boundsOf, slide, hits, lineFrom, bandOf, sortedItems, structureFrom, doorCells, pieceItem, turnItems, turnPart, turnScene, alignStairs, reframe, contentBox,
+    looksWall, tokenRadius, cellsBetween, turns, figureOf, facing, spanOf, drawnOf, boundsOf, slide, hits, lineFrom, bandOf, sortedItems, structureFrom, doorCells, pieceItem, turnItems, turnPart, turnScene, alignStairs, reframe, contentBox,
     autoName, areaOf, areaFrom, shiftArea, contour, buildingAt, overlay, ground, heights, groupOf, inScope, isHidden, covers, bgBox, stackOf, floorAt, landing, shellOf, within, footprint, raise, tidy, gridFrom,
     framesOf, blocksOf, blockAt, inBox, shiftBox, overlaps, cropScene, clearBox, pasteBox, wipe, withoutHidden, extentOf, reachOf, viewOf, trim, floorInFrame, packRows, readRows,
     fitSide, slimItem, fullItem, packScene, openScene, sourcesOf, snap, imageCache, createPainter, snapshot, drawItem, readVtt, rollDice

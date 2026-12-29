@@ -397,7 +397,8 @@
      cover: cobertura que o objeto dá (0 nenhuma, 1 parcial, 2 meia, 3 completa) · block: barra o passo · holds: guarda itens
      words: outros nomes pelos quais alguém procuraria a peça · anim: como ela se mexe (MOTION, em mapas-arte.js)
      Quem não está nas listas segue a altura: rente ao chão não cobre nem barra, móvel dá meia cobertura e o que
-     barra a visão (tall) dá cobertura completa. */
+     barra a visão (tall) dá cobertura completa.
+     long: por onde a peça também estica sem repetir nada: x, de um lado ao outro; y, da frente ao fundo · many: desenhada maior, ela sai repetida */
   const COVER = {
     0: 'soro cadeira cadeira-rodas biombo planta tela painel-eletrico camera neon cone semaforo banqueta arbusto poste bandeira arvore-seca valvula escora',
     1: 'microscopio centrifuga braco-robotico botijao lavatorio amostras maca cama-hospitalar monitor pia cadeira-implante mesa-cirurgica mesa mesa-computador poltrona bebedouro impressora mesa-reuniao terminal antena catraca hidrante lixeira banco moto ponto-onibus mesa-redonda cama beliche televisao guindaste tubulacao mala bau acampamento holofote cristal-apagado cristal-eter jaula arquibancada canteiro fonte vaso-sanitario suporte-armas braseiro'
@@ -420,6 +421,11 @@
     fogo: 'fogueira barril-chamas braseiro tocha', neon: 'neon', alerta: 'emergencia', pulso: 'nucleo', giro: 'portal',
     tela: 'tela televisao terminal console monitor estacao-medica rack holoprojetor jukebox fonte'
   };
+  const LONG = {
+    x: 'sacos-areia bloco bancada reagentes biombo gavetas-frias sofa estante tela console cabos banca gondola cama bebidas esteira tubulacao trilhos vagao escora comporta cipo pilar-caido suporte-armas faixa-perigo faixa-pista',
+    xy: 'caixa-metal conteiner jaula contencao mesa mesa-reuniao balcao tapete arquibancada claraboia canteiro altar tenda faixa-pedestres'
+  };
+  const MANY = 'caixa rack exaustor';
   const listed = (text) => new Set(text.split(' '));
   const [none, partial, pass, holds] = [COVER[0], COVER[1], PASS, HOLDS].map(listed);
   ART.PIECES.biombo.tall = true; // é para isso que ele serve
@@ -430,5 +436,10 @@
     d.words = WORDS[d.id] || '';
   });
   Object.entries(MOVES).forEach(([kind, list]) => listed(list).forEach((id) => { ART.PIECES[id].anim = kind; }));
+  Object.entries(LONG).forEach(([way, list]) => listed(list).forEach((id) => { ART.PIECES[id].long = way; }));
+  listed(MANY).forEach((id) => { ART.PIECES[id].many = true; });
+  Object.assign(ART.DOORS.escada, { long: 'xy' });
+  Object.assign(ART.DOORS['escada-mao'], { long: 'y' });
+  Object.assign(ART.DOORS.buraco, { long: 'xy' });
   ART.parts = { flask, paper, cushion, canopy, LEAF }; // o desenho das peças ligadas (mapas-encaixe.js) usa as mesmas partes
 })();

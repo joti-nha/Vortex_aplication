@@ -239,10 +239,10 @@
        Com o ícone Blocos aberto, cada bloco mostra a moldura e o nome. O escolhido tem oito alças: arrastar uma leva a borda, e um toque
        nela põe opt.step casas daquele lado. Novo bloco: arrastar faz a moldura, e um toque põe a medida escolhida. */
     // size: o tamanho de uma alça, em casas. Num bloco pequeno na tela elas ficariam umas em cima das outras: as do meio de um lado saem antes
-    const edgesOf = (b, size, grow) => { // [{ x, y, fx, fy }]
+    const edgesOf = (b, size, grow) => { // [{ id, x, y, turn, fx, fy }]. turn: para onde ela puxa, em graus
       const { l, t, r, b: d } = grow || { l: 0, t: 0, r: 0, b: 0 };
       const fits = (fx, fy) => (fx === 0.5 ? b.w >= size * 3 : fy === 0.5 ? b.h >= size * 3 : Math.min(b.w, b.h) >= size * 1.5);
-      return CORNERS.filter(([fx, fy]) => fits(fx, fy)).map(([fx, fy]) => ({ x: b.x - l + fx * (b.w + l + r), y: b.y - t + fy * (b.h + t + d), fx, fy }));
+      return CORNERS.filter(([fx, fy]) => fits(fx, fy)).map(([fx, fy]) => ({ id: fx + ',' + fy, x: b.x - l + fx * (b.w + l + r), y: b.y - t + fy * (b.h + t + d), turn: (Math.atan2(fy - 0.5, fx - 0.5) * 180) / Math.PI, fx, fy }));
     };
     function grownBy(b, { fx, fy }, dx, dy) { // quantas casas entram em cada lado quando a alça anda dx, dy
       const within = (n, side) => clamp(n, M.MIN_SIDE - side, MAX - side);
@@ -250,12 +250,14 @@
     }
     const gripSize = (px, wide) => (wide ? 20 : 26) * px;
     const sized = (cell) => ({ x: cell.x - (opt.newSize.cols >> 1), y: cell.y - (opt.newSize.rows >> 1), w: opt.newSize.cols, h: opt.newSize.rows });
-    // O gesto que começa neste ponto. null: não é com os blocos, e a vista anda. reach: a que distância o ponteiro pega uma alça, em casas (px: um pixel)
+    // A alça embaixo do ponteiro. reach: a que distância ele pega uma, em casas (px: um pixel)
+    const over = (p, reach, px, wide) => edgesOf(now(), gripSize(px, wide)).find((q) => Math.hypot(q.x - p.x, q.y - p.y) <= reach);
+    // O gesto que começa neste ponto. null: não é com os blocos, e a vista anda
     function begin(p, cell, reach, px, wide) {
       const b = now();
       if (ed.tool() === 'block') return { type: 'block', mode: 'new', a: cell };
       if (ed.tool() === 'shift') return { type: 'block', mode: 'shift', a: cell, b, dx: 0, dy: 0 };
-      const edge = edgesOf(b, gripSize(px, wide)).find((q) => Math.hypot(q.x - p.x, q.y - p.y) <= reach);
+      const edge = over(p, reach, px, wide);
       return edge ? { type: 'block', mode: 'edge', a: p, b, edge, grow: grownBy(b, edge, 0, 0) } : null;
     }
     function follow(g, p, cell) {
@@ -274,8 +276,8 @@
       pick(b);
       ed.refresh();
     }
-    // c: contexto com uma casa por unidade; px: um pixel da tela; wide: tela de PC; hover: a casa do ponteiro; g: o gesto
-    function draw(c, px, accent, wide, hover, g) {
+    // c: contexto com uma casa por unidade; px: um pixel da tela; wide: tela de PC; hover: a casa do ponteiro; g: o gesto; hot: a alça embaixo dele
+    function draw(c, px, accent, wide, hover, g, hot) {
       const on = now();
       const [quiet, bad] = ['#8fa6bc', '#ff6b57'];
       const own = g && g.type === 'block' ? g : null;
@@ -313,15 +315,7 @@
       const grips = ed.tool() === 'size';
       frame(box, color, many ? 3 : 2, false, many && on.name + (on.hidden ? ' (escondido)' : ''), grips && 11);
       if (grow) ed.label(c, px, box.w + ' × ' + box.h, box.x + box.w / 2, box.y + box.h / 2);
-      if (grips) {
-        c.lineWidth = 2 * px;
-        edgesOf(on, gripSize(px, wide), grow).forEach((q) => {
-          c.fillStyle = accent;
-          c.beginPath(); c.arc(q.x, q.y, gripSize(px, wide) / 2, 0, 7); c.fill();
-          c.strokeStyle = '#101820';
-          c.beginPath(); c.moveTo(q.x - 5 * px, q.y); c.lineTo(q.x + 5 * px, q.y); c.moveTo(q.x, q.y - 5 * px); c.lineTo(q.x, q.y + 5 * px); c.stroke();
-        });
-      }
+      if (grips) edgesOf(on, gripSize(px, wide), grow).forEach((q) => K.knob(c, px, q, wide ? 11 : 14, own && own.edge ? q.id === own.edge.id : q.id === hot, accent));
       if (ed.tool() !== 'block') return;
       const fresh = own ? own.area || sized(own.a) : hover && sized(hover);
       if (!fresh) return;
@@ -398,7 +392,7 @@
         .concat(list().length > 1 ? list().map((q) => ['Ir para ' + q.name, 'bloco ver onde está', () => ed.fit(M.blocksOf(ed.scene()).find((o) => o.id === q.id)), 'size']) : []);
     }
 
-    return { panel, draw, begin, follow, finish, tap, open, now, welcome, download, commands, hint: () => TOUCH[ed.tool()] };
+    return { panel, draw, over, begin, follow, finish, tap, open, now, welcome, download, commands, hint: () => TOUCH[ed.tool()] };
   }
 
   Object.assign(K, { framedAs, tightOn, createBlocks });

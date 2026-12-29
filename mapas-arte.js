@@ -345,7 +345,7 @@
 
   const sprites = new Map();
   const EDGE = 16; // sobra em volta do desenho: porta aberta e copa de árvore passam da casa
-  // Boneco: contorno e luz entram depois do giro, para ficarem iguais em qualquer direção
+  // Boneco: contorno e luz entram depois do quarto de volta, para ficarem iguais em qualquer direção
   function contour(t, cw, ch) {
     const img = t.getImageData(0, 0, cw, ch);
     const px = new Uint32Array(img.data.buffer);
@@ -361,7 +361,10 @@
     }
     t.putImageData(img, 0, 0);
   }
-  /* o: { w, h (casas), rot (graus), flip, tint (número da cor) ou cor da parede, seed, state, gm, dye }. Devolve { cv, w, h }, com a sobra em volta.
+  /* o: { w, h (casas), rot (graus), flip, keep, tint (número da cor) ou cor da parede, seed, state, gm, dye }. Devolve { cv, w, h }, com a sobra em volta.
+     Num ângulo quebrado vem também turn: o desenho está nesse quarto de volta, e quem pinta gira o que falta, com a peça inteira.
+     keep: a peça gira sem mudar de desenho, e a luz dela vai junto. Diz para que lado ela estava virada quando foi desenhada: de 0 a 3
+     quartos de volta, mais 4 se estava espelhada
      dye é só dos bonecos: { roupa: 2, cabelo: 0 }, o número da cor de cada parte que troca
      join e skirt vêm de mapas-encaixe.js: a peça ligada às vizinhas e o que o piso faz no pé dela */
   function sprite(def, o) {
@@ -369,14 +372,17 @@
     const set = join && !join.loose; // desenho ligado que já vem no sentido do mapa: não gira
     const W = set ? join.w * SIDE : Math.max(4, Math.round((def.grow ? o.w : def.w) * SIDE));
     const H = set ? join.h * SIDE : Math.max(4, Math.round((def.grow ? o.h : def.h) * SIDE));
-    const rot = set ? 0 : ((Math.round((o.rot || 0) / 5) * 5) % 360 + 360) % 360;
+    const quarter = set ? 0 : Math.round((o.rot || 0) / 90);
+    const rest = set ? 0 : (o.rot || 0) - quarter * 90; // de -45 a 45
+    const spin = rest !== 0;
+    const lean = Math.round(rest / 5) * 5; // a sombra muda de cinco em cinco graus
+    const turn = ((quarter % 4) + 4) % 4;
+    const [side, back] = join || o.keep === undefined ? [turn, Boolean(o.flip)] : [o.keep % 4, o.keep > 3]; // de que lado vem a luz
     const seed = def.n ? Math.abs(o.seed || 0) % def.n : 0;
     const dye = def.dyes ? Object.fromEntries(Object.entries(def.dyes).map(([part, list]) => [part, list[((o.dye && o.dye[part]) || 0) % list.length]])) : null; // cores de um boneco
-    const key = [def.id, W, H, rot, o.flip ? 1 : 0, o.tint || 0, seed, o.state || '', o.gm ? 1 : 0, dye ? Object.values(dye).join() : '', o.frame || 0, join ? join.key : '', skirt ? skirt.key : ''].join('|');
+    const key = [def.id, W, H, turn, (spin ? 'x' : '') + lean, o.flip ? 1 : 0, side + (back ? 4 : 0), o.tint || 0, seed, o.state || '', o.gm ? 1 : 0, dye ? Object.values(dye).join() : '', o.frame || 0, join ? join.key : '', skirt ? skirt.key : ''].join('|');
     if (sprites.has(key)) return sprites.get(key);
     if (sprites.size > 1500) sprites.clear();
-    const turn = Math.round(rot / 90) % 4;
-    const rest = rot - Math.round(rot / 90) * 90;
     const flat = canvas(W + EDGE * 2, H + EDGE * 2);
     const ctx = flat.getContext('2d');
     ctx.translate(EDGE, EDGE);
@@ -384,38 +390,19 @@
     now = o.frame || 0;
     const flip = o.flip && !join;
     const look = { W, H, tint, seed, dye, state: o.state || 'closed', gm: o.gm };
-    paintOn(ctx, turn, flip, () => (join ? join.draw(look) : def.d(W, H, look)));
+    paintOn(ctx, side, back && !join, () => (join ? join.draw(look) : def.d(W, H, look)));
     now = 0;
     // vira em quartos de volta, sem borrar
     const odd = turn % 2;
-    let cw = odd ? flat.height : flat.width;
-    let ch = odd ? flat.width : flat.height;
-    let cv = canvas(cw, ch);
-    let t = cv.getContext('2d', { willReadFrequently: true });
+    const cw = odd ? flat.height : flat.width;
+    const ch = odd ? flat.width : flat.height;
+    const cv = canvas(cw, ch);
+    const t = cv.getContext('2d', { willReadFrequently: true });
     t.imageSmoothingEnabled = false;
     if (turn === 1) t.setTransform(0, 1, -1, 0, cw, 0); else if (turn === 2) t.setTransform(-1, 0, 0, -1, cw, ch); else if (turn === 3) t.setTransform(0, -1, 1, 0, 0, ch);
     if (flip) t.transform(-1, 0, 0, 1, flat.width, 0);
     t.drawImage(flat, 0, 0);
     t.setTransform(1, 0, 0, 1, 0, 0);
-    if (rest) { // ângulo quebrado: escolhe pixel por pixel, para a grade de pixels não entortar
-      const from = new Uint32Array(t.getImageData(0, 0, cw, ch).data.buffer);
-      const size = Math.ceil(Math.hypot(cw, ch));
-      const [ow, oh] = [cw, ch];
-      cw = size + ((size - ow) % 2);
-      ch = size + ((size - oh) % 2);
-      cv = canvas(cw, ch);
-      t = cv.getContext('2d', { willReadFrequently: true });
-      const img = t.createImageData(cw, ch);
-      const to = new Uint32Array(img.data.buffer);
-      const [cos, sin] = [Math.cos((-rest * Math.PI) / 180), Math.sin((-rest * Math.PI) / 180)];
-      for (let y = 0; y < ch; y++) for (let x = 0; x < cw; x++) {
-        const [a, b] = [x + 0.5 - cw / 2, y + 0.5 - ch / 2];
-        const i = Math.floor(a * cos - b * sin + ow / 2);
-        const j = Math.floor(a * sin + b * cos + oh / 2);
-        if (i >= 0 && j >= 0 && i < ow && j < oh) to[y * cw + x] = from[j * ow + i];
-      }
-      t.putImageData(img, 0, 0);
-    }
     if (def.edge) contour(t, cw, ch);
     const up = def.up;
     if (up || join || skirt) {
@@ -431,13 +418,14 @@
         px[i] = 0;
         solid[i] = solid[Math.max(EDGE, Math.min(ch - EDGE - 1, y)) * cw + Math.max(EDGE, Math.min(cw - EDGE - 1, x))];
       }
-      for (let y = ch - 1; y > 0; y--) for (let x = cw - 1; x > 0; x--) { // sombra para baixo e para a direita, seja qual for o giro
+      const fall = fallOf(up, lean);
+      for (let y = ch - 1; y >= 0; y--) for (let x = cw - 1; x >= 0; x--) { // sombra para baixo e para a direita, seja qual for o giro
         const i = y * cw + x;
         if (px[i] >>> 24 || (taken && taken[i])) continue;
         const own = x >= EDGE && y >= EDGE && x < cw - EDGE && y < ch - EDGE;
-        for (let k = 1; k <= up && k <= x && k <= y; k++) {
-          const q = i - k * cw - k;
-          const from = solid[q] ? q : solid[q + 1] ? q + 1 : -1;
+        for (let k = 0; k < fall.length && fall[k][0] <= x && fall[k][1] <= y; k++) {
+          const q = i - fall[k][1] * cw - fall[k][0];
+          const from = solid[q] ? q : !lean && solid[q + 1] ? q + 1 : -1;
           if (from < 0) continue;
           if (own || !taken || !taken[from]) px[i] = dark; // fora da peça, a sombra que vem da vizinha é ela quem desenha
           break;
@@ -447,9 +435,21 @@
       if (taken) taken.forEach((q, i) => { if (q) px[i] = 0; });
       t.putImageData(img, 0, 0);
     }
-    const out = { cv, w: cw, h: ch };
+    const out = spin ? { cv, w: cw, h: ch, turn } : { cv, w: cw, h: ch };
     sprites.set(key, out);
     return out;
+  }
+  // De onde vem a sombra de um pixel, para uma peça de altura up: [quantos à esquerda, quantos acima]. Num desenho que ainda vai girar
+  // mais lean graus, a direção já conta esse giro
+  const falls = new Map();
+  function fallOf(up, lean) {
+    const key = up + '|' + lean;
+    if (falls.has(key)) return falls.get(key);
+    const a = ((45 - lean) * Math.PI) / 180;
+    const list = lean ? Array.from({ length: Math.round(up * Math.SQRT2 * 2) }, (_, i) => [Math.round(((i + 1) / 2) * Math.cos(a)), Math.round(((i + 1) / 2) * Math.sin(a))])
+      : Array.from({ length: up }, (_, i) => [i + 1, i + 1]);
+    falls.set(key, list.filter(([x, y], i) => (x || y) && (!i || x !== list[i - 1][0] || y !== list[i - 1][1])));
+    return falls.get(key);
   }
   // Anel no chão, embaixo de um boneco, na cor do time. cuts: em quantos lugares ele é cortado, para o time não depender só da cor
   const rings = new Map();
