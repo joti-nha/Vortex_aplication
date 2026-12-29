@@ -5,6 +5,8 @@
 
    Ajustes, andares, itens e rolagens são documentos separados. Móveis e paredes traçadas do mestre vão junto com o
    andar, em props; o que se mexe durante o jogo, os recipientes e o que os jogadores puseram têm um documento para cada.
+   O que quem joga não pode saber fica no perfil de quem mestra, e não na mesa: o aparelho dos outros nem baixa. É um documento só,
+   { items, notes: { id do token: anotações }, points: a memória da névoa guardada com nome }, e o que aparece passa para a mesa na mesma gravação.
    Na mesa tudo conta do canto do mapa original; no editor esse canto fica no meio do espaço de trabalho. place diz onde,
    { at: [x, y], frame: a medida do mapa original }, e é sempre o mesmo numa mesa: pintar para fora dele não muda o que
    já está guardado.
@@ -18,10 +20,17 @@
   const ROWS = 45000; // caracteres que as regras do banco aceitam nas linhas de um andar
 
   /* ---------- 1. DA CENA PARA O BANCO ---------- */
-  const SETTINGS = ['name', 'dark', 'back', 'grid', 'layers', 'groups', 'blocks', 'shown', 'play', 'sources', 'credit'];
+  const SETTINGS = ['name', 'dark', 'back', 'grid', 'layers', 'groups', 'blocks', 'shown', 'play', 'fog', 'sources', 'credit'];
   const settingsOf = (scene) => Object.fromEntries(SETTINGS.map((k) => [k, scene[k]]));
-  const loose = (it) => it.k !== 'obj' && it.k !== 'wall' || Boolean(it.bag || it.item); // muda durante o jogo
+  const loose = (it) => it.k !== 'obj' && it.k !== 'wall' || Boolean(it.bag || it.item || it.plug); // muda durante o jogo
   const fixed = (it, owner) => !loose(it) && (!it.by || it.by === owner);
+  // Só quem mestra sabe: o que está escondido, a porta secreta fechada e a área que ninguém pode ver. A fumaça e o escuro mudam o que os outros veem, e ficam na mesa
+  // O token da ficha de um jogador fica nela mesmo escondido: o dono continua vendo e mexendo nele, e só a tela dos outros não mostra
+  const isSecret = (it, layers) => !(it.k === 'token' && it.char && !K.ctx.sheets.mine(it.char)) &&
+    (Boolean(it.hidden) || layers.some((l) => l.hidden && l.id === it.l) || (it.k === 'door' && M.looksWall(it, false)) || (it.k === 'area' && K.areaHides(it)));
+  const isNoted = (it, owner) => it.k === 'token' && Boolean(it.note) && (!it.by || it.by === owner);
+  // Onde um item fica guardado: 'secret' (no perfil), 'props' (com o andar) ou 'items' (um documento)
+  const shelfOf = (it, layers, owner) => (isSecret(it, layers) ? 'secret' : fixed(it, owner) ? 'props' : 'items');
   // Um jogador mexe no que ele mesmo pôs, no token da própria ficha e nos aliados que não são ficha de ninguém
   const playable = (it, me) => it.by === me || (it.k === 'token' && (it.char ? K.ctx.sheets.mine(it.char) : !it.foe && it.cat === 'Aliado'));
   function settingsAt(patch, [x, y]) { // os ajustes, contando do canto da mesa
@@ -33,7 +42,7 @@
   }
   const itemAt = (it, [x, y]) => M.slide(it, -x, -y);
   function floorDoc(scene, f, owner, { at, frame }) {
-    const props = scene.items.filter((it) => it.f === f.id && fixed(it, owner)).map((it) => M.slimItem(itemAt(it, at), ['f', 'by']));
+    const props = scene.items.filter((it) => it.f === f.id && shelfOf(it, scene.layers, owner) === 'props').map((it) => M.slimItem(itemAt(it, at), ['f', 'by']));
     const o = M.floorInFrame(f, at, frame);
     return Object.assign({ bg: '' }, o, { id: undefined, rows: M.packRows(o.rows), props: JSON.stringify(props) });
   }
@@ -43,23 +52,38 @@
     const keys = Array.from(new Set(Object.keys(before).concat(Object.keys(after)))).filter((k) => !K.same(before[k], after[k]));
     return keys.length ? [{ path, data: Object.fromEntries(keys.map((k) => [k, after[k]])), merge: true }] : [];
   }
-  // Operações do editor viram gravações. scene é a cena já mudada
-  function tableWrites(base, scene, owner, ops, place) {
+  // O que vai para o perfil de quem mestra, como texto
+  function vaultOf(scene, owner, { at }, points) {
+    const notes = Object.fromEntries(scene.items.filter((it) => isNoted(it, owner) && !isSecret(it, scene.layers)).map((it) => [it.id, it.note]));
+    return JSON.stringify({ items: scene.items.filter((it) => isSecret(it, scene.layers)).map((it) => M.slimItem(itemAt(it, at))), notes, points });
+  }
+  /* Operações do editor viram gravações. scene é a cena já mudada. vault: o documento secreto, { path, body: o texto que está gravado, points } */
+  function tableWrites(base, scene, owner, ops, place, vault) {
     const floors = new Set();
     const writes = [];
-    const touch = (it) => { if (it && fixed(it, owner)) floors.add(it.f); };
-    ops.forEach((op) => {
+    const layers = ops.find((op) => op.t === 'set' && op.before && op.before.layers); // esconder uma camada muda de lugar tudo o que está nela
+    const old = layers ? layers.before.layers : scene.layers;
+    const known = new Set(ops.map((op) => op.id));
+    const all = ops.concat(layers ? scene.items.filter((it) => !known.has(it.id) && shelfOf(it, old, owner) !== shelfOf(it, scene.layers, owner)).map((it) => ({ t: 'item', id: it.id, before: it, after: it })) : []);
+    const doc = (it) => { const o = itemAt(it, place.at); return isNoted(it, owner) ? Object.assign({}, o, { note: undefined }) : o; };
+    all.forEach((op) => {
       if (op.t === 'floor') { if (op.after) floors.add(op.id); else writes.push({ path: base + '/floors/' + op.id, data: null }); }
       if (op.t !== 'item') return;
-      touch(op.before);
-      touch(op.after);
+      const [a, b] = [op.before && shelfOf(op.before, old, owner), op.after && shelfOf(op.after, scene.layers, owner)];
+      if (a === 'props') floors.add(op.before.f);
+      if (b === 'props') floors.add(op.after.f);
       const path = base + '/items/' + op.id;
-      const was = op.before && !fixed(op.before, owner) ? itemAt(op.before, place.at) : null;
-      const now = op.after && !fixed(op.after, owner) ? itemAt(op.after, place.at) : null;
+      const was = a === 'items' ? doc(op.before) : null;
+      const now = b === 'items' ? doc(op.after) : null;
       if (was && now) writes.push(...itemPatch(path, was, now)); else if (now || was) writes.push({ path, data: now });
     });
+    const body = vaultOf(scene, owner, place, vault.points);
+    if (body.length > VAULT) throw K.fail('Há coisas escondidas demais nesta mesa. Mostre ou apague algumas.');
+    if (body !== (vault.body || NOTHING)) writes.push({ path: vault.path, data: { body, updatedAt: Date.now() } });
     return scene.floors.filter((f) => floors.has(f.id)).map((f) => ({ path: base + '/floors/' + f.id, data: floorDoc(scene, f, owner, place) })).concat(writes);
   }
+  const VAULT = 900000; // e no documento secreto
+  const NOTHING = JSON.stringify({ items: [], notes: {}, points: [] });
   const everything = (scene) => scene.floors.map((f) => ({ t: 'floor', id: f.id, after: f })).concat(scene.items.map((it) => ({ t: 'item', id: it.id, after: it })));
 
   /* ---------- 2. CRIAR ---------- */
@@ -77,12 +101,13 @@
     do { code = Array.from({ length: 6 }, () => ctx.CODE_ALPHABET[Math.floor(Math.random() * ctx.CODE_ALPHABET.length)]).join(''); } while (await bank.store.get('mapTables/' + code));
     const { owner } = await bank.account();
     const base = 'mapTables/' + code;
-    await bank.store.batch([{ path: base, data: Object.assign(settingsOf(scene), { v: 2, owner, createdAt: Date.now() }, more) }].concat(tableWrites(base, scene, owner, everything(scene), place)));
+    await bank.store.batch([{ path: base, data: Object.assign(settingsOf(scene), { v: 2, owner, createdAt: Date.now() }, more) }].concat(tableWrites(base, scene, owner, everything(scene), place, { path: bank.secrets(code), body: '', points: [] })));
     return code;
   }
   async function createTable(from) { // e já entra nela
     const code = await newTable(from);
     await K.bank.rememberTable({ code, name: from.name, gm: true });
+    if (K.fogOf(from).mode !== 'off') K.ctx.toast('Mesa aberta com névoa: quem joga só vê o que os tokens do grupo enxergam.');
     K.ctx.go('mapas', code);
   }
 
@@ -95,7 +120,8 @@
     const store = bank.store;
     const base = 'mapTables/' + code;
     const stops = [];
-    const live = { me: '', table: null, floors: null, items: null, rolls: null };
+    const live = { me: '', table: null, floors: null, items: null, rolls: null, secret: null };
+    const vault = { path: bank.secrets(code), body: '', points: [], heard: false }; // o que só quem mestra sabe
     let ed = null;
     let over = false;
     let stale = false; // o que está gravado é de um formato antigo, e aqui aparece já convertido
@@ -120,13 +146,17 @@
     const join = () => {
       const props = live.floors.flatMap((f) => read.get(f.id).items);
       const known = new Set(live.items.map((it) => it.id));
-      let scene = Object.assign(settingsOf(live.table), { floors: live.floors, items: props.filter((it) => !known.has(it.id)).concat(live.items) });
+      const open = props.filter((it) => !known.has(it.id)).concat(live.items);
+      open.forEach((it) => known.add(it.id));
+      const { items: hidden, notes } = live.secret || { items: [], notes: {} };
+      let scene = Object.assign(settingsOf(live.table), { floors: live.floors, items: open.map((it) => (notes[it.id] ? Object.assign({}, it, { note: notes[it.id] }) : it)).concat(hidden.filter((it) => !known.has(it.id))) });
       // o piso de hoje usa letra minúscula, e o antigo nunca usou: vale o chão, se o ajuste da mesa chegar um instante depois
       const legacy = live.table.v !== 2 && !live.floors.some((f) => /[a-z]/.test(f.rows.join('')));
       let border = 0; // casas que a conversão abriu em volta do mapa
       if (legacy) { scene = M.upgrade(Object.assign(scene, { theme: live.table.theme })); border = (scene.floors[0].rows.length - live.floors[0].rows.length) / 2; }
       const done = M.tidy(Object.assign(scene, { v: 2, back: scene.back || '' }), true);
-      stale = legacy || done.changed || props.some(loose);
+      const { owner, layers } = live.table;
+      stale = legacy || done.changed || props.some(loose) || (isGm() && open.some((it) => isSecret(it, layers) || isNoted(it, owner)));
       place = { at: done.at, frame: done.frame };
       moved = Object.fromEntries(live.floors.map((f) => [f.id, (done.moved[f.id] || [0, 0]).map((n, i) => n + border + done.at[i])]));
       return isGm() ? done.scene : M.withoutHidden(done.scene, (it) => playable(it, live.me));
@@ -134,16 +164,16 @@
     // Mesa do formato antigo: quem mestra grava tudo convertido, de uma vez, ao abrir
     const convert = (scene) => {
       const { owner, createdAt, campaign } = live.table;
-      return store.batch(tableWrites(base, scene, owner, everything(scene), place)
+      return store.batch(tableWrites(base, scene, owner, everything(scene), place, vault)
         .concat({ path: base, data: Object.assign(settingsAt(settingsOf(scene), place.at), { v: 2, owner, createdAt: createdAt || Date.now(), campaign }) })
-        .concat(scene.items.filter((it) => fixed(it, owner) && live.items.some((d) => d.id === it.id)).map((it) => ({ path: base + '/items/' + it.id, data: null }))));
+        .concat(scene.items.filter((it) => shelfOf(it, scene.layers, owner) !== 'items' && live.items.some((d) => d.id === it.id)).map((it) => ({ path: base + '/items/' + it.id, data: null }))));
     };
     const rawItem = (it) => itemAt(it, moved[it.f] || place.at); // o item na medida em que a mesa está guardada
     async function persist(ops, now) {
       const { owner } = live.table;
       const patch = settingsAt(Object.assign({}, ...ops.filter((op) => op.t === 'set').map((op) => op.after)), place.at);
       let writes;
-      if (isGm()) writes = tableWrites(base, now, owner, ops, place);
+      if (isGm()) writes = tableWrites(base, now, owner, ops, place, vault);
       else { // quem joga só mexe em itens
         writes = ops.filter((op) => op.t === 'item').flatMap(({ id, before, after }) => {
           const path = base + '/items/' + id;
@@ -163,6 +193,7 @@
       if (over || !where.alive() || !live.me || !live.table) return;
       if (live.table.campaign && where.campaign) { stop(); where.campaign(live.table.campaign); return; }
       if (!live.floors || !live.floors.length || !live.items) return;
+      if (isGm() && !live.secret) { hear(); return; }
       const scene = join();
       if (ed) { ed.sync(scene); return; }
       const gm = isGm();
@@ -172,12 +203,31 @@
         refuse: (ops) => ops.filter((op) => op.t === 'floor' && op.after).map((op) => tooFull(op.after, place)).find(Boolean),
         roll: (r, who) => store.set(base + '/rolls/' + B.newId(), { by: ctx.profile().name || 'Alguém', who: who || '', label: r.label, detail: r.detail, total: r.total, flag: r.flag || '', at: Date.now() }),
         // Direto no que está gravado, fora do desfazer: o que várias pessoas mudam ao mesmo tempo, como um recipiente
-        live: { base, store, owner: live.table.owner, at: () => place.at, raw: rawItem, change: (id, fn) => store.change(base + '/items/' + id, fn), part: (id) => store.part(base + '/items/' + id) },
+        live: {
+          base, store, owner: live.table.owner, at: () => place.at, raw: rawItem, change: (id, fn) => store.change(base + '/items/' + id, fn), part: (id) => store.part(base + '/items/' + id),
+          secret: (it) => isSecret(it, live.table.layers),
+          fog: { // a memória da névoa (mapas-nevoa.js)
+            watch: (cb) => store.watchList(base + '/fog', null, cb, K.report), change: (id, fn) => store.change(base + '/fog/' + id, fn),
+            batch: (list) => store.batch(list.map(({ id, data }) => ({ path: base + '/fog/' + id, data })))
+          },
+          points: { list: () => vault.points, save: (points) => store.batch([{ path: vault.path, data: { body: vaultOf(ed.scene(), live.table.owner, place, points), updatedAt: Date.now() } }]) }
+        },
         close: stop
       }, where.editor));
       if (live.rolls && ed.rolls) ed.rolls(live.rolls);
       if (where.opened) where.opened(ed, scene, gm);
     };
+    function hear() { // o que está no perfil de quem mestra
+      if (vault.heard) return;
+      vault.heard = true;
+      stops.push(store.watch(vault.path, (d) => {
+        vault.body = d ? d.body : '';
+        const got = JSON.parse(vault.body || NOTHING);
+        vault.points = got.points;
+        live.secret = { items: got.items.map((o) => M.fullItem(o)), notes: got.notes };
+        sync();
+      }, onFail));
+    }
     where.message(where.gone ? 'Abrindo o mapa...' : 'Entrando na mesa...', true);
     bank.account().then(({ owner }) => { live.me = owner; sync(); }, onFail);
     stops.push(

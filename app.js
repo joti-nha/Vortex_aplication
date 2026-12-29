@@ -2987,6 +2987,8 @@ const FIREBASE_CONFIG = {
     layerName: (key) => LAYERS.find((l) => l.key === key).label,
     state: lifeState,
     tagsDef,
+    conditions: () => CONDITIONS,
+    testNames: () => ATTRS.map((at) => ['a:' + at.id, at.label]).concat(ATTRS.flatMap((at) => SKILLS[at.id].map((sk) => ['s:' + sk[0], sk[1]]))), // as mesmas ids de testCatalog
     conditionText: (n) => conditionText(n),
     openTags: (name, keep) => openTagDialog({ name }, keep)
   };

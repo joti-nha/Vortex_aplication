@@ -45,6 +45,7 @@
       { id: 'people', look: 'people', name: 'Tokens', title: 'Tokens' }
     ] },
     { id: 'light', look: 'light', name: 'Luz', title: 'Luz', set: 2, gm: true },
+    { id: 'fog', look: 'fog', name: 'Visibilidade', title: 'Visibilidade', key: 'Z', set: 2, gm: true },
     { id: 'build', look: 'build', name: 'Prontos', title: 'Lugares prontos', key: 'K', set: 2, gm: true },
     { id: 'draw', look: 'pen', name: 'Desenho', title: 'Desenho', set: 2 },
     { id: 'floors', look: 'floors', name: 'Andares', title: 'Andares', key: 'A', set: 3, gm: true },
@@ -72,6 +73,9 @@
     { id: 'rect', key: 'Q', in: 'draw', short: 'Retângulo', name: 'Desenhar retângulo' },
     { id: 'circle', key: 'C', in: 'draw', short: 'Círculo', name: 'Desenhar círculo' },
     { id: 'flash', key: 'Y', in: 'draw', short: 'Traço rápido', name: 'Traço rápido: todos veem, e some em 5 segundos', live: true },
+    { id: 'mist', key: '', in: 'fog', name: 'Pincel da névoa', gm: true, look: 'fog', loose: true },
+    { id: 'zone', key: '', in: 'fog', name: 'Nova área', gm: true, look: 'zone', loose: true },
+    { id: 'rule', key: '', in: 'fog', name: 'Regras das paredes', gm: true, look: 'wall', loose: true },
     { id: 'struct', key: 'N', in: 'floors', name: 'Contornar uma estrutura', gm: true, look: 'outline', loose: true },
     { id: 'grow', key: '', in: 'floors', name: 'Somar ao contorno', gm: true, look: 'plus', loose: true, needs: true },
     { id: 'shrink', key: '', in: 'floors', name: 'Tirar do contorno', gm: true, look: 'minus', loose: true, needs: true },
@@ -82,7 +86,7 @@
   ];
   const LIGHTS = { Quente: R.COLORS.quente, Fria: R.COLORS.fria, Fogo: R.COLORS.fogo, Vermelha: R.COLORS.vermelha, Rosa: R.COLORS.rosa, Roxa: R.COLORS.roxa, Ciano: R.COLORS.ciano, Verde: R.COLORS.verde };
   const SHAPES = { Ciano: '#63d6e8', Verde: '#5fd38a', Amarelo: '#f0b85a', Vermelho: '#ff5c4e', Roxo: '#b57bff', Branco: '#ffffff', Preto: '#17131c' }; // cores dos retângulos e círculos
-  const LIVE = ['move', 'light', 'floors', 'size', 'layers', 'map', 'dice']; // painéis que mostram algo do mapa: mudam junto com ele
+  const LIVE = ['move', 'light', 'fog', 'floors', 'size', 'layers', 'map', 'dice']; // painéis que mostram algo do mapa: mudam junto com ele
   const PENS = [
     { name: 'Traço', color: '#f0b85a', width: 0.1 }, { name: 'Trilha', color: '#9a7b4f', width: 0.35 }, { name: 'Estrada', color: '#a58a63', width: 1 },
     { name: 'Rio', color: '#3b7fc4', width: 1.2 }, { name: 'Lava', color: '#d9482b', width: 1 }, { name: 'Muro', color: '#17131c', width: 0.3 }
@@ -95,9 +99,9 @@
   const EDGE = 28; // a esta distância da borda da tela, em pixels, um arrasto leva a vista junto
   const RUSH = 480; // e, encostado nela, a vista anda tantos pixels por segundo
   const PAUSE = 180; // mas só depois de ficar ali por tantos ms: quem solta perto da borda não quer que ela ande
-  const DRAGS = ['paint', 'room', 'crop', 'trace', 'pen', 'rect', 'circle', 'measure', 'box', 'move', 'stamp', 'pile', 'block'];
+  const DRAGS = ['paint', 'room', 'crop', 'trace', 'pen', 'rect', 'circle', 'measure', 'box', 'move', 'stamp', 'pile', 'block', 'zone'];
   const FINGER = 18; // o dedo pega um token a esta distância do meio dele, em pixels, por menor que ele apareça
-  const ITEM_NAME = { token: 'Token', obj: 'Objeto', door: 'Porta', wall: 'Parede traçada', light: 'Luz', entry: 'Ponto de entrada', line: 'Traço', rect: 'Retângulo', circle: 'Círculo' };
+  const ITEM_NAME = { token: 'Token', obj: 'Objeto', door: 'Porta', wall: 'Parede traçada', light: 'Luz', area: 'Área', entry: 'Ponto de entrada', line: 'Traço', rect: 'Retângulo', circle: 'Círculo' };
   const nameOf = (it) => it.name || ITEM_NAME[it.k];
   let sharing = true; // o grupo vê as medidas que a pessoa faz
   const matName = (ch) => (ch === EMPTY ? 'Apagar' : (ART.FLOORS[ch] || ART.WALLS[ch]).name);
@@ -154,17 +158,22 @@
     const stack = () => (alone() ? [floor()] : M.stackOf(scene, floor().order)); // os andares que aparecem daqui, do mais fundo ao mais alto
     const peers = () => stack().filter((f) => f.order === floor().order); // só os desta altura
     const levelName = () => M.heights(scene).find((q) => q.order === floor().order).name;
+    const ofLevel = () => (M.heights(scene).length > 1 ? 'deste andar' : 'do mapa');
+    const floorTitle = (f) => [f.name, (M.groupOf(scene, f) || {}).name].filter(Boolean).join(' · ');
+    const byToken = () => fog.on() && fog.seers().length > 0; // com névoa, cada um está no andar do próprio token
     const layer = (id) => scene.layers.find((l) => l.id === id);
-    const free = (l) => l && !l.locked && (s.gm || !l.hidden);
+    const free = (l, own) => l && !l.locked && (s.gm || !l.hidden || own); // own: o token da própria pessoa, que ela vê mesmo escondido
     const canEdit = (it) => s.gm || K.playable(it, s.me);
     const pinned = (it) => it.k !== 'token' && Boolean((floorBy(it.f) || {}).locked); // a trava do andar prende as peças, e não os tokens
-    const reachable = (it) => canEdit(it) && (s.gm || !it.hidden) && (!layer(it.l) || free(layer(it.l))) && !pinned(it);
-    // O que aparece de onde se olha, sem estar todo embaixo de outro andar. Devolve o teste
+    const reachable = (it) => canEdit(it) && (s.gm || !it.hidden || links.mine(it)) && (!layer(it.l) || free(layer(it.l), links.mine(it))) && !pinned(it);
+    const eyes = () => (s.gm ? vis.who() : 'me'); // por quem se olha: '' é quem mestra, que vê tudo
+    // O que aparece de onde se olha, sem estar todo embaixo de outro andar nem na névoa. Devolve o teste
     function inSight() {
       const all = stack();
       const at = new Map(all.map((f, i) => [f.id, i]));
+      const who = eyes();
       return (it) => {
-        if (!at.has(it.f)) return false;
+        if (!at.has(it.f) || (who && ((s.gm && it.hidden && it.k !== 'token') || !fog.sees(it, who, it.k === 'token' ? 2 : 1)))) return false; // de uma peça basta lembrar
         const above = all.slice(at.get(it.f) + 1);
         if (!above.length) return true;
         const b = M.boundsOf(it);
@@ -176,7 +185,7 @@
     function atHand(deep) {
       const near = new Set(peers().map((f) => f.id));
       const seenB = inSight();
-      return (it) => (deep || it.k === 'token' || near.has(it.f)) && reachable(it) && seenB(it);
+      return (it) => (deep || it.k === 'token' || near.has(it.f)) && !K.isMark(it) && reachable(it) && seenB(it);
     }
     const chosen = () => scene.items.filter((it) => selected.has(it.id));
     const offered = (t) => (s.gm || !t.gm) && (!t.live || s.live);
@@ -194,7 +203,7 @@
       ops.forEach((op) => {
         if (op.t === 'set') Object.assign(scene, op[key]);
         else if (op.t === 'floor') scene.floors = scene.floors.filter((f) => f.id !== op.id).concat(op[key] || []);
-        else patch.set(op.id, op[key]);
+        else if (op.t === 'item') patch.set(op.id, op[key]);
       });
       if (patch.size) {
         scene.items = scene.items.map((it) => { if (!patch.has(it.id)) return it; const now = patch.get(it.id); patch.delete(it.id); return now; }).filter(Boolean).concat(Array.from(patch.values()).filter(Boolean));
@@ -206,7 +215,8 @@
     let height = floor().order; // a altura em que se estava na última vez
     let missing = ''; // o andar em que a pessoa estava e que saiu, ou que ainda está chegando
     function settle() {
-      if (!s.gm) floorId = K.mainFloor(scene).id; // jogadores acompanham o andar que o mestre mostra
+      scene.items = K.ride(scene.items); // as áreas presas a um token vão com ele
+      if (!s.gm) floorId = fog.homeOf('me', floorId) || K.mainFloor(scene).id; // quem joga vê do andar do próprio token ou, sem névoa, do que o mestre mostra
       else if (missing && floorBy(missing)) { floorId = missing; missing = ''; }
       if (!floorBy(floorId)) {
         missing = floorId;
@@ -216,6 +226,8 @@
       const had = selected.size;
       if (had) { const here = atHand(); selected = new Set(chosen().filter(here).map((it) => it.id)); }
       links.follow(scene.items);
+      Promise.resolve().then(() => { if (!off.signal.aborted) areas.look(); }); // depois que esta mudança terminar: uma área pode mudar o mapa também
+      explore();
       if (s.camp) s.camp.moved();
       bags.refresh();
       renderHead();
@@ -223,36 +235,49 @@
       if (had !== selected.size) renderOptions();
       draw();
     }
+    /* O que este aparelho enxerga e ninguém gravou ainda, como atrás de uma porta que alguém abriu. Numa mesa, quem abriu grava logo e cada
+       um dos outros espera um tanto, para não gravarem todos a mesma coisa; num mapa do perfil a memória só serve à prévia */
+    let late = 0;
+    let used = -Infinity; // quando esta pessoa usou uma porta ou um interruptor
+    function explore() {
+      if (!s.live) { if (main === 'fog' || vis.who()) fog.record(); return; }
+      const first = performance.now() - used < 3000;
+      if (!fog.remembers() || (late && !first)) return;
+      clearTimeout(late);
+      late = setTimeout(() => { late = 0; if (!off.signal.aborted && !fog.record(null, true)) explore(); }, first ? 0 : 2500 + Math.random() * 2500);
+    }
     // Aviso quando a mudança passa do limite. Um mapa que já veio maior continua editável: só não cresce mais
     function overLimit(ops) {
-      const group = (it) => (it.k === 'token' ? 'token' : (it.k === 'light' ? 'light/' : 'piece/') + it.f);
+      const group = (it) => (it.k === 'token' ? 'token' : (it.k === 'light' ? 'light/' : it.k !== 'area' ? 'piece/' : K.isMark(it) ? 'mark/' : 'area/') + it.f);
       const grow = new Map(); // quantos entram, menos quantos saem
       const count = (it, n) => { if (it) grow.set(group(it), (grow.get(group(it)) || 0) + n); };
       ops.forEach((op) => { if (op.t === 'item') { count(op.before, -1); count(op.after, 1); } });
       const full = Array.from(grow).find(([key, n]) => n > 0 && n + scene.items.filter((it) => group(it) === key).length > M.LIMITS[key.split('/')[0]]);
-      return full ? { token: 'Um mapa vai até ' + M.LIMITS.token + ' tokens.', light: 'Um andar vai até ' + M.LIMITS.light + ' luzes.', piece: 'Um andar vai até ' + M.LIMITS.piece + ' peças.' }[full[0].split('/')[0]] : '';
+      return full ? { token: 'Um mapa vai até ' + M.LIMITS.token + ' tokens.', light: 'Um andar vai até ' + M.LIMITS.light + ' luzes.', area: 'Um andar vai até ' + M.LIMITS.area + ' áreas.', piece: 'Um andar vai até ' + M.LIMITS.piece + ' peças.' }[full[0].split('/')[0]] : '';
     }
+    const spotOf = (it) => (it.k === 'area' ? M.heartOf(it) : [it.x, it.y]).map(Math.floor); // a casa que diz onde uma peça está
     const onlyIn = (f) => f.name + ' só existe dentro do contorno de ' + M.groupOf(scene, f).name + '.';
     // Aviso quando um item iria para uma casa em que o andar dele não existe. Se o contorno muda junto, quem mexeu nele já conferiu
     function strayed(ops) {
       const lost = !ops.some((op) => op.t === 'set') && ops.find(({ t, before: a, after: b }) => {
         const f = t === 'item' && b && !(a && a.x === b.x && a.y === b.y && a.f === b.f) && floorBy(b.f);
-        return f && !M.inScope(scene, f, Math.floor(b.x), Math.floor(b.y));
+        return f && !K.isMark(b) && !M.inScope(scene, f, ...spotOf(b));
       });
       return lost ? onlyIn(floorBy(lost.after.f)) : '';
     }
     // Um andar é grande demais para comparar como texto: as linhas vão uma a uma, e quase todas são as mesmas
     const bare = (f) => Object.assign({}, f, { rows: 0 });
-    const equal = ({ t, before: a, after: b }) => (t === 'floor' && a && b ? M.sameRows(a.rows, b.rows) && same(bare(a), bare(b)) : same(a, b));
-    function commit(ops) {
-      const real = (s.camp ? ops.map(s.camp.adjust) : ops).filter((op) => !equal(op));
+    const equal = ({ t, before: a, after: b }) => (t === 'floor' && a && b ? M.sameRows(a.rows, b.rows) && same(bare(a), bare(b)) : t !== 'fog' && same(a, b));
+    function commit(ops, aside) { // aside: uma área anotou algo sozinha, e Ctrl+Z não para nisso
+      const real = K.tie(s.camp ? ops.map(s.camp.adjust) : ops, scene.items).filter((op) => !equal(op));
       const warning = overLimit(real) || strayed(real) || (s.refuse && s.refuse(real)) || '';
       if (warning) ctx.toast(warning);
       if (warning || !real.length) { draw(); return; }
-      undo = undo.slice(-99).concat([real]);
-      redo = [];
+      if (!aside) { undo = undo.slice(-99).concat([real]); redo = []; }
+      areas.moved(real.filter((op) => op.t === 'item' && op.after && op.after.k === 'token').map((op) => op.id));
       apply(real, 'after');
       send(real);
+      fog.moved(real);
       if (s.camp) s.camp.after(real);
     }
     let sent = Promise.resolve(); // termina quando tudo o que mudou até agora está gravado
@@ -264,8 +289,10 @@
       if (!ops) return;
       to.push(ops);
       const list = (key === 'before' ? ops.slice().reverse() : ops).map((op) => Object.assign({}, op, { before: key === 'before' ? op.after : op.before, after: op.t === 'item' ? keepBag(op[key]) : op[key] }));
+      areas.hush();
       apply(list, 'after');
       send(list);
+      fog.moved(list);
       if (s.camp) s.camp.after(list);
     }
     const back = () => travel(undo, redo, 'before');
@@ -275,8 +302,8 @@
     const newOp = (it) => ({ t: 'item', id: it.id, before: null, after: it });
     const floorOp = (f, patch) => ({ t: 'floor', id: f.id, before: f, after: patch && Object.assign({}, f, patch) });
     const setScene = (patch) => commit([setOp(patch)]);
-    // Grava só a diferença entre o mapa de agora e next, que traz inteiro o que pode ter mudado: floors, items, groups, shown...
-    function save(next) {
+    // Grava só a diferença entre o mapa de agora e next, que traz inteiro o que pode ter mudado: floors, items, groups, shown... more: outras operações
+    function save(next, more) {
       const diff = (t, was, now) => {
         const old = new Map(was.map((x) => [x.id, x]));
         const ops = now.filter((x) => old.get(x.id) !== x).map((x) => ({ t, id: x.id, before: old.get(x.id) || null, after: x }));
@@ -284,16 +311,21 @@
         return ops.concat(Array.from(old.values(), (x) => ({ t, id: x.id, before: x, after: null })));
       };
       const patch = Object.fromEntries(Object.entries(next).filter(([k, v]) => k !== 'floors' && k !== 'items' && !same(v, scene[k])));
-      commit(diff('floor', scene.floors, next.floors || scene.floors).concat(diff('item', scene.items, next.items || scene.items), setOp(patch)));
+      commit(diff('floor', scene.floors, next.floors || scene.floors).concat(diff('item', scene.items, next.items || scene.items), setOp(patch), more || []));
     }
     const itemNow = (it) => scene.items.find((x) => x.id === it.id); // versão atual: o painel pode ter sido montado antes de outra mudança
-    const change = (items, patch) => { lift.clear(); commit(items.map(itemNow).filter(Boolean).map((it) => itemOp(it, typeof patch === 'function' ? patch(it) : patch))); };
+    const change = (items, patch, aside) => { lift.clear(); commit(items.map(itemNow).filter(Boolean).map((it) => itemOp(it, typeof patch === 'function' ? patch(it) : patch)), aside); };
     // Os tokens ligados a fichas, no mapas-fichas.js, e os objetos que guardam itens, no mapas-recipientes.js
-    const links = K.createLinks({ camp: s.camp, change, changed: () => { draw(); bags.refresh(); if (main === 'move') renderPanel(); } });
+    const links = K.createLinks({ camp: s.camp, change, changed: () => { fog.touch(); draw(); bags.refresh(); if (main === 'move' || main === 'fog') renderPanel(); } });
     const bags = K.createBags({
-      gm: s.gm, me: s.me, live: s.live, camp: s.camp, links, scene: () => scene, order: (id) => (floorBy(id) || {}).order, change, sent: () => sent, refresh: () => renderPanel(true),
+      gm: s.gm, me: s.me, live: s.live, camp: s.camp, links, scene: () => scene, order: (id) => (floorBy(id) || {}).order, change, sent: () => sent, refresh: () => renderPanel(true), roll: publish, ask(d) { if (signals) signals.tell('ask', d); },
       show(id, patch) { scene.items = scene.items.map((it) => (it.id === id ? Object.assign({}, it, patch) : it)); settle(); },
-      place: (it, near) => Object.assign({}, it, { l: free(layer('cena')) ? 'cena' : near.l, z: topZ(), by: s.me })
+      place: (it, near) => Object.assign({}, it, { l: free(layer('cena')) ? 'cena' : near.l, z: topZ(), by: s.me }), acted() { used = performance.now(); }
+    });
+    // O que cada um vê, no mapas-nevoa.js
+    const fog = K.createFog({
+      gm: s.gm, me: s.me, live: s.live, links, getImage, scene: () => scene, changed: () => draw(),
+      guest: () => !s.gm && (s.camp ? !s.camp.self() : !(ctx.profile().chars || []).length) // quem só assiste
     });
     // Uma ficha fica num token só de cada mapa: o que estava com ela é desligado
     function link(it, patch) {
@@ -305,13 +337,14 @@
     /* O andar em que algo fica, conforme o lugar: token e ponto de entrada, no chão que aparece ali; o resto continua no andar em que
        estava (own) ou entra no escolhido e, onde ele não existe, vai para o que existe. Sem nenhum ali, strayed() recusa a mudança */
     function floorFor(it, own) {
-      const at = [Math.floor(it.x), Math.floor(it.y)];
+      const at = spotOf(it);
       const loose = it.k === 'token' || it.k === 'entry';
       const f = own || floor();
       const stays = alone() || (!loose && !M.isHidden(scene, f) && M.inScope(scene, f, ...at));
       return (stays ? f : M.landing(scene, ...at, floor().order, loose) || f).id;
     }
     const fresh = (it, z) => Object.assign({}, it, { id: B.newId(), f: floorFor(it), l: it.l && free(layer(it.l)) ? it.l : layerFor(it.k), z, by: s.me },
+      it.k === 'area' && { x: Math.round(it.x), y: Math.round(it.y) }, // uma área fica sempre em casas inteiras
       it.char && scene.items.some((q) => q.char === it.char) && K.loosened(it, links.who(it)), // cópia de um token ligado
       s.camp && s.camp.fresh(it), // criatura: entra na arena
       it.bag && !s.gm && { bag: undefined }); // e a de quem joga não multiplica o que o recipiente guarda
@@ -347,7 +380,7 @@
     // Chão novo no andar atual. A porta que ficou sem parede sai junto
     function paintOps(rows) {
       const lost = scene.items.filter((it) => { const cells = it.f === floorId ? M.doorCells(it) : []; return cells.length && !cells.some(([x, y]) => M.isWall(M.cellAt(rows, x, y))); });
-      return [floorOp(floor(), { rows })].concat(lost.map((it) => itemOp(it, null)));
+      return [floorOp(floor(), { rows })].concat(lost.map((it) => itemOp(it, null)), vis.trimRules(floor(), rows));
     }
     const removeSelected = () => commit(chosen().map((it) => itemOp(it, null)));
     const copies = (items, d) => addItems(items.map((it) => Object.assign({}, it, { x: it.x + d, y: it.y + d })));
@@ -365,6 +398,7 @@
       const mid = (a, b) => (Math.min(...boxes.map((q) => q[a])) + Math.max(...boxes.map((q) => q[a] + q[b]))) / 2;
       let [cx, cy] = [mid('x', 'w'), mid('y', 'h')];
       if (scene.grid.snap && turn && items.length > 1) { cx = round(cx, 0.5); cy = round(cy, 0.5); }
+      if (items.some((it) => it.k === 'area')) { cx = round(cx, 0.5); cy = round(cy, 0.5); if (turn && (cx - cy) % 1) cy += 0.5; } // em volta de um ponto que leva casas inteiras a casas inteiras
       const done = M.turnItems(items.map((it) => Object.assign({}, it, { x: it.x - cx, y: it.y - cy })), turn, flip);
       commit(items.map((it, i) => { const to = Object.assign({}, done[i], { x: done[i].x + cx, y: done[i].y + cy }); to.f = floorFor(to, floorBy(it.f)); return { t: 'item', id: it.id, before: it, after: to }; }));
     }
@@ -393,13 +427,13 @@
     const blocks = K.createBlocks({ // os blocos do espaço de trabalho, no mapas-blocos.js
       opt, kind: s.kind, me: s.me, scene: () => scene, floor, save, tool: () => tool, setTool: (id) => setTool(id, true), planOf: (f, area, spot) => planNow(f, area, spot), levelName: () => (M.heights(scene).length > 1 ? levelName() : ''),
       fit: (area) => fit(area), framed: (area) => framed(area), mid: () => cellAt(center()), label: (...a) => label(...a), redraw: () => draw(), refresh: () => refresh(),
-      keep: (area) => keepBuilding(area), toMap: (b) => saveAsMap(b), toTable: (b) => openAsTable(b), markPart: (says, done) => markPart(says, done), release: () => release(), floorsFor(b) { openMain('floors', true); storeys.wrap(b); }
+      keep: (area) => keepBuilding(area), goOp: (go) => fog.goOp(go), cutOp: (text) => fog.cutOp(text), toMap: (b) => saveAsMap(b), toTable: (b) => openAsTable(b), markPart: (says, done) => markPart(says, done), release: () => release(), floorsFor(b) { openMain('floors', true); storeys.wrap(b); }
     });
     const pile = K.createStack({ gm: s.gm, scene: () => scene, free, nameOf, change, reorder }); // em cima ou embaixo de quê, no mapas-camadas.js
     const signals = s.live && K.createSignals({ // apontar, régua, traço rápido e reunir a vista, no mapas-sinais.js
       live: s.live, me: s.me, gm: s.gm, name: () => (s.camp && s.camp.self()) || ctx.profile().name || (s.gm ? 'Mestre' : 'Alguém'), measure,
       order: () => floor().order, floorName: (order) => (M.heights(scene).find((q) => q.order === order) || { name: 'outro andar' }).name,
-      edges, look: lookAt, gather: gathered
+      edges, look: lookAt, gather: gathered, heard: (kind, d) => areas.heard(kind, d)
     });
 
     /* ---------- 3. VISTA E DESENHO ---------- */
@@ -422,12 +456,12 @@
     // Pixels livres em volta do que se enquadra. As alças de um bloco precisam de lugar, longe dos botões de zoom e de andar
     function margins() {
       const top = (wide.matches || box.classList.contains('is-open') ? 0 : OPTIONS) + (s.camp ? s.camp.top.node.offsetHeight : 0); // a barra do celular e a ordem do combate não podem cobrir o mapa
-      return main === 'size' ? { l: 30, t: top + 30, r: 30 + levels.node.offsetWidth, b: 30 + zoom.offsetHeight } : { l: 6, t: top + 6, r: 6, b: 6 };
+      return main === 'size' ? { l: 30, t: top + 30, r: 30 + levels.node.offsetWidth, b: 30 + zoom.offsetHeight } : { l: 6, t: top + 6, r: 6 + vis.beside(), b: 6 };
     }
     function edges() { return Object.assign(margins(), { b: zoom.offsetHeight + 12 }); } // o que os botões cobrem de cada lado do mapa
-    // Enquadra uma caixa, { x, y, w, h } em casas. Sem ela, tudo o que há no mapa
+    // Enquadra uma caixa, { x, y, w, h } em casas. Sem ela, tudo o que há no mapa ou, na névoa, tudo o que a pessoa conhece
     function fit(area) {
-      const q = area && area.w ? area : M.reachOf(scene);
+      const q = area && area.w ? area : (eyes() && fog.knownBox(eyes(), floor().order)) || M.reachOf(scene);
       const edge = margins();
       const [w, hh] = [canvas.clientWidth - edge.l - edge.r, canvas.clientHeight - edge.t - edge.b];
       if (w <= 0 || hh <= 0) return;
@@ -460,6 +494,27 @@
     const css = (name, fallback) => getComputedStyle(canvas).getPropertyValue(name).trim() || fallback;
 
     function setMotion(on) { K.motion.set(on); draw(); }
+    let dusk = null; // a luz geral mudando aos poucos, quando quem mestra troca: { from, at, ms }
+    function darkNow() {
+      const k = dusk ? (performance.now() - dusk.at) / dusk.ms : 1;
+      if (k >= 1) { dusk = null; return undefined; }
+      draw();
+      return round(dusk.from + (scene.dark - dusk.from) * k, 0.02);
+    }
+    function ease(was) { // da luz geral de antes, aos poucos, até a de agora
+      if (Math.abs(was - scene.dark) < 0.03) return;
+      const ms = calm.matches ? 0 : fog.set().fade * 1000;
+      const now = performance.now();
+      const from = dusk ? dusk.from + (was - dusk.from) * Math.min(1, (now - dusk.at) / dusk.ms) : was; // ainda mudando, ela segue de onde está
+      dusk = ms ? { from, at: now, ms } : null;
+      draw();
+    }
+    let bare2 = { key: [], scene: null };
+    function sentTo(sc, who) { // a cena como ela chega a quem joga: sem os blocos escondidos
+      const key = [who, sc.floors, sc.items, sc.blocks, sc.groups, sc.layers, sc.dark, sc.grid, sc.back, sc.fog];
+      if (key.some((v, i) => v !== bare2.key[i])) bare2 = { key, scene: M.withoutHidden(sc, (it) => it.k === 'token' && it.char === who) };
+      return bare2.scene;
+    }
     function paint() {
       const start = performance.now();
       const ratio = ratioNow();
@@ -479,17 +534,23 @@
         floors: rows ? scene.floors.map((f) => (f.id === at ? Object.assign({}, f, { rows }) : f)) : scene.floors,
         items: ghosts.length ? scene.items.concat(ghosts.map((it, i) => Object.assign({ z: 1e9 + i, l: scene.layers[0].id }, it, { id: 'ghost' + i, f: spot ? at : floorFor(it) }))) : scene.items
       }) : scene;
-      const next = paintScene(c, shown, { view, ratio, floorId, only: s.gm && opt.solo, gm: s.gm, dimDark: true, lift, who: links.who, badge: bags.badge, t: K.motion.on() ? instant : undefined });
+      const who = eyes();
+      const t = K.motion.on() ? instant : undefined;
+      const dark = darkNow();
+      const seen = who || s.live || main === 'fog' ? fog.frame({ who, gm: !who, order: floor().order, only: alone(), lift }) : {}; // num mapa do perfil, quem mestra só vê a névoa com Visibilidade aberta
+      const next = paintScene(c, who && s.gm ? sentTo(shown, who) : shown, Object.assign({ view, ratio, floorId, only: alone(), gm: !who, dimDark: true, lift, who: links.who, badge: who && s.gm ? undefined : bags.badge, dark, t }, seen));
+      vis.mirror({ scene: shown, view, ratio, lift, dark, t, sentTo });
       c.setTransform(ratio * view.s, 0, 0, ratio * view.s, ratio * view.x, ratio * view.y);
       const px = 1 / view.s;
       const [accent, good, bad] = [css('--ambar', '#f0b85a'), '#5fd38a', '#ff6b57'];
       const outline = (it, grow) => {
         c.save();
-        if (it.k === 'light') { c.setLineDash([6 * px, 5 * px]); c.beginPath(); c.arc(it.x, it.y, it.r, 0, 7); c.stroke(); } else if (it.w && it.k !== 'rect') { c.translate(it.x, it.y); c.rotate(((it.rot || 0) * Math.PI) / 180); c.strokeRect(-it.w / 2, -it.h / 2, it.w, it.h); } else { const b = M.boundsOf(it); c.strokeRect(b.x - grow, b.y - grow, b.w + grow * 2, b.h + grow * 2); }
+        if (it.k === 'light') { c.setLineDash([6 * px, 5 * px]); K.reachPath(c, it.x, it.y, it.r, it.angle, it.rot); c.stroke(); } else if (it.k === 'area') areas.outline(c, it); else if (it.w && it.k !== 'rect') { c.translate(it.x, it.y); c.rotate(((it.rot || 0) * Math.PI) / 180); c.strokeRect(-it.w / 2, -it.h / 2, it.w, it.h); } else { const b = M.boundsOf(it); c.strokeRect(b.x - grow, b.y - grow, b.w + grow * 2, b.h + grow * 2); }
         c.restore();
       };
       const cellBox = (x, y, w2, h2, color) => { c.strokeStyle = color; c.strokeRect(x, y, w2, h2); };
       if (s.gm) storeys.draw(c, px, main === 'floors', hover, g);
+      if (s.gm && !who) areas.draw(c, px, (it) => (peers().some((f) => f.id === it.f) ? lift.get(it.id) || it : null), selected);
       c.lineWidth = 2 * px;
       c.strokeStyle = accent;
       const items = chosen().map((it) => lift.get(it.id) || it);
@@ -501,6 +562,7 @@
       if (stamp && stamp.build && stamp.at) drawBuild(c, px, good, bad, accent);
       if (g && g.draft) M.drawItem(c, g.draft, getImage, { gm: s.gm });
       if (main === 'size') blocks.draw(c, px, accent, wide.matches, hover && cellAt(hover), g);
+      if (main === 'fog') vis.draw(c, px, accent, hover, g);
       if (g && g.box) { c.strokeStyle = accent; c.setLineDash([5 * px, 4 * px]); c.strokeRect(g.box.x, g.box.y, g.box.w, g.box.h); c.setLineDash([]); if (g.tag) label(c, px, g.tag, g.box.x + g.box.w / 2, g.box.y); }
       if (hover && !g && !spot) {
         const p = cellAt(hover);
@@ -589,7 +651,7 @@
       const [act] = it.k === 'obj' || (s.camp && s.camp.opens(it)) ? bags.acts(it) : [];
       if (act) { run(act[1])(); return true; }
       if (it.k === 'door' && d.states) { const keys = Object.keys(d.states); change([it], { state: it.state === 'open' || it.state === keys[1] ? keys[0] : keys[1] }); return true; }
-      if (it.k === 'light' || (d && d.light)) { change([it], { off: !it.off }); return true; }
+      if (it.k === 'light' || (d && d.light) || it.plug) { change([it], { off: !it.off }); return true; }
       return false;
     }
 
@@ -793,6 +855,10 @@
     let fact = null; // a plaquinha: { node, at, timer }
     function hideFact() { if (!fact) return; clearTimeout(fact.timer); fact.node.remove(); fact = null; }
     function factAt(p) { // [nome, o que faz]
+      const [x, y] = [Math.floor(p.x), Math.floor(p.y)];
+      if (eyes() && !fog.knows(eyes(), floor().order, x, y)) return ['', []];
+      const zone = areas.at(x, y, floor().order, eyes());
+      if (zone) return zone;
       const seenB = inSight();
       const it = pick(p, false, 0, (q) => q.k === 'obj' && (s.gm || !q.hidden) && seenB(q));
       if (it) return [nameOf(it), F.effectsOf(it)];
@@ -818,7 +884,7 @@
     // O que está embaixo do ponteiro: o do andar mais alto e, nele, o que está mais à frente
     function pick(p, deep, reach = slack(), fits = atHand(deep)) {
       const level = new Map(stack().map((f) => [f.id, f.order]));
-      return M.sortedItems(scene, Array.from(level.keys())).reverse().filter((it) => M.hits(it, p.x, p.y, reach)).sort((a, b) => level.get(b.f) - level.get(a.f)).find(fits);
+      return M.sortedItems(scene, Array.from(level.keys())).reverse().filter((it) => M.hits(it, p.x, p.y, reach)).sort((a, b) => level.get(b.f) - level.get(a.f) || (a.k === 'area') - (b.k === 'area')).find(fits);
     }
     function nearToken(p) { // para o dedo, com o mapa visto de longe
       const seen = new Set(stack().map((f) => f.id));
@@ -835,7 +901,7 @@
     function tokenAt(p, reach) {
       const far = (it) => Math.hypot(it.x - p.x, it.y - p.y) - M.tokenRadius(it);
       const seenB = inSight();
-      return scene.items.filter((it) => it.k === 'token' && far(it) * view.s <= reach && (s.gm || !it.hidden) && seenB(it)).sort((a, b) => far(a) - far(b))[0];
+      return scene.items.filter((it) => it.k === 'token' && far(it) * view.s <= reach && seenB(it)).sort((a, b) => far(a) - far(b))[0];
     }
     const screenPoint = (ev) => { const r = canvas.getBoundingClientRect(); return { x: ev.clientX - r.left, y: ev.clientY - r.top }; };
     const boxOf = (a, b) => ({ x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), w: Math.abs(a.x - b.x), h: Math.abs(a.y - b.y) });
@@ -943,6 +1009,7 @@
       if (tool === 'select') { downSelect(ev, sp, p); return; }
       if (tool === 'stamp') { downStamp(ev, sp, p); return; }
       if (storeys.tracing()) { gesture = storeys.begin(cell); draw(); return; }
+      if (vis.tracing()) { gesture = vis.begin(p); draw(); return; }
       if (['paint', 'wall', 'room', 'outline'].includes(tool)) aim(cell.x, cell.y);
       if (tool === 'paint' || tool === 'wall') {
         const size = tool === 'paint' ? opt.brush : 1;
@@ -999,7 +1066,7 @@
     }
     function showSelected() { // escolher algo no mapa abre o ícone Mover, que mostra os ajustes do que foi escolhido
       const fighters = main === 'fight' && chosen().every((it) => s.camp.has(it)); // no combate, mexer num lutador não tira os comandos da tela
-      if (selected.size && !fighters) main = 'move';
+      if (selected.size && !fighters && !(main === 'fog' && vis.keeps(chosen()))) main = 'move'; // em Visibilidade, a parte aberta mostra a peça de que ela fala
       refresh();
     }
     // Mouse: põe onde está. Dedo: a peça vai para onde ele tocou; a construção é arrastada e só um toque em cima dela confirma
@@ -1071,6 +1138,7 @@
         const r = Math.hypot(p.x - g.a.x, p.y - g.a.y);
         g.draft = r > 0.2 ? { k: 'circle', x: g.a.x, y: g.a.y, r: scene.grid.snap ? Math.max(0.5, round(r, 0.5)) : r, color: opt.shape, width: 0.08 } : null;
       } else if (g.type === 'pile') storeys.follow(g, cell);
+      else if (g.type === 'zone') vis.follow(g, p);
       else if (g.type === 'block') {
         if (g.still && Math.hypot(sp.x - g.from.x, sp.y - g.from.y) <= 6) return;
         g.still = false;
@@ -1079,7 +1147,12 @@
       else if (g.type === 'measure') { g.b = p; shareRule(g); }
       else if (g.type === 'box') {
         g.box = boxOf(g.a, p);
-        const inside = (it) => { const b = M.boundsOf(it); return b.x < g.box.x + g.box.w && b.x + b.w > g.box.x && b.y < g.box.y + g.box.h && b.y + b.h > g.box.y; };
+        const q = g.box;
+        const inside = (it) => { // uma área grande só entra se couber inteira
+          const b = M.boundsOf(it);
+          if (it.k === 'area') return b.x >= q.x && b.y >= q.y && b.x + b.w <= q.x + q.w && b.y + b.h <= q.y + q.h;
+          return b.x < q.x + q.w && b.x + b.w > q.x && b.y < q.y + q.h && b.y + b.h > q.y;
+        };
         const here = atHand();
         selected = new Set(Array.from(g.keep).concat(scene.items.filter((it) => inside(it) && here(it)).map((it) => it.id)));
       } else if (g.type === 'move') moveItems(g, p);
@@ -1098,7 +1171,8 @@
     const halted = (items) => (!s.gm && s.camp && (scene.play || {}).turn && items.some((it) => it.k === 'token') ? s.camp.halted() : '');
     // Leva o item; um boneco também vira para o lado em que andou
     function walk(it, dx, dy) {
-      const to = Object.assign({}, it, { x: it.x + dx, y: it.y + dy }, it.look && Math.hypot(dx, dy) > 0.3 && { rot: M.facing(dx, dy) });
+      const cells = it.k === 'area' ? Math.round : (v) => v;
+      const to = Object.assign({}, it, { x: cells(it.x + dx), y: cells(it.y + dy) }, (it.look || (it.k === 'token' && it.eye && it.eye.span)) && Math.hypot(dx, dy) > 0.3 && { rot: M.facing(dx, dy) });
       return Object.assign(to, { f: floorFor(to, floorBy(it.f)) });
     }
     function moveItems(g, p) {
@@ -1115,8 +1189,19 @@
       const freeForm = m.k === 'line' || m.k === 'circle' || m.k === 'rect' || m.k === 'wall';
       const [w, hh] = m.k === 'token' ? [m.size || 1, m.size || 1] : M.spanOf(m);
       let at = M.snap(scene.grid, to.x, to.y, w, hh);
-      if (freeForm && scene.grid.snap) at = { x: m.x + Math.round(to.x - m.x), y: m.y + Math.round(to.y - m.y) }; // desenhos andam de casa em casa, sem sair do alinhamento
+      if (m.k === 'area' || (freeForm && scene.grid.snap)) at = { x: m.x + Math.round(to.x - m.x), y: m.y + Math.round(to.y - m.y) }; // desenhos andam de casa em casa, sem sair do alinhamento
       g.items.forEach((it) => lift.set(it.id, walk(it, at.x - m.x, at.y - m.y)));
+      const tied = scene.items.filter((it) => it.k === 'area' && it.on && lift.has(it.on) && !selected.has(it.id)); // e as áreas presas a um token aparecem indo com ele
+      if (tied.length) K.ride(g.items.map((it) => lift.get(it.id)).concat(tied)).forEach((it) => { if (tied.some((q) => q.id === it.id)) lift.set(it.id, it); });
+    }
+    /* Onde o token de quem joga para, se há parede ou névoa no caminho. Devolve o que muda nele, ou null se ele nem sai do lugar */
+    function reached(it, patch) {
+      const to = Object.assign({}, it, patch);
+      if (s.gm || it.k !== 'token' || (to.x === it.x && to.y === it.y)) return patch;
+      const at = fog.reach(it, to);
+      if (at === to) return patch;
+      if (!at) { ctx.toast('Há uma parede no caminho.'); return null; }
+      return Object.assign({}, patch, at, { f: floorFor(Object.assign({}, it, at), floorBy(it.f)) });
     }
     function moveHandle(g, p) {
       const it = g.item;
@@ -1150,6 +1235,7 @@
       const at = cellAt(p);
       if (g.type === 'paint' || g.type === 'room') { if (g.rows) finishPaint(g.rows, at); } else if (g.type === 'fill') run(pour)(at);
       else if (g.type === 'pile') run(storeys.finish)(g);
+      else if (g.type === 'zone') run(vis.finish)(g);
       else if (g.type === 'door') run(putDoor)(p);
       else if (g.type === 'pick') run(takeSample)(p);
       else if (g.type === 'light') { const q = scene.grid.snap ? M.snap(scene.grid, p.x, p.y, 1, 1) : p; run(() => addItems([{ k: 'light', x: q.x, y: q.y, r: opt.radius, color: opt.light, power: 1 }], true))(); } else if (g.type === 'crop') { if (g.box) run(part.done)(g.box); } else if (g.type === 'block') run(blocks.finish)(g, g.still); else if (g.type === 'stamp') { if (!stamp.build || !touch || (g.sure && g.still)) run(drop)(null, g.line); else renderOptions(); } else if (g.type === 'measure') shareRule(g, true);
@@ -1163,7 +1249,7 @@
           const m = moved.get(it.id);
           const patch = {};
           ['x', 'y', 'w', 'h', 'r', 'rot', 'size', 'f'].forEach((k) => { if (m[k] !== it[k]) patch[k] = m[k]; }); // só o que o arrasto mudou, sem pisar no que outra pessoa editou
-          return itemOp(itemNow(it), patch);
+          return itemOp(itemNow(it), reached(itemNow(it), patch) || {});
         })));
       } else if (g.type === 'pan' && g.still && g.menu) openMenu(screenPoint(ev), p);
       else if (g.type === 'pan' && g.still && g.block) blocks.tap(at);
@@ -1215,7 +1301,7 @@
       if (key === '/') { act(() => openQuick('tudo')); return; }
       if (ev.altKey) return;
       if (key === ' ' && !t.matches('button, a')) { ev.preventDefault(); space = true; stage.classList.add('is-pan'); return; }
-      if (key === 'escape') { act(() => { if (closeMenu() || (s.camp && s.camp.dropAim())) return; cancelGesture(); if (tool === 'block' || tool === 'shift') { setTool('size', true); return; } if (stamp || tool === 'crop' || storeys.tracing()) { release(); return; } selected = new Set(); setTool('select'); }); return; }
+      if (key === 'escape') { act(() => { if (closeMenu() || (s.camp && s.camp.dropAim())) return; cancelGesture(); if (tool === 'block' || tool === 'shift') { setTool('size', true); return; } if (stamp || tool === 'crop' || storeys.tracing() || vis.tracing()) { release(); return; } if (!selected.size && vis.who()) { vis.back(); return; } selected = new Set(); setTool('select'); }); return; }
       if (key === 'x') { if (stamp) act(() => turnStamp(ev.shiftKey)); else if (tool === 'door') act(() => { opt.doorTurn = (opt.doorTurn + 1) % 4; draw(); }); else if (selected.size) act(() => turnSelected(ev.shiftKey ? 0 : 1, ev.shiftKey)); return; }
       if ((key === 'delete' || key === 'backspace') && selected.size) { act(removeSelected); return; }
       const arrow = { arrowleft: [-1, 0], arrowright: [1, 0], arrowup: [0, -1], arrowdown: [0, 1] }[key];
@@ -1228,7 +1314,7 @@
         });
         return;
       }
-      if (arrow && selected.size) { act(() => { const why = halted(chosen()); if (why) throw fail(why); change(chosen(), (it) => walk(it, arrow[0], arrow[1])); }); return; }
+      if (arrow && selected.size) { act(() => { const why = halted(chosen()); if (why) throw fail(why); change(chosen(), (it) => reached(it, walk(it, arrow[0], arrow[1])) || {}); }); return; }
       if (key === '+' || key === '=') { act(() => stepZoom(1)); return; }
       if (key === '-') { act(() => stepZoom(-1)); return; }
       if (key === '0') { act(() => fit()); return; }
@@ -1245,6 +1331,18 @@
     canvas.setAttribute('role', 'img');
     canvas.tabIndex = -1;
     const stage = h('div', 'mp-stage', canvas, signals ? signals.node : '');
+    const areas = K.createAreas({ // fumaça, perigo, alarme, passagem e texto, no mapas-areas.js
+      gm: s.gm, live: s.live, camp: s.camp, links, fog, node: stage, scene: () => scene, order: (id) => (floorBy(id) || {}).order, floorId: () => floorId, floorName: (id) => floorTitle(floorBy(id)),
+      commit, change, itemOp, newOp, open: (text, order) => vis.open(text, order), tell(kind, d) { if (signals) signals.tell(kind, d); }, show: (it) => choose(it.id), refresh: () => renderPanel(true),
+      markPart: (says, done) => markPart(says, (b) => { release(); done(b); })
+    });
+    const vis = K.createVisibility({ // o painel Visibilidade e o Ver como, no mapas-visibilidade.js
+      gm: s.gm, live: s.live, camp: s.camp, me: s.me, links, fog, areas, getImage, stage, scene: () => scene, floor, order: (id) => (floorBy(id) || {}).order, ofLevel, onLevel, lamps: lampsOf,
+      setScene, commit, change, itemOp, newOp, place, ease, peek: (key, make) => live(key, make), fighting: () => Boolean(s.camp && s.camp.turn()),
+      hit: (p) => pick(p, true, slack(), (it) => it.k === 'door' || it.k === 'wall'), chosen, choose, shown: (it) => lift.get(it.id) || it, formTools: (it) => formTools(it), ending: () => endRow(),
+      tool: () => tool, setTool, release, openMain, main: () => main, showDrawer, wide: () => wide.matches, goFloor, label, metres: (cells) => K.metres(cells, scene.grid.unit) + ' m',
+      redraw: () => draw(), refresh, renderPanel
+    });
     const head = h('div', 'mp-head');
     const bar = h('nav', 'mp-mains');
     const options = h('div', 'mp-opts'); // no celular: o que está na mão
@@ -1372,10 +1470,12 @@
       undoB.disabled = !undo.length;
       redoB.disabled = !redo.length;
       const { order } = floor();
-      const onTable = s.kind === 'table' ? K.mainFloor(scene).order : null; // a altura que os jogadores veem
+      const party = s.gm && byToken() ? fog.seers() : [];
+      const onTable = s.kind === 'table' && !party.length ? K.mainFloor(scene).order : null; // a altura que os jogadores veem
       const all = M.heights(scene);
+      const markOf = (q) => { const names = party.filter((x) => q.floors.some((f) => f.id === x.it.f)).map((x) => x.name); return q.order === onTable ? 'Os jogadores estão vendo este andar' : names.length ? 'Aqui: ' + names.join(', ') : ''; };
       showB.hidden = !s.gm || onTable === null || onTable === order;
-      levels.show(s.gm && all.length > 1 ? all.map((q) => ({ id: q.order, name: q.name, mark: q.order === onTable ? 'Os jogadores estão vendo este andar' : '' })) : [], order);
+      levels.show(s.gm && all.length > 1 ? all.map((q) => ({ id: q.order, name: q.name, mark: markOf(q) })) : [], order);
     }
 
     /* ---------- 9. BARRA DO CELULAR E MENU ---------- */
@@ -1437,7 +1537,7 @@
       if (main === 'fight' && chosen().every((it) => s.camp.has(it))) return s.camp.top.summary(() => showDrawer(true));
       if (selected.size) {
         return [h('strong', 'mp-opt', one ? nameOf(one) : ctx.plural(selected.size, 'item', 'itens')), chosen().some(turns) && iconButton('rotate', 'Girar', () => turnSelected(1, false)), chosen().some(turns) && iconButton('flip', 'Espelhar', () => turnSelected(0, true)),
-          iconButton('copy', 'Duplicar', () => copies(chosen(), 1)), iconButton('trash', 'Apagar', removeSelected), ghost('Ajustar', () => { main = 'move'; showDrawer(true); })].filter(Boolean);
+          iconButton('copy', 'Duplicar', () => copies(chosen(), 1)), iconButton('trash', 'Apagar', removeSelected), ghost('Ajustar', () => { if (main !== 'fog' || !vis.keeps(chosen())) main = 'move'; showDrawer(true); })].filter(Boolean);
       }
       if (storeys.tracing()) return [h('span', 'mp-opt', storeys.hint()), ghost(tool === 'struct' ? 'Cancelar' : 'Pronto', release)];
       const kinds = toolsOf(main).filter((t) => !t.loose);
@@ -1451,7 +1551,8 @@
       else if (main === 'floors') {
         const g = M.groupOf(scene, floor());
         list.push(now(planNow(floor(), g && M.areaOf(g.area).box), floor().name + (g ? ' · ' + g.name : '')), ghost('Contornar', () => setTool('struct')));
-      } else if (main === 'size') list.push(h('span', 'mp-opt', blocks.hint()), tool === 'size' ? ghost('Opções', () => showDrawer(true)) : ghost('Cancelar', () => setTool('size', true)));
+      } else if (main === 'fog') list.push(...vis.summary());
+      else if (main === 'size') list.push(h('span', 'mp-opt', blocks.hint()), tool === 'size' ? ghost('Opções', () => showDrawer(true)) : ghost('Cancelar', () => setTool('size', true)));
       return list;
     }
     function renderOptions() {
@@ -1501,16 +1602,17 @@
         items.every((it) => it.k === 'token') && sizeRow(items, again),
         ...states.map(([state, text]) => menuItem('Deixar ' + text.toLowerCase(), () => change([hit], { state }))),
         one && signals && menuItem('Apontar para todos', () => signals.ping(middle(hit))),
-        one && (hit.k === 'light' || (d && d.light)) && menuItem(hit.off ? 'Acender' : 'Apagar a luz', () => flick(itemNow(hit))),
+        one && (hit.k === 'light' || (d && d.light) || hit.plug) && menuItem(hit.plug ? (hit.off ? 'Ligar ' : 'Desligar ') + hit.plug : hit.off ? 'Acender' : 'Apagar a luz', () => flick(itemNow(hit))),
         items.some(turns) && menuItem(hit.k === 'token' && one ? 'Virar' : 'Girar 90°', () => turnSelected(1, false)),
         items.some(turns) && menuItem('Espelhar', () => turnSelected(0, true)),
         menuItem('Duplicar', () => copies(chosen(), 1)),
         menuItem('Copiar', copySelected),
         layerActs(again).length > 1 && layers,
-        s.gm && menuItem(hidden ? 'Mostrar aos jogadores' : 'Esconder dos jogadores', () => change(chosen(), { hidden: !hidden })),
+        s.gm && !items.every((it) => it.k === 'area') && menuItem(hidden ? 'Mostrar aos jogadores' : 'Esconder dos jogadores', () => change(chosen(), { hidden: !hidden })),
+        one && s.gm && hit.k === 'token' && fog.on() && vis.watchers(hit).map((text) => h('p', 'mp-menu__note', text))[0],
         menuItem('Guardar na biblioteca', saveToLibrary),
         one && hit.k === 'obj' && ruleItem(F.effectsOf(hit)),
-        !items.every((it) => ['light', 'entry', 'wall'].includes(it.k)) && menuItem('Baixar imagem', () => K.savePieces(chosen(), one ? nameOf(hit) : scene.name)),
+        !items.every((it) => ['light', 'entry', 'wall', 'area'].includes(it.k)) && menuItem('Baixar imagem', () => K.savePieces(chosen(), one ? nameOf(hit) : scene.name)),
         menuItem('Apagar', removeSelected, true)
       ].filter(Boolean);
     }
@@ -1677,7 +1779,7 @@
       const mid = center();
       const inView = inSight();
       const many = M.blocksOf(scene).length > 1;
-      const seen = (it) => s.gm || (inView(it) && !it.hidden && !(layer(it.l) || {}).hidden && !['light', 'entry', 'wall'].includes(it.k) && !M.looksWall(it, false));
+      const seen = (it) => !K.isMark(it) && (s.gm || (inView(it) && !it.hidden && !(layer(it.l) || {}).hidden && !['light', 'entry', 'wall'].includes(it.k) && !M.looksWall(it, false)));
       const kindOf = (it) => (it.k === 'token' ? (it.char ? 'personagem' : 'token') : it.k === 'light' || (M.defOf(it) || {}).light ? 'luz' : it.k === 'door' ? 'porta' : it.k !== 'obj' ? 'outro' : it.item ? 'item' : 'objeto');
       return scene.items.filter(seen).map((it) => {
         const b = M.boundsOf(it);
@@ -1725,6 +1827,28 @@
       centerOn(it);
       if (reachable(it)) { selected = new Set([id]); showSelected(); }
     }
+    // Escolhe uma peça sem trocar de painel e leva a vista até ela. Sem id, não fica nada escolhido
+    function choose(id) {
+      const it = id && itemNow({ id });
+      if (id && !it) throw fail('Essa peça já não está no mapa.');
+      if (it) goFloor(it.f);
+      stamp = null;
+      tool = 'select';
+      selected = new Set(it ? [id] : []);
+      if (it && !framed(M.boundsOf(it))) lookAt(middle(it));
+      if (it) flash(it);
+      refresh();
+    }
+    // Uma área que acabou de ser marcada entra no mapa já escolhida, para a pessoa ajustar
+    function place(it) {
+      const made = fresh(it, topZ());
+      commit([newOp(made)]);
+      if (!itemNow(made)) return; // passou do limite
+      tool = 'select';
+      selected = new Set([made.id]);
+      showSelected();
+      if (!wide.matches && ['pass', 'text', 'reveal'].includes(made.t)) showDrawer(true); // estas não fazem nada sem uma escolha
+    }
     // O que a busca rápida faz além de achar peças: [nome, outras palavras, ação, ícone]
     function commands() {
       const lamps = lampsOf();
@@ -1736,7 +1860,7 @@
       if (s.gm && doors.length) list.push(['Abrir todas as portas', 'destrancar', setDoors('open', 'Portas deste andar abertas.'), 'door'], ['Fechar todas as portas', '', setDoors('closed', 'Portas deste andar fechadas.'), 'door'], ['Trancar todas as portas', 'chave', setDoors('locked', 'Portas deste andar trancadas.'), 'lock']);
       const { order } = floor();
       if (s.gm) M.heights(scene).filter((q) => q.order !== order).forEach((q) => list.push(['Ir para ' + q.name, 'andar ' + q.order + ' subir descer nível', () => goHeight(q.order), q.order > order ? 'up' : 'down']));
-      if (s.kind === 'table' && s.gm && order !== K.mainFloor(scene).order) list.push(['Mostrar este andar aos jogadores', 'mesa', () => setScene({ shown: floorId }), 'eye']);
+      if (s.kind === 'table' && s.gm && order !== K.mainFloor(scene).order && !byToken()) list.push(['Mostrar este andar aos jogadores', 'mesa', () => setScene({ shown: floorId }), 'eye']);
       const still = !K.motion.on();
       list.push([still ? 'Ligar as animações' : 'Parar as animações', 'mexer movimento água fogo neon telas', () => { setMotion(still); ctx.toast(still ? 'Animações ligadas neste aparelho.' : 'Animações paradas neste aparelho.'); }, still ? 'eye' : 'eyeoff']);
       list.push(['Ver o mapa todo', 'enquadrar zoom afastar', () => fit(), 'fit'], ['Procurar neste mapa', 'achar localizar onde está', () => K.soon(() => openQuick('aqui')), 'search']);
@@ -1747,7 +1871,7 @@
         const { grid } = scene;
         list.push(
           [grid.show ? 'Esconder a grade' : 'Mostrar a grade', 'casas quadrados', () => setScene({ grid: Object.assign({}, scene.grid, { show: !scene.grid.show }) }), 'room'],
-          ...blocks.commands(),
+          ...vis.commands(), ...blocks.commands(),
           ['Novo andar', 'criar piso subir em cima', () => storeys.add(1), 'up'], ['Novo subsolo', 'criar porão andar descer embaixo', () => storeys.add(-1), 'down'], ['Trazer um mapa salvo', 'juntar somar', bringMap, 'map'],
           s.kind === 'table' ? ['Salvar como mapa', 'guardar copiar', () => saveAsMap(), 'map'] : ['Abrir mesa com este mapa', 'jogar jogadores', () => openAsTable(), 'people'], ['Baixar imagem', 'exportar png foto bloco', blocks.download, 'image']
         );
@@ -1770,8 +1894,8 @@
       if (!force && body.contains(document.activeElement) && document.activeElement.matches('input:not([type="checkbox"]), textarea, select')) { stale = true; return; } // não troca o campo no meio da digitação
       stale = false;
       if (shown) scrolls[shown] = body.scrollTop;
-      const at = tool === 'block' ? tool : main; // as opções de um bloco novo tomam o lugar do painel, e começam do alto
-      const stay = at === main || at === shown;
+      const at = tool === 'block' ? tool : main === 'fog' ? 'fog/' + vis.part() : main; // as opções de um bloco novo tomam o lugar do painel, e começam do alto
+      const stay = tool !== 'block' || at === shown;
       shown = at;
       refill(body, PANEL[main]().filter(Boolean));
       body.scrollTop = (stay && scrolls[at]) || 0;
@@ -1830,6 +1954,13 @@
       return node;
     }
 
+    // O que o formulário de uma peça precisa, em qualquer painel em que ele apareça
+    const formTools = (one) => ({
+      change: (patch) => change([one], patch), preview: (patch) => { lift.set(one.id, Object.assign({}, one, lift.get(one.id), patch)); draw(); }, roll: publish, links, link, bags,
+      buttons: (it) => bags.acts(it).map(([text, fn]) => primary(text, fn)), camp: s.camp && s.camp.form(one), unit: scene.grid.unit, areas, vis: s.gm && vis
+    });
+    const endRow = (more) => h('div', 'mp-row mp-row--btns', ghost('Duplicar', () => copies(chosen(), 1)), more, danger('Apagar', removeSelected));
+
     const PANEL = {
       fight: () => [], // o conteúdo está em combat
       move() {
@@ -1842,19 +1973,16 @@
             wide.matches && h('div', 'mp-keys', h('h3', 'mp-sub', 'Atalhos'), h('p', 'block__hint', 'Roda do mouse aproxima. Botão direito arrastado, botão do meio ou Espaço move a vista. Botão direito numa peça mostra o que dá para fazer com ela. Shift soma à seleção e deixa a parede reta.'), h('p', 'block__hint', 'X gira, Shift+X espelha, setas andam uma casa, Enter põe a peça que está no ponteiro, Ctrl+Z desfaz, Ctrl+C e Ctrl+V copiam, Ctrl+D duplica, Delete apaga, Esc solta tudo. A tecla / abre a busca rápida e Ctrl+F procura neste mapa.' + (s.gm ? ' Dois cliques abrem uma porta ou acendem uma luz. Page Up e Page Down trocam de andar.' : '')))];
         }
         const one = items.length === 1 ? items[0] : null;
-        const preview = (patch) => { lift.set(one.id, Object.assign({}, one, lift.get(one.id), patch)); draw(); };
-        const update = (patch) => change([one], patch);
         const parts = [ways('move'), !(one && (links.who(one) || {}).name) && h('h3', 'mp-panel__title', one ? nameOf(one) : ctx.plural(items.length, 'item', 'itens'))]; // a ficha ligada já traz o nome
-        const buttons = (it) => bags.acts(it).map(([text, fn]) => primary(text, fn));
-        if (one) parts.push(...itemForm(one, { change: update, preview, roll: publish, links, link, bags, buttons, camp: s.camp && s.camp.form(one), unit: scene.grid.unit })); else parts.push(row(ghost('Girar 90°', () => turnSelected(1, false)), ghost('Espelhar', () => turnSelected(0, true))));
+        if (one) parts.push(...itemForm(one, formTools(one)), ...(one.k !== 'token' ? [] : s.gm ? vis.watchers(one) : one.hidden ? ['Só você e quem mestra veem este token.'] : []).map((text) => h('p', 'block__hint', text))); else parts.push(row(ghost('Girar 90°', () => turnSelected(1, false)), ghost('Espelhar', () => turnSelected(0, true))));
         const order = pile.view(items, () => renderPanel(true));
         if (order.length) parts.push(h('h4', 'mp-sub', 'Camadas'), ...order);
         if (s.gm) {
           const homes = scene.floors.filter((f) => items.every((it) => it.f === f.id || M.inScope(scene, f, Math.floor(it.x), Math.floor(it.y)))).reverse(); // onde tudo isso cabe
-          parts.push(homes.length > 1 && field('Andar', select(homes.map((f) => [f.id, [f.name, (M.groupOf(scene, f) || {}).name].filter(Boolean).join(' · ')]), items[0].f, (v) => change(items, { f: v }))),
-            check('Escondido dos jogadores', items.every((it) => it.hidden), (v) => change(items, { hidden: v })));
+          parts.push(homes.length > 1 && field('Andar', select(homes.map((f) => [f.id, floorTitle(f)]), items[0].f, (v) => change(items, { f: v }))),
+            !items.every((it) => it.k === 'area') && check('Escondido dos jogadores', items.every((it) => it.hidden), (v) => change(items, { hidden: v })));
         }
-        parts.push(h('div', 'mp-row mp-row--btns', ghost('Duplicar', () => copies(chosen(), 1)), ghost('Guardar na biblioteca', saveToLibrary), danger('Apagar', removeSelected)));
+        parts.push(endRow(!items.some((it) => it.k === 'area') && ghost('Guardar na biblioteca', saveToLibrary)));
         return parts;
       },
       ground() {
@@ -1905,7 +2033,7 @@
           group('Luminárias', tiles(Array.from(kinds.values()).map((x) => ({ id: x.id, name: x.name, thumb: () => F.thumbOf(x, 40) })), (stamp && stamp.from) || '', (id) => take(kinds.get(id)))),
           h('h3', 'mp-sub', 'Neste mapa'),
           field('Escuridão', slider(scene.dark, 0, 1, 0.05, live('dark', (v) => v), (v) => setScene({ dark: v })), 'Com luzes, o resto do mapa some no escuro. Quem mestra ainda enxerga um pouco.'),
-          lamps.length > 0 && group('Luzes de ' + levelName() + ': ' + on + ' de ' + lamps.length + (on === 1 ? ' acesa' : ' acesas'), h('div', 'mp-two', ghost('Acender todas', all(false)), ghost('Apagar todas', all(true))))
+          lamps.length > 0 && group('Luzes ' + ofLevel() + ': ' + on + ' de ' + lamps.length + (on === 1 ? ' acesa' : ' acesas'), h('div', 'mp-two', ghost('Acender todas', all(false)), ghost('Apagar todas', all(true))))
         ];
       },
       build: () => [openPlaces().node],
@@ -1922,6 +2050,7 @@
       },
       floors: () => storeys.panel(),
       size: () => blocks.panel(),
+      fog: () => vis.panel(),
       layers() {
         const put = (layers) => setScene({ layers });
         const swap = (i, j) => { const l = scene.layers.slice(); [l[i], l[j]] = [l[j], l[i]]; put(l); };
@@ -2021,14 +2150,15 @@
       const base = pile ? pile.base || 0 : floor().order;
       const inside = pile ? M.areaOf(pile.area).has : () => true;
       const { cols, rows } = M.sizeOf(floor());
+      const cut = K.splitMarks(scene, area); // de uma regra de parede, só o pedaço que está ali
       const floors = M.heights(scene).filter((q) => pile || v.all || q.order === base).map(({ order, floors: all }) => {
         const parts = pile ? all.filter((f) => f.g === pile.id || (order === base && !f.g)) : M.stackOf(scene, order).filter((f) => f.order === order);
         if (!parts.length) return null;
         const seenB = (it, x, y) => inside(x, y) && !parts.slice(parts.findIndex((f) => f.id === it.f) + 1).some((f) => M.covers(scene, f, x, y));
-        const items = M.sortedItems(scene, parts.map((f) => f.id)).filter((it) => it.k !== 'token' && seenB(it, Math.floor(it.x), Math.floor(it.y)));
+        const items = M.sortedItems(cut, parts.map((f) => f.id)).filter((it) => it.k !== 'token' && !K.MARKS.includes(it.t) && seenB(it, ...spotOf(it)));
         const got = M.reframe({ rows: M.within(M.emptyRows(cols, rows), M.overlay(parts.map((f) => f.rows)), inside), items }, area.w, area.h, -area.x, -area.y);
         const { name } = M.raise(parts[0], order - base);
-        return { name, level: order - base, rows: got.rows, items: got.items.map((x) => M.slimItem(x, ['id', 'f', 'l', 'z', 'by', 'hidden'])) };
+        return { name, level: order - base, rows: got.rows, items: got.items.map((x) => M.slimItem(x, ['id', 'f', 'l', 'z', 'by', 'hidden', 'on', 'ride', 'to', 'fired', 'shut', 'saw', 'told', 'wait'])) };
       }).filter((f) => f && (!f.level || f.items.length || M.paintedIn(f.rows))).sort((a, b) => Boolean(a.level) - Boolean(b.level)); // o de entrada vem primeiro
       if (!floors.some((f) => f.items.length || M.paintedIn(f.rows))) throw fail('Essa parte do mapa está vazia.');
       const data = { dark: scene.dark, back: scene.back || '', floors, sources: scene.sources };
@@ -2052,7 +2182,7 @@
     }
     // Uma cópia do mapa fora do espaço de trabalho, numa moldura justa: ele todo ou só um bloco
     function smallCopy(b) {
-      const sc = b ? M.cropScene(scene, b) : M.trim(scene);
+      const sc = b ? M.cropScene(K.splitMarks(scene, b), b) : M.trim(scene);
       return B.clone(Object.assign(K.settingsOf(sc), { v: 2, floors: sc.floors, items: sc.items }, b && { name: (scene.name + ' - ' + b.name).slice(0, 80) }));
     }
     const readyCopy = async () => { if (s.flush) await s.flush(); return smallCopy(); }; // o mapa todo, já salvo
@@ -2088,13 +2218,15 @@
       const first = M.framesOf(scene)[0];
       const far = M.tidy(from, [first.x, first.y]).scene; // já no espaço de trabalho, com o canto no do primeiro bloco
       const [ids, piles] = [new Map(from.floors.map((f) => [f.id, B.newId()])), new Map(from.groups.map((g) => [g.id, B.newId()]))];
+      const now = new Map(from.items.map((it) => [it.id, B.newId()])); // as peças também mudam de id: o que aponta para elas vai junto
+      const tied = (it) => Object.assign({}, it.on && { on: now.get(it.on) }, it.shut && { shut: it.shut.map((id) => now.get(id)) }, it.to && it.to.f && { to: Object.assign({}, it.to, { f: ids.get(it.to.f) }) });
       const next = {
         floors: far.floors.map((f) => Object.assign({}, f, { id: ids.get(f.id), ox: floor().ox, oy: floor().oy }, f.g && { g: piles.get(f.g) })),
         groups: far.groups.map((g) => Object.assign({}, g, { id: piles.get(g.id) })),
-        items: far.items.map((it) => Object.assign({}, it, { id: B.newId(), f: ids.get(it.f), by: s.me }))
+        items: far.items.map((it) => Object.assign({}, it, { id: now.get(it.id), f: ids.get(it.f), by: s.me }, it.k !== 'token' && tied(it)))
       };
       const entry = ids.get(K.mainFloor(from).id);
-      if (v.mode === 'swap') save(Object.assign(next, { layers: from.layers, dark: from.dark, back: from.back || '', grid: far.grid, blocks: far.blocks, shown: entry, sources: M.sourcesOf(from.sources), credit: from.credit }));
+      if (v.mode === 'swap') save(Object.assign(next, { layers: from.layers, dark: from.dark, back: from.back || '', grid: far.grid, blocks: far.blocks, shown: entry, sources: M.sourcesOf(from.sources), credit: from.credit, fog: from.fog }), [fog.cutOp([0, 0, M.SPACE, M.SPACE].join())]);
       else save(Object.assign(onTop(next, from), { sources: M.sourcesOf(scene.sources, from.sources) }));
       goFloor(entry);
       fit();
@@ -2160,8 +2292,12 @@
     function resized() {
       const now = { w: canvas.clientWidth, h: canvas.clientHeight };
       if (!now.w || (last && last.w === now.w && last.h === now.h)) return;
-      if (last) { view.x += (now.w - last.w) / 2; view.y += (now.h - last.h) / 2; paint(); } else if (!found) fit(M.viewOf(scene));
+      if (last) { view.x += (now.w - last.w) / 2; view.y += (now.h - last.h) / 2; paint(); } else if (!found) fit(firstView());
       last = now;
+    }
+    function firstView() { // quem vê pela névoa começa no que conhece; os outros, no mapa inteiro
+      const b = eyes() && fog.knownBox(eyes(), floor().order);
+      return b ? { x: b.x - 2, y: b.y - 2, w: b.w + 4, h: b.h + 4 } : M.viewOf(scene);
     }
     const watchSize = new ResizeObserver(() => {
       if (s.camp) stage.style.setProperty('--top', s.camp.top.node.offsetHeight + 'px'); // o que está em cima do mapa empurra a barra do celular
@@ -2175,20 +2311,26 @@
       status(text) { state.textContent = text; state.classList.toggle('is-quiet', text === 'Salvo' || text === 'Alterado'); },
       stamp(build) { carry({ build, name: build.name }); },
       sync(next) {
+        const was = scene.dark;
         scene = next;
         settle();
+        ease(was);
       },
       // Para a aba Mapa de uma campanha
       scene: () => scene,
       change,
+      sees: (it) => s.gm || !eyes() || fog.sees(it, eyes()), // quem joga vê esta peça agora
+      turned: () => areas.turn(), // a vez passou, ou a rodada
+      drop(it) { if (itemNow(it)) commit([itemOp(itemNow(it), null)], true); }, // o token foi para outro mapa
       flash(it, bring) { // bring: se a peça está fora da vista, a tela vai até ela
+        if (!api.sees(it)) return;
         resized();
         if (bring && !gesture && !framed(M.boundsOf(it))) centerOn(it); else flash(it);
       },
       changed() { // algum lutador mudou
         draw();
         bags.refresh();
-        if (main === 'move') renderPanel(); else if (main === 'fight') renderOptions();
+        if (main === 'move' || main === 'fog') renderPanel(); else if (main === 'fight') renderOptions();
         if (shelves.people && s.camp.records().map((x) => x.id).join() !== groupNow) shelves.people.again();
       },
       // quiet: no celular a gaveta fica fechada. force: mesmo com a pessoa no meio de alguma coisa
@@ -2218,7 +2360,7 @@
         rolls = list;
         if (main === 'dice') renderPanel();
       },
-      destroy() { off.abort(); hideFact(); watchSize.disconnect(); bags.destroy(); links.destroy(); if (signals) signals.destroy(); K.editors.delete(api); s.close(); }
+      destroy() { off.abort(); clearTimeout(late); hideFact(); watchSize.disconnect(); bags.destroy(); links.destroy(); fog.destroy(); areas.destroy(); vis.destroy(); if (signals) signals.destroy(); K.editors.delete(api); s.close(); }
     };
     K.editors.add(api);
     return api;

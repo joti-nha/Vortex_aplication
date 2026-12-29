@@ -284,10 +284,11 @@
         await store.batch(list.map((a) => ({ path: 'mapPacks/' + id + '/assets/' + a.id, data: null })).concat({ path: 'mapPacks/' + id, data: null }));
         forgetPacks();
       },
+      secrets: (tableCode) => home + 'mapSecrets/' + tableCode, // onde fica o que só quem mestra a mesa pode ver
       async removeTable(tableCode) {
         const base = 'mapTables/' + tableCode;
         const parts = await Promise.all(['floors', 'items', 'rolls', 'signals', 'fog'].map(async (sub) => (await store.list(base + '/' + sub)).map((d) => ({ path: base + '/' + sub + '/' + d.id, data: null }))));
-        await store.batch([].concat(...parts, { path: base, data: null }));
+        await store.batch([].concat(...parts, { path: base, data: null }, { path: bank.secrets(tableCode), data: null }));
       },
 
       // Mapas publicados. A lista vem em páginas, do maior para o menor em by: 'postedAt' ou 'uses'. after é o último da página anterior
