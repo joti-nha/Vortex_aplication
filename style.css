@@ -4888,7 +4888,7 @@ button.mp-flr__main, .mp-flr__base { cursor: pointer; }
 .mp-asleep p, .mp-seenby { margin: 0; }
 .mp-point { display: flex; align-items: center; gap: 0.35rem; padding: 0.2rem 0.2rem 0.2rem 0.7rem; border: 1px solid var(--linha); border-radius: 8px; background: var(--casco); }
 .mp-point > .mp-stack__text { flex: 1; }
-.mp-blank { position: absolute; z-index: 1; top: 50%; left: 50%; width: max-content; max-width: min(21rem, 100% - 2.4rem); margin: 0; color: var(--nevoa-2); text-align: center; text-wrap: balance; transform: translate(-50%, -50%); pointer-events: none; }
+.mp-unseen { position: absolute; z-index: 1; top: 50%; left: 50%; width: max-content; max-width: min(21rem, 100% - 2.4rem); margin: 0; color: var(--nevoa-2); text-align: center; text-wrap: balance; transform: translate(-50%, -50%); pointer-events: none; }
 .mp-as, .mp-twin__name { position: absolute; top: calc(0.6rem + var(--top)); left: 50%; max-width: calc(100% - 1.2rem); margin: 0; border: 1px solid var(--ambar); border-radius: 999px; background: rgba(var(--casco-rgb), 0.97); font-size: var(--t-s); transform: translateX(-50%); }
 .mp-as { z-index: 3; display: flex; align-items: center; gap: 0.5rem; padding: 0.25rem 0.3rem 0.25rem 0.8rem; }
 .mp-as > .btn { flex: none; border-radius: 999px; }

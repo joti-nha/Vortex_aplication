@@ -1257,8 +1257,9 @@
     holofote: (t) => ({ spin: (Math.abs((t % 32) - 16) - 8) * 5.6 }) // varre de um lado ao outro
   };
   const rigs = new WeakMap(); // lista de itens: o que vale para as luzes do mapa todo
+  const NO_CUTS = [];
   function rigOf(scene) { // { cut: circuitos desligados, dark, on: luzes presas a um token, tokens: os que carregam alguma }
-    const cuts = (scene.fog && scene.fog.cut) || [];
+    const cuts = (scene.fog && scene.fog.cut) || NO_CUTS;
     const old = rigs.get(scene.items);
     if (old && old.dark === scene.dark && old.cuts === cuts) return old;
     const on = scene.items.filter((it) => it.k === 'light' && it.on);
@@ -1770,7 +1771,8 @@
      draw(ctx, cena, opções): view { x, y, s } em pixels; ratio da tela; floorId (a altura de quem olha é a desse andar);
      only (só esse andar, sem os de baixo); gm (vê o que está oculto); lift (itens fora do lugar enquanto são arrastados);
      sees (se um token ou uma área está à vista), veil (cobre a cena já iluminada com a névoa) e over (o que fica por cima dela, [{ it, alpha }]), de
-     mapas-nevoa.js; glow (claridade em volta de quem olha, no escuro);
+     mapas-nevoa.js; glow (claridade em volta de quem olha, no escuro)
+     e recall ({ cv, box }: um ponto por casa lembrada, que continua dando para ler no escuro);
      dark (a escuridão agora, enquanto ela muda aos poucos; sem ela, a da cena);
      who (o que a ficha de um token diz: who(token), de mapas-fichas.js); plain (sem marcas); now (espera tudo ficar pronto); t (instante da animação; sem ele tudo fica parado);
      edge (imagem de um bloco só: a caixa dele, [x0, y0, x1, y1], vale como borda do mapa).
@@ -2034,8 +2036,8 @@
       const [w, hh] = [(zone.x1 - zone.x0) * q, (zone.y1 - zone.y0) * q];
       plan.forEach((l) => { const same = passes.filter((p) => p.order === l.p.order); l.beams = l.lit.length ? castAll(l.p.order, same, l.lit) : []; l.shadows = l.gloom.length ? castAll(l.p.order, same, l.gloom, shadeColor(dim)) : []; });
       const from = plan.findIndex((l) => l.lit.length || l.pools.length); // andares que só tapam a luz de quem tem luz embaixo
-      const now = [zone.x0, zone.y0, w, hh, q, dark].concat(plan.map((l, i) => [i > from && from >= 0 ? mark(l.p.cover) + '/' + l.p.alpha : '', l.pools.length ? mark(l.glowed) : 0].concat(l.beams.map((b, j) => b.n + '*' + (l.lit[j].beat || 1)), l.shadows.map((b) => b.n), l.night.map((it) => [it.x, it.y, it.cells])).join(' '))).join('|');
-      if (glow !== now) mixLight(plan, zone, q, w, hh, dark, dim, shaded);
+      const now = [zone.x0, zone.y0, w, hh, q, dark, o.recall ? mark(o.recall) : 0].concat(plan.map((l, i) => [i > from && from >= 0 ? mark(l.p.cover) + '/' + l.p.alpha : '', l.pools.length ? mark(l.glowed) : 0].concat(l.beams.map((b, j) => b.n + '*' + (l.lit[j].beat || 1)), l.shadows.map((b) => b.n), l.night.map((it) => [it.x, it.y, it.cells])).join(' '))).join('|');
+      if (glow !== now) mixLight(plan, zone, q, w, hh, dark, dim, shaded, o.recall);
       glow = now;
       const [a, b] = place(zone.x0, zone.y0);
       const [c, d] = place(zone.x1, zone.y1);
@@ -2099,7 +2101,7 @@
       return got;
     }
     // Soma as luzes no mapa de luz (glowMap), de baixo para cima, e, com o mapa escuro, monta a sombra que cobre a cena (shade)
-    function mixLight(plan, area, q, w, hh, dark, dim, shaded) {
+    function mixLight(plan, area, q, w, hh, dark, dim, shaded, recall) {
       [glowMap, shade].forEach((cv) => { if (cv.width !== w || cv.height !== hh) { cv.width = w; cv.height = hh; } });
       const g = glowMap.getContext('2d');
       g.setTransform(1, 0, 0, 1, 0, 0);
@@ -2136,6 +2138,12 @@
       });
       s.globalCompositeOperation = 'lighter';
       s.drawImage(glowMap, 0, 0);
+      if (!recall) return;
+      s.globalCompositeOperation = 'source-over';
+      s.globalAlpha = 0.45;
+      s.imageSmoothingEnabled = false;
+      s.drawImage(recall.cv, (recall.box.x - area.x0) * q, (recall.box.y - area.y0) * q, recall.box.w * q, recall.box.h * q);
+      s.globalAlpha = 1;
     }
   }
 

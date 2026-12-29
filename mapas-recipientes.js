@@ -323,10 +323,10 @@
       async function attempt() {
         const r = ctx.rollTest(test.make());
         await s.roll(r, heroName(hero), hero);
-        if (r.total >= lock.dc) await enter(heroName(hero) + ' abriu ' + nameOf(it) + '.'); else ctx.toast(nameOf(it) + ' continua trancada.');
+        if (r.total >= lock.dc) await enter(heroName(hero) + ' abriu ' + nameOf(it) + '.'); else ctx.toast('A tranca não abriu.');
       }
       const says = key ? heroName(hero) + ' tem ' + key.name + ', que serve aqui.' : test ? heroName(hero) + ' pode tentar abrir num teste.' : lock.by === 'key' ? 'Falta o item que abre esta tranca.' : 'Só o mestre abre esta tranca.';
-      K.modal(nameOf(it) + ' está trancada', [h('p', '', says)], (close) => [
+      K.modal(nameOf(it) + ' não abre', [h('p', '', says)], (close) => [
         key && primary('Usar ' + key.name, () => { close(); return enter(heroName(hero) + ' abriu ' + nameOf(it) + '.'); }),
         test && primary('Rolar ' + test.label, () => { close(); return attempt(); }),
         ghost('Pedir ao mestre', () => { close(); s.ask({ door: it.id, name: heroName(hero) }); ctx.toast('O pedido foi para o mestre.'); }),

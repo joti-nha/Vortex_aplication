@@ -570,7 +570,7 @@
       memory.turn(round).then(() => { wrote = 0; record(); }).catch(K.report);
     }
     const snapshot = () => Array.from(memory.docs.values()).map((d) => ({ id: d.id, by: d.by, cells: d.cells }));
-    const restore = (list) => memory.put(Array.from(memory.docs.keys()).filter((id) => !list.some((d) => d.id === id)).map((id) => ({ id, data: null })).concat(list.map((d) => ({ id: d.id, data: { by: d.by, cells: d.cells } }))));
+    const restore = (list) => memory.put(Array.from(memory.docs.keys()).filter((id) => !list.some((d) => d.id === id)).map((id) => ({ id, data: null })).concat(list.map((d) => ({ id: d.id, data: Object.assign({ by: d.by, cells: d.cells }, setNow().age > 0 && { fresh: d.cells }) }))));
 
     /* ---------- 7. ÚLTIMA POSIÇÃO ----------
        Onde cada um viu por último quem saiu da vista. A marca some quando o lugar volta a ser visto. Fica só neste aparelho */
@@ -689,6 +689,20 @@
       return b[2] > 0 ? { x: b[0] + box.x, y: b[1] + box.y, w: b[2] - b[0], h: b[3] - b[1] } : null;
     }
 
+    // O que é lembrado, com um ponto por casa: é onde o escuro pesa menos
+    const recalls = new WeakMap();
+    function recallOf({ box, state }) {
+      if (!recalls.has(state)) {
+        const cv = ART.canvas(box.w, box.h);
+        const img = new ImageData(box.w, box.h);
+        const px = new Uint32Array(img.data.buffer);
+        state.forEach((v, i) => { if (v === 1) px[i] = 0xffffffff; });
+        cv.getContext('2d').putImageData(img, 0, 0);
+        recalls.set(state, { cv, box });
+      }
+      return recalls.get(state);
+    }
+
     return {
       on: isOn, set: setNow, viewer, seers, group: TEAM, memory, given, sighted, headingOf, eyeOf, blinded, homeOf, knows, blank, knownBox,
       touch() { touched++; },
@@ -710,9 +724,10 @@
         const cover = (c, area, side, place) => veil(c, view, area, side, place);
         if (o.gm) return { veil: set.veil ? cover : undefined };
         if (v.all) return look;
-        const glow = s.scene().dark < 0.6 && !levelsNow().get(o.order).bars.some((it) => it.t === 'dark') ? [] : allEyes().filter((it) => it.k === 'token' && forWhom(v, it) && eyeOf(it))
+        const night = levelsNow().get(o.order).bars.some((it) => it.t === 'dark');
+        const glow = s.scene().dark < 0.6 && !night ? [] : allEyes().filter((it) => it.k === 'token' && forWhom(v, it) && eyeOf(it))
           .map((it) => { const { near, size } = eyeOf(it); const at = (o.lift && o.lift.get(it.id)) || it; return { id: 'olho ' + it.id, f: it.f, x: at.x, y: at.y, r: near + size / 2 + 1, c: '#7f95b8', p: 0.42, core: near + size / 2 }; }); // no escuro, dá para ver o que está ao lado
-        return Object.assign(look, { veil: cover, glow, over: above(v, o.order, o.lift) });
+        return Object.assign(look, { veil: cover, glow, recall: s.scene().dark > 0 || night ? recallOf(view) : undefined, over: above(v, o.order, o.lift) });
       },
       destroy() { memory.quiet(); }
     };

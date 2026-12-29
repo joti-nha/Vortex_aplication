@@ -95,6 +95,7 @@
        type e form: o tipo e a forma da área nova · wide: o pincel dela · reach: como se marca uma parede · rule: a regra que ela recebe, ou null para voltar à do material · unseen: a traçada some para quem joga */
     const pen = { act: 'open', shape: 'room', size: 3, snap: true, to: '', type: 'smoke', form: 'brush', wide: 1, reach: 'brush', rule: null, unseen: false };
     const here = () => ed.floor().order;
+    const aim = () => (fog.seers().some((q) => q.id === pen.to) ? pen.to : ''); // para quem é o pincel: quem saiu do mapa já não conta
     const isHidden = (it) => it.hidden || (ed.scene().layers.find((l) => l.id === it.l) || {}).hidden;
     // Uma marca nova. f: o andar em que ela fica
     const mark = (t, f, text, more) => Object.assign({ k: 'area', t, id: B.newId(), f, l: ed.scene().layers[0].id, z: 0, by: ed.me }, M.cellsFrom(text), more);
@@ -128,7 +129,7 @@
       const set = fog.set();
       if (!text || !set.warn || !(pen.act === 'show' || (pen.act === 'open' && set.mode === 'manual'))) return [];
       const parts = Object.fromEntries(Object.entries(fog.split(text, here())).map(([o, cells]) => [o, V.rectsIn(cells)]));
-      return ed.scene().items.filter((it) => it.k === 'token' && !isHidden(it) && holds(parts[ed.order(it.f)] || [], ...cellOf(it)) && !fog.sees(it, pen.to || 'group'));
+      return ed.scene().items.filter((it) => it.k === 'token' && !isHidden(it) && holds(parts[ed.order(it.f)] || [], ...cellOf(it)) && !fog.sees(it, aim() || 'group'));
     }
     const nameOf = (it) => it.name || 'um token';
 
@@ -224,7 +225,7 @@
       }
       if (!g.text) { ctx.toast(g.kind === 'room' ? 'Toque dentro de uma sala.' : 'Arraste para dar o tamanho.'); return; }
       if (tool === 'zone') { ed.place(areas.create(pen.type, g.text)); return; }
-      ed.commit(mistOps(pen.act, g.text, { to: pen.to }));
+      ed.commit(mistOps(pen.act, g.text, { to: aim() }));
     }
     // Uma área que abre outra parte do mapa, ou um pedido do próprio painel
     const paint = (act, text, order, aside) => ed.commit(mistOps(act, text, { order }), aside);
@@ -256,8 +257,8 @@
     const colorNow = () => ({ mist: () => ACTS[pen.act].color, zone: () => K.AREAS[pen.type].color, rule: () => '#c79bff' })[ed.tool()]();
     // px: um pixel da tela, em casas. hover: onde o mouse está; g: o arrasto de agora
     function draw(c, px, hover, g) {
-      const part = ed.part();
-      if (part === 'brush') marksAt(here()).filter((it) => !pen.to || !it.to || it.to === pen.to).forEach((it) => cells(c, px, textOf(it), ACTS[it.t].color, 0.1, Boolean(it.to)));
+      const [part, to] = [ed.part(), aim()];
+      if (part === 'brush') marksAt(here()).filter((it) => !to || !it.to || it.to === to).forEach((it) => cells(c, px, textOf(it), ACTS[it.t].color, 0.1, Boolean(it.to)));
       if (part === 'walls') marksAt(here(), 'wall').forEach((it) => cells(c, px, textOf(it), '#c79bff', 0.28));
       if (!tracing()) return;
       const now = g && g.type === 'zone' ? g : null;
@@ -280,7 +281,7 @@
       says.reverse().forEach((line, i) => ed.label(c, px, line, at.x, at.y - i * 20 * px));
     }
 
-    return { pen, tracing, begin, follow, finish, draw, paint, clear, trimRules, bared, marks: () => marksAt(here()), rules: () => marksAt(here(), 'wall') };
+    return { pen, aim, tracing, begin, follow, finish, draw, paint, clear, trimRules, bared, marks: () => marksAt(here()), rules: () => marksAt(here(), 'wall') };
   }
 
   Object.assign(K, { createBrushes, BRUSH: ACTS, FORMS });

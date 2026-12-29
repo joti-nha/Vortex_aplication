@@ -351,7 +351,7 @@
       if (s.gm) {
         const door = kind === 'ask' && items.find((it) => it.id === d.door && it.k === 'door' && it.state === 'locked');
         const now = () => s.scene().items.find((it) => it.id === d.door && it.state === 'locked');
-        if (door) card([h('strong', '', String(d.name || 'Alguém').slice(0, 80)), ' quer abrir ' + (door.name || 'uma porta') + ', que está trancada.'], [primary('Abrir', () => { if (now()) s.change([now()], { state: 'open' }); }), ghost('Agora não', () => {})], 'ask' + door.id);
+        if (door) card([h('strong', '', String(d.name || 'Alguém').slice(0, 80)), ' quer abrir ' + (door.name || 'uma porta') + '. A tranca está fechada.'], [primary('Abrir', () => { if (now()) s.change([now()], { state: 'open' }); }), ghost('Agora não', () => {})], 'ask' + door.id);
         return;
       }
       const token = items.find((it) => it.char && it.char === d.to);

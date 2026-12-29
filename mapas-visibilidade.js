@@ -229,7 +229,7 @@
     banner.hidden = true;
     let told = ''; // de quem é a vista que a faixa anuncia
     let side = null; // a segunda tela do Lado a lado: { node, canvas, name, paint }
-    const nothing = h('p', 'mp-blank'); // no meio da tela, para quem ainda não vê nada
+    const nothing = h('p', 'mp-unseen'); // no meio da tela, para quem ainda não vê nada
     nothing.setAttribute('role', 'status');
     nothing.hidden = true;
     ed.stage.append(nothing);
@@ -374,15 +374,16 @@
        Cada uma devolve o que o painel mostra. value é o resumo no botão dela */
     const doorsHere = () => ed.onLevel(ed.scene().items).filter(isDoor);
     const sightHere = () => ed.scene().items.filter((it) => fog.sighted(it));
+    const count = (n, one, many, none) => (n ? ctx.plural(n, one, many) : none);
     const value = {
       mode: () => MODES[fog.set().mode].short,
       brush: () => K.FORMS[pen.shape].name,
-      walls: () => ctx.plural(doorsHere().length, 'porta', 'portas'),
-      eyes: () => { const n = fog.on() ? sightHere().length : 0; return n ? ctx.plural(n, 'enxerga', 'enxergam') : 'Ninguém'; },
-      light: () => skyOf(ed.scene().dark) + ', ' + ctx.plural(ed.lamps().length, 'luz', 'luzes'),
-      areas: () => { const n = areas.list().length; return n ? ctx.plural(n, 'área', 'áreas') : 'Nenhuma'; },
+      walls: () => count(doorsHere().length, 'porta', 'portas', 'Nenhuma porta'),
+      eyes: () => count(fog.on() ? sightHere().length : 0, 'enxerga', 'enxergam', 'Ninguém'),
+      light: () => [skyOf(ed.scene().dark), count(ed.lamps().length, 'luz', 'luzes', '')].filter(Boolean).join(', '),
+      areas: () => count(areas.list().length, 'área', 'áreas', 'Nenhuma'),
       look: () => (fog.set().edge === 'dots' ? 'Pontilhada' : 'Reta'),
-      memory: () => { const n = points().length; return n ? ctx.plural(n, 'ponto', 'pontos') : 'Nenhum ponto'; },
+      memory: () => count(points().length, 'ponto', 'pontos', 'Nenhum ponto'),
       view: () => (who() ? 'Como ' + titleOf(as) : 'Ver como')
     };
     // Aviso no alto das partes que só valem com a névoa ligada
@@ -405,10 +406,15 @@
       if (same && ed.tool() === tool) { ed.release(); return; }
       ed.setTool(tool, ed.wide());
     }
+    function wake() { // um pincel só aparece para os outros com a névoa ligada
+      if (fog.on()) return;
+      set({ mode: 'manual' });
+      ctx.toast('A névoa estava desligada: agora ela está em Manual.');
+    }
     function takeBrush(act) {
       const same = pen.act === act;
       pen.act = act;
-      if (!fog.on()) { set({ mode: 'manual' }); ctx.toast('A névoa estava desligada: agora ela está em Manual.'); }
+      wake();
       take('mist', same);
     }
     function useMode(id) {
@@ -434,8 +440,13 @@
       await fog.restore(p.docs);
       ctx.toast('A memória voltou a “' + p.name + '”.');
     }
+    async function dropPoint(p) {
+      if (!await ctx.askConfirm({ title: 'Apagar “' + p.name + '”?', text: 'O ponto some, e não dá para desfazer. A memória de agora continua como está.', ok: 'Apagar' })) return;
+      await savePoints(points().filter((q) => q.id !== p.id));
+    }
+    const whoseNow = () => (fog.set().memory === 'each' && fog.seers().some((q) => q.id === whose) ? whose : ''); // quando o grupo lembra junto, o botão vale para todos
     function forget() {
-      const op = fog.cutOp([0, 0, M.SPACE, M.SPACE].join(), here ? ed.floor().order : undefined, whose || undefined);
+      const op = fog.cutOp([0, 0, M.SPACE, M.SPACE].join(), here && M.heights(ed.scene()).length > 1 ? ed.floor().order : undefined, whoseNow() || undefined);
       if (!op.before.back.length) { ctx.toast('Não havia nada na memória.'); return; }
       ed.commit([op]);
       ctx.toast('Esquecido. Desfazer traz de volta.');
@@ -468,7 +479,7 @@
           ways('Forma', ['room', 'brush', 'rect', 'circle', 'lasso', 'floor'].map((id) => Object.assign({ id }, K.FORMS[id])), pen.shape, (shape) => { pen.shape = shape; ed.refresh(); }),
           pen.shape === 'brush' && field('Tamanho: ' + ctx.plural(pen.size, 'casa', 'casas'), slider(pen.size, 1, 20, 1, (v) => { pen.size = v; ed.redraw(); }, (v) => { pen.size = v; ed.renderPanel(true); })),
           pen.shape === 'brush' && check('Encaixar nas casas', pen.snap, (v) => { pen.snap = v; ed.redraw(); }),
-          people().length > 0 && chips('Para quem', [['', 'Todos']].concat(people()), (id) => pen.to === id, (id) => { pen.to = id; ed.renderPanel(true); }),
+          people().length > 0 && chips('Para quem', [['', 'Todos']].concat(people()), (id) => brushes.aim() === id, (id) => { pen.to = id; ed.renderPanel(true); }),
           check('Avisar quem vai aparecer', fog.set().warn, (warn) => set({ warn })),
           marks.length > 0 && row(ghost('Apagar as marcas ' + ed.ofLevel(), () => brushes.clear()))
         ];
@@ -566,16 +577,15 @@
         const day = (at) => new Date(at).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
         if (!fog.remembers()) return [h('p', 'block__hint', 'Só o modo Visão com exploração guarda o que foi visto.'), row(primary('Usar esse modo', () => set({ mode: 'explore', memory: s.memory === 'none' ? 'group' : s.memory })))];
         const each = s.memory === 'each' ? people() : [];
-        const drop = (p) => async () => { await savePoints(points().filter((q) => q.id !== p.id)); };
         return [
           h('p', 'block__hint', s.memory === 'group' ? 'O que um vê, o grupo todo lembra.' : 'Cada um lembra do que o próprio token viu. O que o grupo já sabia antes disso continua com todos.'),
           h('h4', 'mp-sub', 'Esquecer'),
-          each.length > 0 && chips('A memória de quem', [['', 'De todos']].concat(each), (id) => whose === id, (id) => { whose = id; ed.renderPanel(true); }),
+          each.length > 0 && chips('A memória de quem', [['', 'De todos']].concat(each), (id) => whoseNow() === id, (id) => { whose = id; ed.renderPanel(true); }),
           M.heights(ed.scene()).length > 1 && check('Só a deste andar', here, (v) => { here = v; }),
           row(danger('Esquecer', forget)),
           h('h4', 'mp-sub', 'Pontos guardados'),
           h('p', 'block__hint', 'Um ponto guarda tudo o que foi descoberto até agora. Serve para voltar atrás depois de um sonho, uma simulação ou um engano.'),
-          saved.length > 0 && h('ul', 'mp-stack', ...saved.map((p) => h('li', 'mp-point', h('span', 'mp-stack__text', h('strong', '', p.name), h('small', '', day(p.at))), ghost('Voltar', () => goPoint(p)), iconButton('trash', 'Apagar o ponto ' + p.name, drop(p))))),
+          saved.length > 0 && h('ul', 'mp-stack', ...saved.map((p) => h('li', 'mp-point', h('span', 'mp-stack__text', h('strong', '', p.name), h('small', '', day(p.at))), ghost('Voltar', () => goPoint(p)), iconButton('trash', 'Apagar o ponto ' + p.name, () => dropPoint(p))))),
           row(saved.length < POINTS ? ghost('Guardar ponto', keepPoint) : h('p', 'block__hint', 'Você já guardou ' + POINTS + ' pontos. Apague um para guardar outro.')),
           segmented('O que ninguém revê some depois de', [[0, 'Nunca'], [3, '3 rodadas'], [6, '6'], [10, '10']], s.age, (age) => set({ age })),
           s.age > 0 && !ed.fighting() && row(ghost('Passar uma rodada', pass))
@@ -667,7 +677,7 @@
     function commands() {
       const s = fog.set();
       const go = (id, fn) => () => { part = id; ed.openMain('fog'); if (fn) fn(); };
-      const shapes = (act) => go('brush', () => { Object.assign(pen, { act, shape: 'room' }); if (!fog.on()) set({ mode: 'manual' }); ed.setTool('mist', ed.wide()); });
+      const shapes = (act) => go('brush', () => { Object.assign(pen, { act, shape: 'room' }); wake(); ed.setTool('mist', ed.wide()); });
       return [
         ...Object.entries(MODES).filter(([id]) => id !== s.mode).map(([id, m]) => ['Névoa: ' + m.name, 'fog visibilidade modo ligar desligar', () => { set({ mode: id }); ctx.toast('Névoa: ' + m.name + '.'); }, 'fog']),
         ...(fog.on() ? [['group', 'Ver como o grupo']].concat(people().map(([id, name]) => [id, 'Ver como ' + name])).map(([id, name]) => [name, 'prévia jogador tela visão', () => lookAs(id), 'people']) : []),

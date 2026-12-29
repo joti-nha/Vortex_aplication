@@ -200,8 +200,9 @@
     if (day && !f.gloom && !gloom.length) return null;
     const lit = emptySet(f.box);
     if (day) for (let i = 0; i < lit.length; i++) lit[i] = f.gloom && f.gloom[i] ? 0 : 1;
-    lamps.forEach((l) => { if (!l.dark && (!day || f.gloom)) cast(f, 'light', l.x, l.y, { far: l.r * 0.92, turn: l.turn, span: l.span }, lit); }); // na beirada a luz já não clareia nada
-    gloom.forEach((l) => { const out = cast(f, 'light', l.x, l.y, { far: l.r * 0.92, turn: l.turn, span: l.span }, emptySet(f.box)); for (let i = 0; i < lit.length; i++) if (out[i]) lit[i] = 0; });
+    const reach = (l, out) => cast(f, 'light', l.x, l.y, { far: l.r * 0.92 - 0.3, turn: l.turn, span: l.span }, out); // na beirada a luz já não clareia nada, e raspar numa casa não conta
+    lamps.forEach((l) => { if (!l.dark && (!day || f.gloom)) reach(l, lit); });
+    gloom.forEach((l) => { const out = reach(l, emptySet(f.box)); for (let i = 0; i < lit.length; i++) if (out[i]) lit[i] = 0; });
     return lit;
   }
   /* Soma em out o que um olho vê: { x, y, size, near: quantas casas enxerga no escuro, turn, span }. A parede aparece quando está
