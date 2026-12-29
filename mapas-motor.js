@@ -1821,11 +1821,23 @@
           }
           return full.get(id);
         },
-        get shape() { // { path: as casas, edge: o risco em volta delas }
+        get shape() { // { path: as casas, edge: o risco em volta delas, lips: a beirada do piso onde ele acaba sem parede, em faixas [força da luz, casas] }
           if (!shape) {
             const path = new Path2D();
             areaOf(areaFrom(has, ...reachBox())).rects.forEach((r) => path.rect(...r));
-            shape = { path, edge: contour(has, ...reachBox()) };
+            const px = 1 / CELL;
+            const lips = [0.55, 0.28, -0.6].map((force) => [force, new Path2D()]);
+            const [bright, soft, dark] = lips.map((q) => q[1]);
+            const gone = (x, y) => { const ch = cellAt(rows, x, y); return (ch === '' || ch === EMPTY) && !inBox(x, y); };
+            const [x0, y0, x1, y1] = reachBox();
+            for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) { // a luz vem do alto à esquerda
+              if (gone(x, y) || isWall(cellAt(rows, x, y))) continue;
+              if (gone(x, y - 1)) { bright.rect(x, y, 1, px); soft.rect(x, y + px, 1, px); }
+              if (gone(x - 1, y)) { bright.rect(x, y, px, 1); soft.rect(x + px, y, px, 1); }
+              if (gone(x, y + 1)) { dark.rect(x, y + 1 - px, 1, px); soft.rect(x, y + 1 - 2 * px, 1, px); }
+              if (gone(x + 1, y)) { dark.rect(x + 1 - px, y, px, 1); soft.rect(x + 1 - 2 * px, y, px, 1); }
+            }
+            shape = { path, edge: contour(has, ...reachBox()), lips };
           }
           return shape;
         }
@@ -2040,6 +2052,7 @@
         c.imageSmoothingEnabled = side < CELL;
         relief(c, scene, p, area, place);
         c.setTransform(side, 0, 0, side, ox, oy);
+        if (i > first) p.cover.shape.lips.forEach(([force, path]) => { c.fillStyle = force > 0 ? 'rgba(255, 246, 224, ' + force + ')' : 'rgba(5, 8, 14, ' + -force + ')'; c.fill(path); });
         if (p.holes.length) { // a boca de cada buraco fica aberta para o andar de baixo
           c.globalCompositeOperation = 'destination-out';
           p.holes.forEach((it) => { const [w, hh] = it.a === 'buraco' ? [it.w * 0.4, it.h * 0.4] : Array(2).fill(Math.min(it.w, it.h) / 2 - (2.5 / CELL) * (it.scale || 1)); c.beginPath(); c.ellipse(it.x, it.y, w, hh, ((it.rot || 0) * Math.PI) / 180, 0, 7); c.fill(); });
