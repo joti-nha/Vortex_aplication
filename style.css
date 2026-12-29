@@ -4682,6 +4682,7 @@ button.mp-flr__main, .mp-flr__base { cursor: pointer; }
   .mp-feed .mp-roll { padding-block: 0.4rem; }
   .mp-feed .mp-roll__text > * { -webkit-line-clamp: 1; }
   .mp-editor.is-open .mp-feed { bottom: 0.6rem; }
+  .mp-editor:has(.mp-aim:not([hidden])) .mp-feed { display: none; } /* na hora de escolher os alvos, nada fica em cima deles */
   body:has(.mp-editor) .toast { top: 12rem; bottom: auto; } /* em cima ficam os botões do que está na mão; embaixo, os ícones e a gaveta */
   .mp-state.is-quiet { display: none; } /* no celular o espaço é do nome do mapa: só aparece quando está salvando ou falhou */
 }

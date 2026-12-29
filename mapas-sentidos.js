@@ -91,6 +91,8 @@
       field: (from, it, q) => q.field
     };
     function catches(kinds, from, it) {
+      const flat = M.cellsBetween(from, it, ed.scene().grid) * unit(); // a altura só se mede em quem já está perto
+      if (!kinds.some((k) => flat <= RADARS[k].far + 0.01)) return false;
       const near = kinds.filter((k) => metresOf(from, it) <= RADARS[k].far + 0.01);
       const trace = near.length ? traceOf(it) : null;
       return near.some((k) => CATCH[k](from, it, trace));

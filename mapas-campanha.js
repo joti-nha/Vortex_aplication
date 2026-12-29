@@ -314,9 +314,11 @@
       drawStrip(turn);
       drawNotice();
       const bar = C.aimBar();
-      if (bar && aim.hidden) ed().open('fight', true, true); // começou a mira: no celular a gaveta sai da frente do mapa
+      const starts = bar && aim.hidden;
+      if (starts) ed().open('fight', true, true); // começou a mira: no celular a gaveta sai da frente do mapa
       aim.hidden = !bar;
       aim.replaceChildren(...(bar ? [bar] : []));
+      if (starts) frameTargets();
       ed().turned(); // as áreas que disparam na vez de alguém ou na virada da rodada
       const next = turn ? turn.list.find((x) => x.now).id : '';
       if (turn && (!fight || (turn.mine && next !== now))) ed().open('fight', true); // começou o combate ou chegou a vez da pessoa
@@ -326,6 +328,13 @@
         const it = next && tokenOf(next);
         if (it) ed().flash(it, turn.mine);
       }
+    }
+    // Os alvos que se vê cabem na tela, com quem ataca e o que se escreve em cima deles
+    function frameTargets() {
+      const { valid } = C.aim();
+      const list = ed().scene().items.filter((it) => valid.includes(cast.keyOf(it)) && ed().spots(it));
+      const from = now && tokenOf(now);
+      if (list.length) ed().bringIn(from ? list.concat(from) : list, 2);
     }
     // O que está no mapa: um lutador, pela id, ou a peça que abre uma loja, um armazém ou um saque
     const find = (id) => (/^(chr|foe):/.test(id) ? tokenOf(id) : ed().scene().items.find((it) => cast.opens(it) === id));

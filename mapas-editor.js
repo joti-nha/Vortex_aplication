@@ -494,24 +494,23 @@
     }
     function edges() { return Object.assign(margins(), { b: zoom.offsetHeight + 12 }); } // o que os botões cobrem de cada lado do mapa
     // Enquadra uma caixa, { x, y, w, h } em casas. Sem ela, tudo o que há no mapa ou, na névoa, tudo o que a pessoa conhece
-    function fit(area, most) { // most: até que ponto pode chegar perto
+    function fit(area, most, edge = margins()) { // most: até que ponto pode chegar perto
       const q = area && area.w ? area : (eyes() && fog.knownBox(eyes(), floor().order)) || M.reachOf(scene);
-      const edge = margins();
       const [w, hh] = [canvas.clientWidth - edge.l - edge.r, canvas.clientHeight - edge.t - edge.b];
       if (w <= 0 || hh <= 0) return;
       const side = Math.min(most || Infinity, clamp(M.fitSide(Math.min(w / q.w, hh / q.h) * ratioNow(), ratioNow()), STEPS[0] * ART.SIDE, 6 * ART.SIDE) / ratioNow());
       view = { x: edge.l + (w - q.w * side) / 2 - q.x * side, y: edge.t + (hh - q.h * side) / 2 - q.y * side, s: side };
       draw();
     }
-    // Traz estes pontos para a tela: se algum está fora, a vista se afasta só o que precisa
-    function bringIn(points) {
+    // Traz estes pontos para a tela: se algum está fora, a vista se afasta só o que precisa. room: quantas casas livres em volta deles
+    function bringIn(points, room = 1) {
+      resized(); // a gaveta do celular pode ter acabado de sair da frente
       const [xs, ys] = [points.map((p) => p.x), points.map((p) => p.y)];
-      const [x, y] = [Math.min(...xs) - 1, Math.min(...ys) - 1];
-      const q = { x, y, w: Math.max(...xs) + 1 - x, h: Math.max(...ys) + 1 - y };
-      if (!framed(q)) fit(q, view.s);
+      const [x, y] = [Math.min(...xs) - room, Math.min(...ys) - room];
+      const q = { x, y, w: Math.max(...xs) + room - x, h: Math.max(...ys) + room - y };
+      if (!framed(q, edges())) fit(q, view.s, edges());
     }
-    function framed(q) { // a caixa inteira está à vista
-      const edge = margins();
+    function framed(q, edge = margins()) { // a caixa inteira está à vista
       const [x, y] = [view.x + q.x * view.s, view.y + q.y * view.s];
       return x > edge.l - 12 && y > edge.t - 12 && x + q.w * view.s < canvas.clientWidth - edge.r + 12 && y + q.h * view.s < canvas.clientHeight - edge.b + 12;
     }
@@ -2476,6 +2475,7 @@
       sees: (it) => s.gm || !eyes() || fog.sees(it, eyes()), // quem joga vê esta peça agora
       spots: (it) => s.gm || !eyes() || fog.sees(it, eyes(), 1) || across(it), // ou, de um token, ao menos o vulto
       turned() { areas.turn(); senses.turn(); }, // a vez passou, ou a rodada
+      bringIn,
       drop(it) { if (itemNow(it)) commit([itemOp(itemNow(it), null)], true); }, // o token foi para outro mapa
       flash(it, bring) { // bring: se a peça está fora da vista, a tela vai até ela
         if (!api.sees(it)) return;

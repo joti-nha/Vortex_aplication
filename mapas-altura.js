@@ -71,7 +71,7 @@
   const kept = new WeakMap(); // lista de itens: o que as contas daqui procuram nela, por andar
   function sortedOf(scene) {
     if (!kept.has(scene.items)) {
-      const q = { rise: new Map(), step: new Map(), hole: new Map(), roofs: [], roofed: new Map() };
+      const q = { rise: new Map(), step: new Map(), tread: new Map(), hole: new Map(), roofs: [], roofed: new Map() };
       const add = (map, it) => { if (map.has(it.f)) map.get(it.f).push(it); else map.set(it.f, [it]); };
       scene.items.forEach((it) => {
         if (isRise(it)) add(q.rise, it); else if (isRoof(it)) q.roofs.push(it); else if (isHole(it)) add(q.hole, it); else if (it.k === 'obj' && !it.hidden && stands(it)) add(q.step, it);
@@ -127,8 +127,21 @@
     if (it.high === undefined && !it.scale) return Boolean(d && d.tall);
     return Boolean(!d || d.tall || d.step) && highOf(it) >= EYE;
   }
+  // As peças em que se pisa que passam por uma casa. O índice de cada andar é feito uma vez por lista de itens
+  function treadsAt(scene, f, x, y) {
+    const { step, tread } = sortedOf(scene);
+    if (!tread.has(f)) {
+      const map = new Map();
+      (step.get(f) || []).forEach((it) => {
+        const b = M.boundsOf(it);
+        for (let j = Math.floor(b.y); j <= b.y + b.h; j++) for (let i = Math.floor(b.x); i <= b.x + b.w; i++) { const key = spot(i, j); if (map.has(key)) map.get(key).push(it); else map.set(key, [it]); }
+      });
+      tread.set(f, map);
+    }
+    return tread.get(f).get(spot(x, y)) || [];
+  }
   // A peça em que um token está em cima: a mais alta das que passam embaixo do meio dele
-  const underOf = (scene, p) => (sortedOf(scene).step.get(p.f) || []).filter((it) => M.hits(it, p.x, p.y, 0)).sort((a, b) => highOf(b) - highOf(a))[0] || null;
+  const underOf = (scene, p) => treadsAt(scene, p.f, p.x, p.y).filter((it) => M.hits(it, p.x, p.y, 0)).sort((a, b) => highOf(b) - highOf(a))[0] || null;
   /* Onde estão os pés de um token, ou o chão de um ponto { f, x, y }: { floor: o andar, ground: o chão da casa, on: a peça embaixo, over: quanto
      ele está acima do chão, feet, flies }. Quem voa conta do chão da casa, e não da peça em que passa por cima */
   function feetOf(scene, p) {
