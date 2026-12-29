@@ -224,7 +224,7 @@
 
     /* ---------- 4. BARULHO ----------
        Só no aparelho de quem mestra, que conhece todos os tokens */
-    // Quem ouve de um lugar { f, x, y }: o som dá a volta pelas portas abertas e perde metade da força a cada andar
+    // Quem ouve de um lugar { f, x, y }, do mais perto ao mais longe: o som dá a volta pelas portas abertas e perde metade da força a cada andar
     function hearers(from, metres) {
       const orders = M.heights(ed.scene()).map((q) => q.order);
       const reach = new Map();
@@ -232,7 +232,8 @@
         if (!reach.has(order)) reach.set(order, V.hear(fog.level(order).f, from, metres / unit() / 2 ** Math.abs(orders.indexOf(order) - orders.indexOf(level(from)))));
         return reach.get(order);
       };
-      return tokens().filter((it) => it.id !== from.id && !(links.who(it) || {}).down && at(level(it))[V.spotIn(fog.box(), Math.floor(it.x), Math.floor(it.y))] > 0);
+      const far = (it) => Math.hypot(it.x - from.x, it.y - from.y);
+      return tokens().filter((it) => it.id !== from.id && !(links.who(it) || {}).down && at(level(it))[V.spotIn(fog.box(), Math.floor(it.x), Math.floor(it.y))] > 0).sort((a, b) => far(a) - far(b));
     }
     const warned = new Set(); // inimigos fora do combate de que quem mestra já foi avisado, até ele acabar
     /* Quem ouviu e não vê de onde veio recebe um sinal. what: o que se ouviu · by: o token que fez · soft: com silenciador, vale o teste de Manha dele

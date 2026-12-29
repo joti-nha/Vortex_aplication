@@ -607,7 +607,7 @@
       const { scene } = fresh();
       const [from, to] = [a, b].map((it) => ({ x: it.x, y: it.y, z: feetOf(it) }));
       const [m, n] = [a, b].map(orderOf);
-      if (A.roofCuts(scene, Object.assign({}, from, { z: from.z + A.EYE }), Object.assign({}, to, { z: to.z + A.BODY }), sense === 'heat' ? (it) => it.look === 'lona' : null)) return false;
+      if (A.roofCuts(scene, Object.assign({}, from, { z: from.z + A.EYE }), Object.assign({}, to, { z: to.z + A.BODY }), sense === 'heat' ? (it) => it.look === 'cloth' : null)) return false;
       if (m !== n) return V.between(levelsFrom(m, n, sense), from, to);
       const { base } = landAt(m);
       return V.clearTo(feltAt(m, sense), Object.assign(from, { z: from.z - base }), Object.assign(to, { z: to.z - base }));
