@@ -280,11 +280,11 @@
   const pieceThumb = (it, room) => crisp(window.VORTEX_MAPAS_ARTE.sprite(M.defOf(it), { w: it.w, h: it.h, rot: it.rot, flip: it.flip, tint: it.k === 'door' ? '#8d99a9' : it.tint, seed: it.seed || 0, state: it.state, gm: true }).cv, room || 64);
   const figureThumb = (it, room) => crisp(window.VORTEX_MAPAS_ARTE.sprite(M.figureOf(it), { rot: it.rot, flip: it.flip, dye: it.dye }).cv, room || 64);
   const materialThumb = (ch, room) => crisp(window.VORTEX_MAPAS_ARTE.material(ch), room || 32);
-  function assetThumb(a) {
+  function assetThumb(a, room) { // room: o lado do quadro, em pixels, para a peça e o boneco caberem nele
     if (a.thumb) { const img = h('img', 'mp-thumb'); img.src = a.thumb; img.alt = ''; img.draggable = false; return img; }
     if (a.kind === 'map' || a.kind === 'build') return h('span', 'mp-thumb', icon(a.kind === 'map' ? 'room' : 'build'));
-    if (a.kind !== 'set' && M.defOf(a.data)) return pieceThumb(a.data);
-    if (a.kind !== 'set' && M.figureOf(a.data)) return figureThumb(a.data);
+    if (a.kind !== 'set' && M.defOf(a.data)) return pieceThumb(a.data, room);
+    if (a.kind !== 'set' && M.figureOf(a.data)) return figureThumb(a.data, room);
     const canvas = h('canvas', 'mp-thumb');
     const side = canvas.width = canvas.height = 128;
     const paint = () => {

@@ -95,7 +95,10 @@
         detail(i, { box: [x + 0.2, y + 0.2, x + 0.8, y + 0.8], sight: STOP, light: STOP });
       }
     }
-    const boxed = (b, d) => { for (let y = Math.max(0, Math.floor(b[1] + 1e-6)); y < Math.min(h, b[3] - 1e-6); y++) for (let x = Math.max(0, Math.floor(b[0] + 1e-6)); x < Math.min(w, b[2] - 1e-6); x++) detail(y * w + x, Object.assign({ box: b }, d)); };
+    const boxed = (b, d) => {
+      const one = Object.assign({ box: b }, d); // a mesma peça em todas as casas dela: assim, de cima, nenhuma atrapalha
+      for (let y = Math.max(0, Math.floor(b[1] + 1e-6)); y < Math.min(h, b[3] - 1e-6); y++) for (let x = Math.max(0, Math.floor(b[0] + 1e-6)); x < Math.min(w, b[2] - 1e-6); x++) detail(y * w + x, one);
+    };
     items.forEach((it) => {
       if (it.k === 'door') {
         const shut = M.looksWall(it, false) || !isOpen(it);
@@ -160,7 +163,9 @@
     let limit = Math.min(o.far || Infinity, Math.hypot(Math.max(px, w - px), Math.max(py, h - py)));
     if (code[start] && code[start] !== STOP) limit = Math.min(limit, code[start] - 0.01); // de dentro da fumaça se vê pouco
     out[start] = 1;
-    const under = new Set((mark[start] ? fine.get(start) : []).filter((d) => d.box && px > d.box[0] && px < d.box[2] && py > d.box[1] && py < d.box[3])); // em cima de uma peça alta, ela não atrapalha
+    const [e, under] = [M.TOUCH, new Set()]; // em cima de uma peça alta, ou bem na beirada dela, ela não atrapalha
+    const on = (d) => d.box && px > d.box[0] - e && px < d.box[2] + e && py > d.box[1] - e && py < d.box[3] + e;
+    [py - e, py + e].forEach((b) => [px - e, px + e].forEach((a) => { const i = Math.floor(b) * w + Math.floor(a); if (mark[i]) fine.get(i).filter(on).forEach((d) => under.add(d)); }));
     const span = o.span && o.span < 6.28 ? o.span : Math.PI * 2;
     const from = span < 6.28 ? o.turn - span / 2 : 0.0007;
     const n = Math.max(24, Math.ceil(span * limit * 2)); // duas linhas por casa na distância mais longa

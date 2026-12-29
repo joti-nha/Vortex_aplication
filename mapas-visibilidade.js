@@ -380,7 +380,7 @@
       brush: () => K.FORMS[pen.shape].name,
       walls: () => count(doorsHere().length, 'porta', 'portas', 'Nenhuma porta'),
       eyes: () => count(fog.on() ? sightHere().length : 0, 'enxerga', 'enxergam', 'Ninguém'),
-      light: () => [skyOf(ed.scene().dark), count(ed.lamps().length, 'luz', 'luzes', '')].filter(Boolean).join(', '),
+      light: () => skyOf(ed.scene().dark),
       areas: () => count(areas.list().length, 'área', 'áreas', 'Nenhuma'),
       look: () => (fog.set().edge === 'dots' ? 'Pontilhada' : 'Reta'),
       memory: () => count(points().length, 'ponto', 'pontos', 'Nenhum ponto'),
@@ -390,8 +390,8 @@
     const sleeping = (text) => !fog.on() && h('div', 'mp-asleep', h('p', '', text), primary('Ligar a névoa', () => set({ mode: 'explore' })));
     // Uma linha de lista que leva até uma peça
     function line(it, name, small) {
-      const b = button(it.k === 'door' ? K.pieceThumb(it, 34) : it.k === 'light' ? iconThumb('light') : it.k === 'wall' ? iconThumb('wall') : it.k === 'area' ? areas.typeThumb(it.t) : K.assetThumb({ kind: it.k === 'token' ? 'token' : 'obj', data: it }), 'mp-stack__row', () => ed.choose(it.id));
-      b.append(h('span', 'mp-stack__text', h('strong', '', name), small && h('small', '', small)));
+      const b = button(it.k === 'door' ? K.pieceThumb(it, 34) : it.k === 'light' ? iconThumb('light') : it.k === 'wall' ? iconThumb('wall') : it.k === 'area' ? areas.typeThumb(it.t) : K.assetThumb({ kind: it.k === 'token' ? 'token' : 'obj', data: it }, 34), 'mp-stack__row', () => ed.choose(it.id));
+      b.append(h('span', 'mp-stack__text', h('strong', '', name), small && small !== name && h('small', '', small)));
       return h('li', '', b);
     }
     const list = (label, rows) => rows.length > 0 && group(label, h('ul', 'mp-stack', ...rows));
@@ -596,7 +596,7 @@
         const seers = fog.seers();
         const one = only((it) => it.k === 'token');
         const faces = [{ id: '', name: 'Você', thumb: () => iconThumb('star') }, { id: 'group', name: 'O grupo', thumb: () => iconThumb('people') }]
-          .concat(seers.map((q) => ({ id: q.id, name: q.name, thumb: () => K.assetThumb({ kind: 'token', data: q.it }) })), { id: 'guest', name: 'Quem assiste', thumb: () => iconThumb('eye') });
+          .concat(seers.map((q) => ({ id: q.id, name: q.name, thumb: () => K.assetThumb({ kind: 'token', data: q.it }, 44) })), { id: 'guest', name: 'Quem assiste', thumb: () => iconThumb('eye') });
         return [
           off,
           !off && group('Ver como', tiles(faces, known(as) ? as : '', lookAs), split ? 'A metade da direita mostra o que essa pessoa vê.' : 'O mapa passa a aparecer como na tela dessa pessoa. Dá para mexer tokens e abrir portas assim.'),

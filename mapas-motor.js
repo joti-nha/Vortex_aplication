@@ -1140,18 +1140,20 @@
 
   /* ---------- 10. LUZ ----------
      A luz para na parede. Cada parede é uma linha que passa no meio da casa, então metade do topo dela acende. */
+  // A sombra de uma peça alta começa INSET para dentro dela. Uma luz a menos de TOUCH da peça conta como em cima: senão, na beirada, só um lado da sala acende
+  const [INSET, TOUCH] = [0.12, 0.01];
   // walls: o que blockersOf() devolve. Devolve [[x0, y0, x1, y1], ...] para uma luz (ou um olho) em lx, ly
   function wallLines(walls, lx, ly, x0, y0, x1, y1) {
     const { solid, wall } = walls;
     const out = walls.extra.slice();
-    const far = (a, b, c, d) => { // peça alta e pilar: a luz cobre o topo e para no lado de lá
-      if (lx > a && lx < c && ly > b && ly < d) return;
+    const far = (a, b, c, d, e) => { // peça alta e pilar: a luz cobre o topo e para no lado de lá. A menos de e dali, ela está em cima
+      if (lx > a - e && lx < c + e && ly > b - e && ly < d + e) return;
       if (lx > a) out.push([a, b, a, d]);
       if (lx < c) out.push([c, b, c, d]);
       if (ly > b) out.push([a, b, c, b]);
       if (ly < d) out.push([a, d, c, d]);
     };
-    walls.boxes.forEach((b) => far(b[0], b[1], b[2], b[3]));
+    walls.boxes.forEach((b) => far(b[0], b[1], b[2], b[3], INSET + TOUCH));
     const run = (n0, n1, m0, m1, at, any, add) => {
       for (let n = n0; n < n1; n++) {
         let from = null;
@@ -1169,7 +1171,7 @@
     };
     run(y0, y1, x0, x1, (y, x) => solid(x, y), (y, x) => wall(x, y), (y, a, b) => out.push([a, y, b, y]));
     run(x0, x1, y0, y1, solid, wall, (x, a, b) => out.push([x, a, x, b]));
-    for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) if (solid(x, y) && !wall(x - 1, y) && !wall(x + 1, y) && !wall(x, y - 1) && !wall(x, y + 1)) far(x + 0.2, y + 0.2, x + 0.8, y + 0.8);
+    for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) if (solid(x, y) && !wall(x - 1, y) && !wall(x + 1, y) && !wall(x, y - 1) && !wall(x, y + 1)) far(x + 0.2, y + 0.2, x + 0.8, y + 0.8, TOUCH);
     return out;
   }
   // Até onde se enxerga (ou a luz chega) a partir de um ponto: polígono [[x, y], ...]
@@ -1206,7 +1208,7 @@
     items.forEach((it) => {
       const b = blocksLight(it);
       if (it.k === 'door') doorCells(it).forEach(([x, y]) => doors.set(x + ',' + y, b));
-      else if (it.k === 'wall') { if (WALLS[it.mat] && WALLS[it.mat].block.light) for (let i = 0; i + 3 < it.pts.length; i += 2) extra.push([it.x + it.pts[i], it.y + it.pts[i + 1], it.x + it.pts[i + 2], it.y + it.pts[i + 3]]); } else if (b) { const q = boundsOf(it); boxes.push([q.x + 0.12, q.y + 0.12, q.x + q.w - 0.12, q.y + q.h - 0.12]); }
+      else if (it.k === 'wall') { if (WALLS[it.mat] && WALLS[it.mat].block.light) for (let i = 0; i + 3 < it.pts.length; i += 2) extra.push([it.x + it.pts[i], it.y + it.pts[i + 1], it.x + it.pts[i + 2], it.y + it.pts[i + 3]]); } else if (b) { const q = boundsOf(it); boxes.push([q.x + INSET, q.y + INSET, q.x + q.w - INSET, q.y + q.h - INSET]); }
     });
     const wall = (x, y) => isWall(cellAt(floor.rows, x, y));
     const solid = (x, y) => { const c = cellAt(floor.rows, x, y); if (!isWall(c)) return false; const d = doors.get(x + ',' + y); return d === undefined ? Boolean(WALLS[c] && WALLS[c].block.light) : d; };
@@ -2203,7 +2205,7 @@
   window.VORTEX_MAPAS_MOTOR = {
     EMPTY, MIN_SIDE, MAX_SIDE, SPACE, HOME, PATCH, MAX_FLOORS, LIMITS,
     clamp, isFloor, isWall, defOf, emptyRows, sizeOf, cellAt, paintedIn, filled, sameRows, fillRect, strokeRect, paintLine, outsideOf, wallAround, unwall, flood, dress, upgrade, fromEmoji,
-    BAYER, cellsOf, cellsFrom, heartOf, movedBy, relink, blocksLight, rigOf, lampsOf, carried,
+    BAYER, TOUCH, cellsOf, cellsFrom, heartOf, movedBy, relink, blocksLight, rigOf, lampsOf, carried,
     looksWall, tokenRadius, cellsBetween, turns, figureOf, facing, spanOf, boundsOf, slide, hits, lineFrom, bandOf, sortedItems, structureFrom, doorCells, pieceItem, turnItems, turnPart, turnScene, alignStairs, reframe, contentBox,
     autoName, areaOf, areaFrom, shiftArea, contour, buildingAt, overlay, ground, heights, groupOf, inScope, isHidden, covers, bgBox, stackOf, floorAt, landing, shellOf, within, footprint, raise, tidy, gridFrom,
     framesOf, blocksOf, blockAt, inBox, shiftBox, overlaps, cropScene, clearBox, pasteBox, wipe, withoutHidden, extentOf, reachOf, viewOf, trim, floorInFrame, packRows, readRows,
