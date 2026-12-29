@@ -396,7 +396,8 @@
   /* ---------- 14. DADOS DE JOGO, DE BUSCA E DE ANIMAÇÃO ----------
      cover: cobertura que o objeto dá (0 nenhuma, 1 parcial, 2 meia, 3 completa) · block: barra o passo · holds: guarda itens
      words: outros nomes pelos quais alguém procuraria a peça · anim: como ela se mexe (MOTION, em mapas-arte.js)
-     Quem não está nas listas segue a altura: rente ao chão não cobre nem barra, móvel dá meia cobertura e o que
+     high: a altura em metros · step: dá para ficar em cima dela
+     Quem não está nas listas segue a altura (up): rente ao chão não cobre nem barra, móvel dá meia cobertura e o que
      barra a visão (tall) dá cobertura completa.
      long: por onde a peça também estica sem repetir nada: x, de um lado ao outro; y, da frente ao fundo · many: desenhada maior, ela sai repetida */
   const COVER = {
@@ -426,6 +427,16 @@
     xy: 'caixa-metal conteiner jaula contencao mesa mesa-reuniao balcao tapete arquibancada claraboia canteiro altar tenda faixa-pedestres'
   };
   const MANY = 'caixa rack exaustor';
+  const STEPS = { // metros: em que dá para subir
+    0.5: 'tronco bau banco cama sofa arquibancada fonte canteiro maca cama-hospitalar',
+    1: 'caixa caixa-metal barril barril-toxico barricada mesa-virada sacos-areia bloco bancada criogenica mesa mesa-computador mesa-reuniao mesa-redonda mesa-cirurgica estacao-medica balcao fogao console sinuca altar tumba esteira vagonete pedra solda maquina-lavar pilar-caido cofre motor pneus cacamba',
+    1.5: 'carro gerador capsula-dormir arquivo',
+    2: 'pilha-caixas estante guarda-roupa rack gondola gavetas-frias reagentes remedios venda geladeira tomografo empilhadeira bebidas pedregulho sucata combustivel beliche jaula contencao exaustor banca barraca-comida',
+    2.5: 'van conteiner trailer mecha prensa ponto-onibus',
+    3: 'caminhao vagao aeronave destrocos-nave caixa-dagua',
+    4: 'torre-vigia'
+  };
+  const HIGHS = { 1: 'cadeira cadeira-rodas banqueta poltrona cone lixeira hidrante mala vaso-sanitario arbusto moto', 2: 'biombo planta tela painel-eletrico', 2.5: 'acampamento guindaste', 3: 'estatua tenda arvore arvore-seca poste semaforo antena camera neon', 4: 'pilar comporta escora' }; // em que não dá
   const listed = (text) => new Set(text.split(' '));
   const [none, partial, pass, holds] = [COVER[0], COVER[1], PASS, HOLDS].map(listed);
   ART.PIECES.biombo.tall = true; // é para isso que ele serve
@@ -434,7 +445,9 @@
     d.block = d.up >= 2 && !pass.has(d.id);
     d.holds = holds.has(d.id);
     d.words = WORDS[d.id] || '';
+    d.high = [0, 0, 1, 1.5][d.up] === undefined ? 2 : [0, 0, 1, 1.5][d.up];
   });
+  [STEPS, HIGHS].forEach((lists) => Object.entries(lists).forEach(([high, list]) => listed(list).forEach((id) => { ART.PIECES[id].high = Number(high); ART.PIECES[id].step = lists === STEPS; })));
   Object.entries(MOVES).forEach(([kind, list]) => listed(list).forEach((id) => { ART.PIECES[id].anim = kind; }));
   Object.entries(LONG).forEach(([way, list]) => listed(list).forEach((id) => { ART.PIECES[id].long = way; }));
   listed(MANY).forEach((id) => { ART.PIECES[id].many = true; });

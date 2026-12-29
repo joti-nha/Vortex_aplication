@@ -129,7 +129,7 @@
       const set = fog.set();
       if (!text || !set.warn || !(pen.act === 'show' || (pen.act === 'open' && set.mode === 'manual'))) return [];
       const parts = Object.fromEntries(Object.entries(fog.split(text, here())).map(([o, cells]) => [o, V.rectsIn(cells)]));
-      return ed.scene().items.filter((it) => it.k === 'token' && !isHidden(it) && holds(parts[ed.order(it.f)] || [], ...cellOf(it)) && !fog.sees(it, aim() || 'group'));
+      return ed.scene().items.filter((it) => it.k === 'token' && !isHidden(it) && holds(parts[ed.order(it.f)] || [], ...cellOf(it)) && !fog.sight(it, aim() || 'group'));
     }
     const nameOf = (it) => it.name || 'um token';
 

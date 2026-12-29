@@ -273,7 +273,7 @@
     // Quem está vendo um token agora
     function watchers(it) {
       if (!watch || !fog.on() || it.hidden) return [];
-      const names = fog.watchers(it).map((q) => q.name);
+      const names = fog.watchers(it).map((q) => q.name + (q.dim ? ' (só o vulto)' : ''));
       return [names.length ? 'Visto por ' + listed(names) : 'Ninguém está vendo'];
     }
 

@@ -59,6 +59,7 @@
   }
   const r = (x, y, w, h, col) => { c.fillStyle = PAL[col] || col; c.fillRect(x, y, w, h); };
   const inside = (fn) => { c.globalCompositeOperation = 'source-atop'; fn(); c.globalCompositeOperation = 'source-over'; }; // só pinta por cima do que já foi desenhado
+  const cut = (x, y, w, h) => { c.globalCompositeOperation = 'destination-out'; oval(x, y, w, h, '#000000'); c.globalCompositeOperation = 'source-over'; }; // abre um buraco no desenho
   const dots = (list, col, w, h) => list.forEach(([x, y]) => r(x, y, w || 1, h || 1, col));
   function oval(x, y, w, h, col) {
     [x, y, w, h] = [Math.round(x), Math.round(y), Math.round(w), Math.round(h)];
@@ -117,7 +118,7 @@
      os detalhes. per: de quantas em quantas casas o padrão se repete. n: quantos desenhos sorteados.
      rank decide quem passa por cima na borda entre dois pisos; spill é o piso natural, que avança sobre o vizinho
      (cor da beirada na luz e na sombra); liquid tem margem; curb é a cor do meio-fio. wear: em quantas casas, de 0 a 1,
-     aparece uma rachadura, e a cor dela. */
+     aparece uma rachadura, e a cor dela. see: deixa ver o andar de baixo. */
   const speck = (x, y, s, n, a, b, w) => { for (let i = 0; i < n; i++) r(Math.floor(hash(x * 9 + i, y, s) * (17 - (w || 1))), Math.floor(hash(x, y * 9 + i, s + 1) * 16), w || 1, 1, hash(i, x * 7 + y, s + 2) > 0.5 ? a : b); };
   const waves = (x, y, s, a, b, w) => { for (let i = 0; i < 4; i++) r(Math.floor(hash(x, y * 4 + i, s) * (16 - w)), 1 + i * 4, w, 1, i % 2 ? a : b); };
   const FLOORS = {
@@ -189,12 +190,17 @@
     t: { id: 'entulho', name: 'Entulho', color: '#5a5550', n: 8, rank: 6, spill: ['#6b655e', '#3f3b37'], paint(x, y) {
       r(0, 0, 16, 16, '#4d4843'); speck(x, y, 81, 8, '#5d5751', '#3f3b37');
       for (let i = 0; i < 6; i++) { const a = Math.floor(hash(x * 6 + i, y, 82) * 11); const b = Math.floor(hash(x, y * 6 + i, 83) * 12); const w = 3 + Math.floor(hash(i, x + y * 3, 84) * 3); const q = ['#8b857c', '#6f6a63', '#7a4238', '#8b857c', '#59636f'][Math.floor(hash(x + i, y + i, 85) * 5)]; r(a, b, w, 3, '#2b2825'); r(a, b, w, 2, q); r(a, b, w, 1, tom(q, 0.22)); }
+    } },
+    u: { id: 'vidro', name: 'Piso de vidro', color: '#6fa8bd', n: 6, rank: 1, see: true, paint(x, y) {
+      r(0, 0, 16, 16, 'rgba(143, 212, 230, 0.2)'); bevel(0, 0, 16, 16, 'rgba(216, 244, 251, 0.6)', 'rgba(24, 48, 62, 0.75)'); dots([[1, 1], [14, 1], [1, 14], [14, 14]], '#56637a');
+      const a = 3 + Math.floor(hash(x, y, 143) * 5);
+      if (hash(x, y, 144) > 0.35) { line(a, 9, a + 5, 4, 'rgba(255, 255, 255, 0.4)'); line(a + 3, 11, a + 6, 8, 'rgba(255, 255, 255, 0.26)'); }
     } }
   };
 
   /* O que o piso faz no jogo. kind: do que é feito. hard: terreno difícil, gasta o dobro do deslocamento.
      harm: o dano de quem pisa ou cai ali */
-  Object.entries({ 'Pedra e concreto': 'abcjkt', Azulejo: 'de', Metal: 'fg', 'Madeira e tecido': 'hi', 'Terra e mato': 'lmn', 'Líquido': 'opqrs' })
+  Object.entries({ 'Pedra e concreto': 'abcjkt', Azulejo: 'de', Metal: 'fg', 'Madeira e tecido': 'hi', 'Terra e mato': 'lmn', 'Líquido': 'opqrs', Vidro: 'u' })
     .forEach(([kind, list]) => Array.from(list).forEach((ch) => { FLOORS[ch].kind = kind; }));
   Array.from('opqrst').forEach((ch) => { FLOORS[ch].hard = true; });
   Object.entries({ p: 'Afogamento', q: 'Fogo', r: 'Ácido/químico', s: 'Energia' }).forEach(([ch, harm]) => { FLOORS[ch].harm = harm; });
@@ -287,11 +293,11 @@
     escotilha: { name: 'Escotilha', w: 1, h: 1, grow: true, up: 0, states: STATES, d(W, H, o) {
       const S = Math.min(W, H);
       disc(0, 0, S, 'm');
-      if (o.state === 'open' || o.state === 'broken') { oval(2, 2, S - 4, S - 4, K); oval(3, 3, S - 6, S - 6, '#07090d'); r(S / 2 - 3, 4, 1, S - 8, 'l'); r(S / 2 + 2, 4, 1, S - 8, 'l'); for (let j = 5; j < S - 4; j += 3) r(S / 2 - 3, j, 6, 1, 'l'); } else { oval(3, 3, S - 6, S - 6, 'e'); oval(4, 4, S - 8, S - 8, 'l'); oval(5, 5, S - 10, S - 10, 'e'); r(S / 2 - 1, 3, 2, S - 6, 'l'); r(3, S / 2 - 1, S - 6, 2, 'l'); r(S / 2 - 1, S / 2 - 1, 2, 2, LAMP[o.state] || 'w'); }
+      if (o.state === 'open' || o.state === 'broken') { oval(2, 2, S - 4, S - 4, K); if (o.see) cut(3, 3, S - 6, S - 6); else oval(3, 3, S - 6, S - 6, '#07090d'); r(S / 2 - 3, 4, 1, S - 8, 'l'); r(S / 2 + 2, 4, 1, S - 8, 'l'); for (let j = 5; j < S - 4; j += 3) r(S / 2 - 3, j, 6, 1, 'l'); } else { oval(3, 3, S - 6, S - 6, 'e'); oval(4, 4, S - 8, S - 8, 'l'); oval(5, 5, S - 10, S - 10, 'e'); r(S / 2 - 1, 3, 2, S - 6, 'l'); r(3, S / 2 - 1, S - 6, 2, 'l'); r(S / 2 - 1, S / 2 - 1, 2, 2, LAMP[o.state] || 'w'); }
     } },
     buraco: { name: 'Buraco no chão', w: 2, h: 2, grow: true, up: 0, n: 4, d(W, H, o) {
       const edge = (k) => { for (let i = 0; i < 28; i++) { const q = (i / 28) * 6.283; const f = 0.84 + hash(i, o.seed, 97) * 0.2; const w = W * 0.2 + k; const x = W / 2 + Math.cos(q) * (W / 2 - w / 2 - 1) * f; const y = H / 2 + Math.sin(q) * (H / 2 - w / 2 - 1) * f; oval(Math.round(x - w / 2), Math.round(y - w / 2), Math.round(w), Math.round(w), k > 0 ? 'rgba(20, 22, 28, 0.9)' : '#07090d'); } };
-      edge(3); edge(0); oval(W * 0.15, H * 0.15, W * 0.7, H * 0.7, '#07090d');
+      edge(3); edge(0); if (o.see) cut(W * 0.15, H * 0.15, W * 0.7, H * 0.7); else oval(W * 0.15, H * 0.15, W * 0.7, H * 0.7, '#07090d');
       for (let i = 0; i < 7; i++) { const q = hash(i, o.seed, 98) * 6.283; r(Math.round(W / 2 + Math.cos(q) * W * 0.42), Math.round(H / 2 + Math.sin(q) * H * 0.42), 2, 2, i % 2 ? '#6c7787' : '#4a5364'); }
     } }
   };
@@ -361,7 +367,8 @@
     }
     t.putImageData(img, 0, 0);
   }
-  /* o: { w, h (casas), rot (graus), flip, keep, tint (número da cor) ou cor da parede, seed, state, gm, dye }. Devolve { cv, w, h }, com a sobra em volta.
+  /* o: { w, h (casas), rot (graus), flip, keep, tint (número da cor) ou cor da parede, seed, state, gm, see (por dentro da abertura aparece o
+     andar de baixo), dye }. Devolve { cv, w, h }, com a sobra em volta.
      Num ângulo quebrado vem também turn: o desenho está nesse quarto de volta, e quem pinta gira o que falta, com a peça inteira.
      keep: a peça gira sem mudar de desenho, e a luz dela vai junto. Diz para que lado ela estava virada quando foi desenhada: de 0 a 3
      quartos de volta, mais 4 se estava espelhada
@@ -380,7 +387,7 @@
     const [side, back] = join || o.keep === undefined ? [turn, Boolean(o.flip)] : [o.keep % 4, o.keep > 3]; // de que lado vem a luz
     const seed = def.n ? Math.abs(o.seed || 0) % def.n : 0;
     const dye = def.dyes ? Object.fromEntries(Object.entries(def.dyes).map(([part, list]) => [part, list[((o.dye && o.dye[part]) || 0) % list.length]])) : null; // cores de um boneco
-    const key = [def.id, W, H, turn, (spin ? 'x' : '') + lean, o.flip ? 1 : 0, side + (back ? 4 : 0), o.tint || 0, seed, o.state || '', o.gm ? 1 : 0, dye ? Object.values(dye).join() : '', o.frame || 0, join ? join.key : '', skirt ? skirt.key : ''].join('|');
+    const key = [def.id, W, H, turn, (spin ? 'x' : '') + lean, o.flip ? 1 : 0, side + (back ? 4 : 0), o.tint || 0, seed, o.state || '', (o.gm ? 1 : 0) + (o.see ? 2 : 0), dye ? Object.values(dye).join() : '', o.frame || 0, join ? join.key : '', skirt ? skirt.key : ''].join('|');
     if (sprites.has(key)) return sprites.get(key);
     if (sprites.size > 1500) sprites.clear();
     const flat = canvas(W + EDGE * 2, H + EDGE * 2);
@@ -389,7 +396,7 @@
     const tint = def.tints ? def.tints[(o.tint || 0) % def.tints.length] : o.tint || '#8d99a9';
     now = o.frame || 0;
     const flip = o.flip && !join;
-    const look = { W, H, tint, seed, dye, state: o.state || 'closed', gm: o.gm };
+    const look = { W, H, tint, seed, dye, state: o.state || 'closed', gm: o.gm, see: o.see };
     paintOn(ctx, side, back && !join, () => (join ? join.draw(look) : def.d(W, H, look)));
     now = 0;
     // vira em quartos de volta, sem borrar
