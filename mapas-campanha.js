@@ -45,7 +45,8 @@
       const rec = {
         sheet: p.sheet, name: it.mask ? it.name : p.name, species: p.species, face: p.img, img: it.foe && it.img ? '' : p.img, layers, bars: K.barsOf(layers), def: p.def, note: p.note, move: p.move, body: p.body, gear: p.gear, tests: p.tests,
         state: K.STATE[p.state], down: Boolean(p.state), tags: p.tags, marks: p.tags.map((t) => K.shortOf(t.n)), turn: p.turn,
-        color: p.team && p.team.color, cuts: p.team ? CUTS[p.team.at % CUTS.length] : undefined, says: p.team ? 'Time ' + p.team.name : 'Fora do combate'
+        color: p.team && p.team.color, cuts: p.team ? CUTS[p.team.at % CUTS.length] : undefined, says: p.team ? 'Time ' + p.team.name : 'Fora do combate',
+        side: p.team ? p.team.id : '' // sem time, não é inimigo nem aliado de ninguém
       };
       seen.set(it, rec);
       return rec;
@@ -191,9 +192,10 @@
     }
 
     const cast = {
-      gm: C.gm, keyOf, who, bump, hurt, fresh, adjust, after, moved, missing, touch, aside, opens, stallForm, otherMaps, send,
+      id: C.id, gm: C.gm, keyOf, who, bump, hurt, fresh, adjust, after, moved, missing, touch, aside, opens, stallForm, otherMaps, send,
       rename: (it, name) => run(C.renameFoe)(it.foe, name), // o nome que todos leem na arena
       turn: C.turn,
+      people: C.people, aim: C.aim, zone: C.zone, paces: C.paces, walked: C.walked, redraw: C.redraw, // o que o Assistente de combate usa (mapas-assistente.js)
       mapName: (id) => (otherMaps().find((m) => m[0] === id) || [])[1] || '',
       self: () => (C.gm ? 'Mestre' : (C.people().get('chr:' + C.playing()) || {}).name), // como os outros veem quem está aqui
       stallMark: (ref) => C.stall(ref).mark,
@@ -267,8 +269,9 @@
       const on = list.querySelector('.is-now');
       if (on) list.scrollLeft = on.offsetLeft - list.clientWidth / 2 + on.offsetWidth / 2;
     }
-    function noticeNow() {
-      if (o.alone()) return ['alone', 'Só você está vendo este mapa.', primary('Pôr em cena', o.stage)];
+    // Os avisos deste momento, do mais importante para o menos: [chave, texto, botão, o que fazer se a pessoa fechar]
+    const notices = () => [o.alone() && ['alone', 'Só você está vendo este mapa.', primary('Pôr em cena', o.stage)], outside(), ed().assist.notice()].filter(Boolean);
+    function outside() { // quem está fora da arena ou do mapa
       const loose = cast.loose();
       if (loose.length) return ['loose:' + loose.map((it) => it.id).join(), ctx.plural(loose.length, 'criatura do mapa está', 'criaturas do mapa estão') + ' fora da arena.', primary('Pôr na arena', () => cast.joinAll(loose)), () => loose.forEach((it) => cast.aside.add(it.id))];
       const miss = cast.missing();
@@ -280,10 +283,9 @@
       return ['miss:' + miss.map((p) => p.id).join(), text, primary(whole && !foes.length ? 'Trazer o grupo' : 'Trazer', () => cast.bring(miss))];
     }
     function drawNotice() {
-      const got = noticeNow();
-      const on = got && !hushed.has(got[0]);
-      notice.hidden = !on;
-      if (!on) { notice.dataset.key = ''; notice.replaceChildren(); return; }
+      const got = notices().find(([key]) => !hushed.has(key));
+      notice.hidden = !got;
+      if (!got) { notice.dataset.key = ''; notice.replaceChildren(); return; }
       const [key, text, act, closed] = got;
       if (notice.dataset.key === key + text) return; // o mesmo aviso: não troca o botão embaixo do dedo
       notice.dataset.key = key + text;
@@ -304,7 +306,9 @@
     function renew() {
       if (!ed()) return;
       greet();
-      if (!wait()) drawNotice();
+      if (wait()) return;
+      drawNotice();
+      if (!aim.hidden) drawAim(); // alguém andou: as medidas mudaram
     }
     function draw() {
       if (!ed()) return;
@@ -313,12 +317,7 @@
       const turn = C.turn();
       drawStrip(turn);
       drawNotice();
-      const bar = C.aimBar();
-      const starts = bar && aim.hidden;
-      if (starts) ed().open('fight', true, true); // começou a mira: no celular a gaveta sai da frente do mapa
-      aim.hidden = !bar;
-      aim.replaceChildren(...(bar ? [bar] : []));
-      if (starts) frameTargets();
+      drawAim();
       ed().turned(); // as áreas que disparam na vez de alguém ou na virada da rodada
       const next = turn ? turn.list.find((x) => x.now).id : '';
       if (turn && (!fight || (turn.mine && next !== now))) ed().open('fight', true); // começou o combate ou chegou a vez da pessoa
@@ -329,11 +328,27 @@
         if (it) ed().flash(it, turn.mine);
       }
     }
-    // Os alvos que se vê cabem na tela, com quem ataca e o que se escreve em cima deles
-    function frameTargets() {
-      const { valid } = C.aim();
-      const list = ed().scene().items.filter((it) => valid.includes(cast.keyOf(it)) && ed().spots(it));
-      const from = now && tokenOf(now);
+    let [held, laid] = ['', '']; // o alvo aberto no cartão da mira e onde a área foi posta
+    function drawAim() {
+      const bar = C.aimBar();
+      const starts = bar && aim.hidden;
+      if (starts) ed().open('fight', true, true); // começou a mira: no celular a gaveta sai da frente do mapa
+      const { fid } = (aim.contains(document.activeElement) && document.activeElement.dataset) || {};
+      aim.hidden = !bar;
+      aim.replaceChildren(...(bar ? [bar] : []));
+      const again = fid && aim.querySelector('[data-fid="' + fid + '"]');
+      if (again) again.focus({ preventScroll: true });
+      const { sel, valid } = C.aim() || { sel: '' };
+      const spot = ed().assist.spot();
+      if (starts) frame(valid); // o cartão cresce e pode ficar por cima do alvo e da área
+      else if (sel && sel !== held) frame([sel]);
+      else if (spot && spot.key !== laid) ed().bringIn(spot.points, spot.room);
+      [held, laid] = [sel, spot ? spot.key : ''];
+    }
+    // Estes alvos cabem na tela, com quem ataca e o que se escreve em cima deles
+    function frame(ids) {
+      const list = ed().scene().items.filter((it) => ids.includes(cast.keyOf(it)) && ed().spots(it));
+      const from = tokenOf(C.aim().from || now);
       if (list.length) ed().bringIn(from ? list.concat(from) : list, 2);
     }
     // O que está no mapa: um lutador, pela id, ou a peça que abre uma loja, um armazém ou um saque
@@ -344,29 +359,35 @@
       const p = C.people().get(id) || C.stall(id);
       ctx.toast((p ? p.name : 'Esse lutador') + (it ? ' está onde você não vê agora.' : ' não está neste mapa.'));
     }
-    /* Quem pode ser alvo ganha um anel com a distância e, com vários tiros, quantos já são dele. lift: tokens fora do lugar enquanto são arrastados */
-    function paint(c, px, label, lift) {
+    /* Quem pode ser alvo ganha um anel com a distância e, com vários tiros, quantos já são dele. lift: tokens fora do lugar enquanto são arrastados.
+       labels(c, px, lista): escreve as etiquetas, da mais importante para a menos */
+    function paint(c, px, labels, lift) {
       const a = C.aim();
       if (!a) return;
       const scene = ed().scene();
-      const from = now && tokenOf(now);
+      const from = tokenOf(a.from || now);
       const spot = (it) => (lift && lift.get(it.id)) || it;
+      const says = [];
       scene.items.forEach((raw) => {
         const id = cast.keyOf(raw);
         if (!id || !a.valid.includes(id) || !ed().spots(raw)) return;
         const it = spot(raw);
         const shots = a.shots[id] || 0;
+        const note = a.notes[id] || { text: '' }; // o que o assistente mediu
         const r = M.tokenRadius(it) + 5 * px;
-        c.lineWidth = (shots ? 4 : 2.5) * px;
-        c.strokeStyle = '#ff6b57';
-        c.setLineDash(shots ? [] : [7 * px, 5 * px]);
+        const on = shots || a.sel === id;
+        c.lineWidth = (on ? 4 : 2.5) * px;
+        c.strokeStyle = note.out ? 'rgba(255, 107, 87, 0.45)' : '#ff6b57';
+        c.setLineDash(on ? [] : [7 * px, 5 * px]);
         c.beginPath(); c.arc(it.x, it.y, r, 0, 7); c.stroke();
         c.setLineDash([]);
+        if (a.area) return; // numa área conta quem ela pega, e não a distância de quem ataca
         const rise = from ? A.riseTo(scene, spot(from), it) : 0; // o alvo está mais alto ou mais baixo
-        const far = from ? A.text(A.metresTo(scene, M.cellsBetween(spot(from), it, scene.grid), rise)) : '';
-        label(c, px, [shots ? '×' + shots : '', far, A.riseText(rise)].filter(Boolean).join(' · ') || 'Alvo', it.x, it.y - r);
-        if (rise <= -1) label(c, px, 'Ponto mais alto', it.x, it.y - r - 18 * px); // quem mestra decide o que isso vale
+        const metres = from ? A.metresTo(scene, M.cellsBetween(spot(from), it, scene.grid), rise) : 0;
+        says.push({ rank: (on ? 0 : note.out ? 2 : 1), metres, text: [shots ? '×' + shots : '', from ? A.text(metres) : '', A.riseText(rise), note.text].filter(Boolean).join(' · ') || 'Alvo', x: it.x, y: it.y - r });
+        if (rise <= -1) says.push({ rank: 3, metres, text: 'Ponto mais alto', x: it.x, y: it.y - r - 18 * px }); // quem mestra decide o que isso vale
       });
+      labels(c, px, says.sort((p, q) => p.rank - q.rank || p.metres - q.metres)); // o alvo aberto primeiro, depois os que ele alcança, do mais perto ao mais longe
     }
     // No celular, com a gaveta fechada e o ícone Combate escolhido
     function summary(openDrawer) {
@@ -558,6 +579,7 @@
     if (first) act(first);
     return {
       act,
+      assist: () => (ed ? ed.assist : null), // o Assistente de combate do mapa aberto
       changed(what) {
         if (what === 'map') { if (look === C.now().map) look = ''; if (shelf) shelf.draw(); choose(); return; }
         if (!ed) return;

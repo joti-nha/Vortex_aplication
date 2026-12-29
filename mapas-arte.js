@@ -208,7 +208,8 @@
   /* ---------- 3. PAREDES ----------
      Cada parede é uma letra maiúscula no mapa. Vista de cima ela é uma faixa no meio da casa, que se
      liga às vizinhas. pad: folga de cada lado em pixels (parede fina tem folga grande). up: tamanho da
-     sombra. block: o que ela barra (move passo, sight visão, light luz, shot tiro). */
+     sombra. block: o que ela barra (move passo, sight visão, light luz, shot tiro). Em shot, 1 barra, 'cover' dá
+     meia cobertura e 'thin', parcial. high: até que altura ela protege, em metros, quando não vai até o teto. */
   const FULL = { move: 1, sight: 1, light: 1, shot: 1 };
   const WALLS = {
     A: { id: 'concreto', name: 'Concreto', color: '#8d99a9', pad: 3, up: 4, block: FULL, deco(x, y) { r(0, 0, 16, 16, '#8d99a9'); speck(x, y, 41, 7, '#98a4b4', '#808c9c'); } },
@@ -218,11 +219,11 @@
     E: { id: 'reboco', name: 'Reboco', color: '#b08d6c', pad: 3, up: 4, block: FULL, deco(x, y) { r(0, 0, 16, 16, '#b08d6c'); speck(x, y, 45, 6, '#bb9977', '#a28060', 2); if (hash(x, y, 46) > 0.8) { r(6, 5, 1, 4, '#8a6a4f'); r(7, 9, 1, 3, '#8a6a4f'); } } },
     F: { id: 'rocha', name: 'Rocha bruta', color: '#5a5668', pad: 0, up: 4, rough: true, block: FULL, deco(x, y) { r(0, 0, 16, 16, '#4f4b5d'); for (let i = 0; i < 6; i++) { const a = Math.floor(hash(x * 6 + i, y, 47) * 12); const b = Math.floor(hash(x, y * 6 + i, 48) * 13); r(a, b, 4, 2, i % 2 ? '#5d596d' : '#433f50'); if (i % 2) r(a, b, 3, 1, '#6d6980'); } } },
     G: { id: 'vidro', name: 'Vidro', color: '#8fd4e6', pad: 5, up: 1, block: { move: 1, sight: 0, light: 0, shot: 1 }, deco() { r(0, 0, 16, 16, '#8fd4e6'); } },
-    H: { id: 'meia-parede', name: 'Meia parede', color: '#a5b0be', pad: 4, up: 2, block: { move: 1, sight: 0, light: 0, shot: 0 }, deco(x, y) { r(0, 0, 16, 16, '#a5b0be'); speck(x, y, 49, 4, '#b3bdca', '#97a2b1'); } },
-    I: { id: 'cerca', name: 'Cerca', color: '#8a94a3', pad: 7, up: 2, line: true, block: { move: 1, sight: 0, light: 0, shot: 0 } },
+    H: { id: 'meia-parede', name: 'Meia parede', color: '#a5b0be', pad: 4, up: 2, high: 1, block: { move: 1, sight: 0, light: 0, shot: 'cover' }, deco(x, y) { r(0, 0, 16, 16, '#a5b0be'); speck(x, y, 49, 4, '#b3bdca', '#97a2b1'); } },
+    I: { id: 'cerca', name: 'Cerca', color: '#8a94a3', pad: 7, up: 2, line: true, high: 2, block: { move: 1, sight: 0, light: 0, shot: 'thin' } },
     J: { id: 'cortina', name: 'Cortina holográfica', color: '#8f7bea', pad: 6, up: 0, line: true, block: { move: 0, sight: 1, light: 1, shot: 0 } },
     K: { id: 'campo', name: 'Campo de força', color: '#5fe3ff', pad: 6, up: 0, line: true, block: { move: 1, sight: 0, light: 0, shot: 1 } },
-    L: { id: 'mata', name: 'Mata fechada', color: '#2b6b3b', pad: 0, up: 3, leaves: true, block: { move: 0, sight: 1, light: 1, shot: 0 } }
+    L: { id: 'mata', name: 'Mata fechada', color: '#2b6b3b', pad: 0, up: 3, leaves: true, block: { move: 0, sight: 1, light: 1, shot: 'thin' } }
   };
   Object.entries({ Alvenaria: 'ACDEH', Metal: 'BI', Vidro: 'G', Energia: 'JK', Natural: 'FL' }).forEach(([kind, list]) => Array.from(list).forEach((ch) => { WALLS[ch].kind = kind; }));
   const isFloor = (ch) => ch >= 'a' && ch <= 'z';
@@ -305,7 +306,7 @@
   // Do que é feita e o que barra enquanto está fechada
   Object.entries({ Madeira: ['porta'], Metal: ['automatica', 'blindada', 'cela', 'garagem', 'escada-mao', 'elevador', 'escotilha'], Alvenaria: ['secreta', 'escada'], Vidro: ['janela'] })
     .forEach(([kind, list]) => list.forEach((id) => { DOORS[id].kind = kind; }));
-  Object.values(DOORS).filter((d) => d.wall).forEach((d) => { d.block = d.id === 'cela' || d.see ? { move: 1, sight: 0, light: 0, shot: 0 } : FULL; });
+  Object.values(DOORS).filter((d) => d.wall).forEach((d) => { d.block = d.id === 'cela' || d.see ? { move: 1, sight: 0, light: 0, shot: d.see ? 'cover' : 'thin' } : FULL; }); // a janela protege da cintura para baixo, mesmo aberta
 
   /* ---------- 5. ANIMAÇÃO ----------
      O relógio do mapa (t) anda 4 vezes por segundo. MOTION são os jeitos de uma peça se mexer (def.anim): pick(t, seed)

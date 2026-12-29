@@ -264,7 +264,7 @@
       if (q.levels) return q.levels;
       const order = new Map(q.scene.floors.map((f) => [f.id, f.order]));
       const levels = new Map();
-      const at = (o) => { if (!levels.has(o)) levels.set(o, { order: o, bars: [], lights: [], marks: [], eyes: [], floors: M.stackOf(q.scene, o).filter((f) => f.order === o) }); return levels.get(o); };
+      const at = (o) => { if (!levels.has(o)) levels.set(o, { order: o, bars: [], lights: [], marks: [], eyes: [], covers: [], floors: M.stackOf(q.scene, o).filter((f) => f.order === o) }); return levels.get(o); };
       q.scene.floors.forEach((f) => at(f.order));
       q.items.forEach((it) => {
         const o = order.get(it.f);
@@ -277,6 +277,7 @@
         if (it.k === 'wall' || (it.k === 'area' ? ['wall', 'smoke', 'dark'].includes(it.t) : it.k === 'obj' && A.isTall(it))) l.bars.push(it);
         if (it.k === 'light' || (d && d.light)) l.lights.push(it);
         if (it.k === 'token' || it.eye) l.eyes.push(it);
+        if (it.k === 'obj' && A.coverOf(it)) l.covers.push(it);
       });
       q.levels = levels;
       return levels;
@@ -612,6 +613,34 @@
       const { base } = landAt(m);
       return V.clearTo(feltAt(m, sense), Object.assign(from, { z: from.z - base }), Object.assign(to, { z: to.z - base }));
     }
+    /* As quatro linhas de um tiro, da arma de a até os cantos de b: [{ x, y, grade, at }], como em V.shoot, com x e y no canto. a pode ser um ponto
+       { f, x, y }, o meio de uma explosão, que fica mais perto do chão */
+    const AIM = 0.5; // a que altura dos pés a linha chega: quem se abaixa atrás de uma caixa está protegido por ela
+    function shot(a, b) {
+      const { scene, box } = fresh();
+      const [m, n] = [a, b].map(orderOf);
+      const orders = Array.from(levelsNow().keys()).filter((o) => o >= Math.min(m, n) && o <= Math.max(m, n));
+      const pieces = orders.flatMap((o) => levelsNow().get(o).covers).map((it) => {
+        const low = A.groundAt(scene, A.floorOf(scene, it.f), it.x, it.y);
+        return { x: it.x, y: it.y, w: it.w, h: it.h, rot: it.rot, low, top: low + A.highOf(it), grade: A.coverOf(it) };
+      });
+      const { ground, base } = landAt(n);
+      const { move } = fieldAt(n).f;
+      const feet = feetOf(b);
+      const at = (x, y) => V.spotIn(box, Math.floor(x), Math.floor(y));
+      const own = at(b.x, b.y);
+      const from = { x: a.x, y: a.y, z: a.k === 'token' ? feetOf(a) + A.EYE : A.feetOf(scene, a).feet + AIM };
+      const half = (b.size || 1) / 2 - 0.12;
+      return [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([dx, dy]) => {
+        const k = [1, 0.7, 0.4, 0].find((q) => { const i = at(b.x + dx * half * q, b.y + dy * half * q); return i === own || (i >= 0 && !move[i]); }); // o canto não entra na parede ao lado
+        const [x, y] = [b.x + dx * half * k, b.y + dy * half * k];
+        const i = at(x, y);
+        const land = Math.max(feet, i < 0 || !ground ? -Infinity : base + ground[i]);
+        const to = { x, y, z: land + AIM, top: land + A.EYE };
+        const got = A.roofCuts(scene, from, to) ? { grade: 3, at: 0.99 } : V.shoot(levelsFrom(m, n), pieces, from, to);
+        return Object.assign({ x, y }, got);
+      });
+    }
     // O sonar mostra o formato do lugar mesmo sem luz: as casas que o eco alcança passam a ser lembradas. far: até quantas casas; ids: quem recebe
     function learn(it, far, ids) {
       const q = fresh();
@@ -938,7 +967,7 @@
       touch() { touched++; },
       level: fieldAt, orderOf, stateOf, maskOf, record, moved, cutOp, goOp, turnOver, snapshot, restore, reach, split, roomAt, remembers: () => remembers(setNow()),
       box: () => fresh().box, version: () => fresh().n,
-      landAt, feetOf, clear, learn,
+      landAt, feetOf, clear, shot, climbOf, learn,
       // Quem está vendo um token agora, pelas fichas. dim: só um vulto
       watchers: (it) => seers().filter((q) => q.id !== it.char).map((q) => Object.assign({ sight: sightOn(viewer(q.id), it) }, q)).filter((q) => q.sight).map((q) => Object.assign(q, { dim: q.sight === V.HAZY })),
       // Se alguém vê uma peça: um token, com nitidez; das outras, min 1 aceita as que só são lembradas

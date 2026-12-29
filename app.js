@@ -11902,7 +11902,7 @@ const FIREBASE_CONFIG = {
       modIn.placeholder = '0';
       modIn.value = st.mod || '';
       modIn.addEventListener('change', () => { st.mod = Math.round(num(modIn.value)); draw(); });
-      if (weapon && weapon.kind === 'arma-fogo') {
+      if (weapon && weapon.kind === 'arma-fogo' && !c.measured) {
         const dSel = h('select', 'input');
         DISTANCES.filter((d) => d.id !== 'adj' || NO_ADJ_PENALTY.indexOf(weapon.typeId) < 0).forEach((d) => { const o = h('option', '', d.label); o.value = d.id; dSel.append(o); });
         if (!$('option[value="' + (st.dist || '') + '"]', dSel)) st.dist = '';
@@ -11926,7 +11926,7 @@ const FIREBASE_CONFIG = {
 
       const t = attackTest(s, m, weapon, st.mode, st.shots);
       if (per) t.label = ('Ataque: ' + (weapon ? weapon.name : 'Desarmado') + ' · ' + st.shots + ' ' + shotWord(weapon, st.shots)).slice(0, 60);
-      const dist = DISTANCES.find((d) => d.id === st.dist);
+      const dist = !c.measured && DISTANCES.find((d) => d.id === st.dist);
       if (dist && dist.mod) t.mods.push([dist.short, dist.mod]);
       if (st.mod) t.mods.push(['modificador', st.mod]);
       applyDice(t, st);
@@ -13896,7 +13896,7 @@ const FIREBASE_CONFIG = {
     if (!currentCamp) return;
     const gm = Boolean(currentCamp.gm);
     const list = combatants();
-    if (battle.aim) battle.aim.valid = battle.aim.valid.filter((id) => list.some((x) => x.id === id));
+    if (battle.aim) { battle.aim.valid = battle.aim.valid.filter((id) => list.some((x) => x.id === id)); battle.aim.notes = null; }
     const on = sceneOn();
     const cur = sceneCurrent();
     $('#ctab-live').hidden = !on;
@@ -14320,8 +14320,21 @@ const FIREBASE_CONFIG = {
   const econ = {};
   function econOf(id) {
     const key = sceneOn() ? scene.round + ':' + scene.turn : 'off';
-    if (!econ[id] || econ[id].key !== key) econ[id] = { key, padrao: false, movimento: Boolean(sceneOn() && scene.nomove && scene.nomove === id + '@' + key), bonus: false, saque: false, extra: false, cart: 0, surv: false };
+    if (!econ[id] || econ[id].key !== key) econ[id] = { key, padrao: false, movimento: Boolean(sceneOn() && scene.nomove && scene.nomove === id + '@' + key), bonus: false, saque: false, extra: false, cart: 0, surv: false, declared: 0, walk: [], hid: false };
     return econ[id];
+  }
+  /* O que o token anda no mapa paga o deslocamento: a ação de movimento e depois a padrão (walk). declared: os deslocamentos que os botões já pagaram.
+     paces: quantos ele usou até agora; se voltou atrás, as ações voltam · here: foi este aparelho que moveu, e é ele que tira a cobertura que ficou para trás */
+  function econWalk(id, paces, here) {
+    if (!econLive({ id })) return;
+    const e = econOf(id);
+    const need = Math.max(0, paces - e.declared);
+    const was = e.walk.length;
+    while (e.walk.length < need && !(e.movimento && e.padrao)) { const slot = e.movimento ? 'padrao' : 'movimento'; e[slot] = true; e.walk.push(slot); }
+    while (e.walk.length > need) e[e.walk.pop()] = false;
+    const left = here && paces && !e.hid ? tagsOf(id).filter((t) => nameKey(t.n) !== 'apoiado' && !COVER_TAGS.some((c) => nameKey(c.n) === nameKey(t.n))) : null;
+    if (left && left.length < tagsOf(id).length) saveTags(id, left).catch((err) => toast(errorMessage(err)));
+    if (e.walk.length !== was) renderBattle();
   }
   const econLive = (x) => Boolean(x && sceneOn() && sceneCurrent() && sceneCurrent().id === x.id);
   // o que impede pagar este custo agora ('' = pode)
@@ -14502,10 +14515,157 @@ const FIREBASE_CONFIG = {
   const slotUsed = (x, k) => { if (!econLive(x)) return false; const e = econOf(x.id); return k === 'completa' ? e.padrao && e.movimento : k === 'livre' ? false : e[k]; };
   const slotWhy = (x, k) => (k === 'livre' ? '' : econWhy(x, k));
 
-  /* Escolha de alvo na arena: battle.aim = { label, valid: [ids], max, shots: { id: n }, pick(x), confirm(shots) }.
-     Com max 1, tocar no alvo já age; com cadência, cada toque soma um disparo naquele alvo. */
+  /* ---------- Assistente de combate (mapas-assistente.js) ----------
+     Com o mapa aberto e o assistente ligado por quem mestra, a arena pergunta ao mapa a distância, a cobertura e quem está numa área. O que ele mede
+     é uma sugestão: aparece no cartão da mira, um toque troca, e o registro diz o que a mesa trocou. Sem ele, nada disto acontece.
+     O que um ataque pergunta fica em battle.aim.look: { far: é à distância, touch: só chega em quem está adjacente, eff: a faixa efetiva da arma,
+     most: a faixa mais longe a que chega, close: –2 em quem está adjacente, pierce: ignora cobertura, keen: a Acuidade, de keenOf }.
+     Faixa: de 0 (Curto) a 4 (Horizonte); –1 é adjacente ou, no look, sem faixa; null é sem medida. Cobertura: de 0 a 3 (completa) */
+  const BANDS = ['Curto', 'Médio', 'Longo', 'Muito longo', 'Horizonte'];
+  const KEEN_CD = [0, 6, 12, 18, Infinity]; // Acuidade em cada faixa: no curto, só contra quem tem cobertura; no horizonte, não se enxerga
+  const SIGHTS = [ // as miras que dispensam a Acuidade de quem está mirando: de que faixa até que faixa, e com até quanta cobertura
+    { id: 'of-acc-red-dot', name: 'red dot', from: 1, to: 1, cover: 1 }, { id: 'of-acc-mira-laser', name: 'mira laser', from: 1, to: 1, cover: 1 },
+    { id: 'of-acc-ampliacao', name: 'ampliação', from: 1, to: 2, cover: 1 }, { id: 'of-acc-telescopica', name: 'telescópica', from: 2, to: 3, cover: 2 }
+  ];
+  const COVER_WORDS = ['sem cobertura', 'cobertura parcial', 'meia cobertura', 'cobertura completa'];
+  const LOOK = { far: false, touch: false, eff: -1, most: -1, close: false, pierce: false, keen: null };
+  const ZONE = 'zone'; // em a.fix e em readOf, a área inteira em vez de um alvo
+  const bandIndex = (name) => (name === 'Extremo' ? 4 : BANDS.indexOf(name));
+  const coverLevel = (id) => COVER_TAGS.indexOf(coverOf(id)) + 1; // a que a mesa pôs como estado
+  const shotsIn = (shots) => Object.values(shots).reduce((t, n) => t + n, 0);
+  const namesText = (names) => names.join(', ').replace(/, ([^,]*)$/, ' e $1');
+  const plusText = (n) => (n ? signed(n) : '+0');
+  const sumText = (st, n) => diceText(st) + ' ' + plusText(n); // a rolagem por escrito: 2d6 +5
+  // O assistente do mapa aberto, ou null. part: a parte dele que interessa · id: quem precisa estar no mapa
+  function helper(part, id) {
+    const map = campMap.open && campMap.open.assist();
+    return map && map.on(part) && (!id || map.has(id)) ? map : null;
+  }
+  // O assistente, quando ele ajuda nesta mira
+  function guide(a) {
+    const map = a && a.look ? helper('', a.from) : null;
+    return map && (a.area ? map.on('area') : map.on('range') || map.on('cover')) ? map : null;
+  }
+  // Acuidade: Essência + Sentidos ou, mirando e com proficiência, Precisão + Mira, a melhor das duas. spare: por que dispensa o teste
+  function keenOf(x, weapon, prof) {
+    const aims = hasTag(x.id, 'Mirando');
+    const accs = weapon ? accsOf(weapon) : [];
+    const steady = Boolean(weapon) && weapon.typeId === 'fuzil' && weapon.values.subtipo === 'Precisão (Pesado)' && hasTag(x.id, 'Apoiado');
+    return {
+      test: () => [sideTest(x, 'sentidos')].concat(aims && prof ? sideTest(x, 'mira') : []).sort((q, r) => testFixed(r) - testFixed(q))[0],
+      spare(band, cover) {
+        if (steady && band < 2) return 'fuzil de precisão apoiado';
+        const s = aims && SIGHTS.find((q) => band >= q.from && band <= q.to && cover <= q.cover && accs.some((y) => y.id === q.id || nameKey(y.name).includes(nameKey(q.name))));
+        return s ? 'mirando com ' + s.name : '';
+      }
+    };
+  }
+  // O que a distância muda no ataque: –3 por faixa fora da efetiva e –2 em quem está adjacente
+  function rangeMods(look, band) {
+    const off = look.eff < 0 || band === null ? 0 : Math.abs(Math.max(0, band) - look.eff);
+    return [off && ['fora do alcance efetivo', -3 * off], band === -1 && look.close && ['muito perto', -2]].filter(Boolean);
+  }
+  /* O que se sabe de um alvo: o que o mapa mediu (met, band0, cover0), o que vale (band, cover), o que muda no ataque (mods, mod), a CD da Acuidade
+     (0: sem teste), por que ela é dispensada (spare), por que não alcança (out: [curto, inteiro]) e o que a mesa trocou (fixed) */
+  function readOf(a, id) {
+    const { look } = a;
+    const map = guide(a);
+    const met = id !== ZONE ? map.facts(a.from, id) : a.area.self ? null : a.info;
+    const band0 = !met || !map.on('range') ? null : met.near ? -1 : met.band;
+    const cover0 = look.pierce ? 0 : Math.max(coverLevel(id), (met && look.far && map.on('cover') && met.cover) || 0);
+    const { band, cover } = Object.assign({ band: band0, cover: cover0 }, a.fix[id]);
+    const mods = rangeMods(look, band);
+    const base = band > 0 ? KEEN_CD[band] : cover ? 6 : 0;
+    const cd = look.keen ? Math.max(base && base + cover, (met && met.hide) || 0) : 0;
+    const out = cover === 3 ? ['Protegido', 'Cobertura completa: nada passa.']
+      : look.touch && met && map.on('range') && !met.near ? ['Fora do alcance', 'Só chega em quem está adjacente.']
+      : look.touch && met && map.on('cover') && met.cover === 3 ? ['Barreira no meio', 'Há uma barreira entre os dois.']
+      : look.most >= 0 && band > look.most ? ['Fora do alcance', 'Só vai até o alcance ' + BANDS[look.most].toLowerCase() + '.']
+      : cd === Infinity ? ['Longe demais', 'No horizonte não dá para enxergar o alvo.'] : null;
+    const fixed = [band !== band0 && 'distância ' + (band < 0 ? 'adjacente' : BANDS[band].toLowerCase()), cover !== cover0 && COVER_WORDS[cover]].filter(Boolean);
+    return { met, band0, band, cover0, cover, mods, mod: mods.reduce((t, m) => t + m[1], 0), cd, spare: cd ? look.keen.spare(Math.max(0, band), cover) : '', out, fixed };
+  }
+  // O que a mira leva para o ataque: by: o que se sabe de cada alvo · keen: o teste de Acuidade, se alguém pede e a mesa não tirou · told: o que a mesa trocou
+  function readAll(a, ids) {
+    const zone = a.area && readOf(a, ZONE);
+    const by = Object.fromEntries(ids.map((id) => [id, zone ? Object.assign({}, zone, { cover: coverLevel(id) }) : readOf(a, id)]));
+    const list = combatants();
+    const told = zone ? zone.fixed : ids.filter((id) => by[id].fixed.length).map((id) => list.find((x) => x.id === id).name + ', ' + by[id].fixed.join(' e '));
+    return { by, keen: a.look.keen && a.test && ids.some((id) => by[id].cd && !by[id].spare) ? a.look.keen.test() : null, told: told.join('; ') };
+  }
+  // O que o mapa escreve em cima de cada alvo: { id: { text, out } }. A conta só se refaz quando algo muda, aqui ou no mapa
+  function notesOf(a, map) {
+    const mark = map.stamp();
+    if (!a.notes || a.notes.mark !== mark) {
+      a.notes = { mark, all: Object.fromEntries(a.valid.map((id) => {
+        const q = readOf(a, id);
+        return [id, { out: Boolean(q.out), text: q.out ? q.out[0] : [q.mod && signed(q.mod), q.cd && !q.spare && 'CD ' + q.cd].filter(Boolean).join(' · ') }];
+      })) };
+    }
+    return a.notes.all;
+  }
+  /* O cartão da mira, que o mapa desenha (card, em mapas-assistente.js): os alvos marcados, a régua das faixas, a cobertura, a Acuidade e o botão com
+     a conta pronta. Cada toque nele troca algo na mira, e a tela se refaz */
+  function aimCard(a, map, list) {
+    const { look, area } = a;
+    const rows = area ? [] : list.filter((x) => a.shots[x.id] || (a.max <= 1 && x.id === a.sel));
+    const reads = rows.map((x) => readOf(a, x.id));
+    const at = Math.max(0, rows.findIndex((x) => x.id === a.sel));
+    const q = area ? (a.info ? readOf(a, ZONE) : null) : reads[at] || null;
+    const key = area ? ZONE : q && rows[at].id;
+    const trade = (patch) => { a.fix[key] = Object.assign({}, a.fix[key], patch); renderBattle(); };
+    const act = (label, cls, fn, off) => { const b = gmBtn(label, cls, fn); b.disabled = Boolean(off); return b; };
+    const shots = area || a.max > 1 ? a.shots : q ? { [key]: 1 } : {};
+    const n = shotsIn(shots);
+    const text = [], warns = [];
+    if (area) {
+      const ring = area.shape === 'circle';
+      const got = list.filter((x) => a.shots[x.id]);
+      text.push(a.info ? (got.length ? 'Pega ' + map.named(got) + '.' : 'Não pega ninguém.') + ' Toque num alvo para tirar ou pôr' + (area.self && ring ? '.' : ', ou no chão para mudar de lugar.')
+        : ring ? 'Toque onde fica o meio da área, de ' + metresText(area.r) + ' de raio.' : 'Toque para onde ela aponta. Ela tem ' + metresText(area.r) + '.');
+      if (a.info && a.info.safe) text.push('Sem linha reta até o centro: ' + a.info.safe + '.');
+      if (a.info && a.info.own) warns.push((list.find((x) => x.id === a.from) || {}).name + ' está dentro da área.');
+    } else if (a.max > 1) {
+      text.push(a.each ? 'Toque nos alvos dentro da área (' + n + ' de ' + a.max + ').' : 'Cada toque num alvo é um ' + (a.word || 'disparo') + ' (' + n + ' de ' + a.max + ').' + (a.penalty && a.penalty(n) ? ' ' + a.penalty(n) + '.' : ''));
+      if (a.exact && n < a.max) text.push('Semi: marque os ' + a.max + ' disparos da rajada.');
+    } else if (!q) text.push('Toque num dos alvos destacados.');
+    if (q && !q.met && !area) text.push('Fora do mapa ou da sua vista: diga a distância e a cobertura.');
+    if (q && q.out) warns.push(q.out[1]);
+    // os números da rolagem, quando valem para todos os alvos
+    const all = area ? [q].filter(Boolean) : reads;
+    const sum = n && a.sum && all.length && all.every((r) => r.mod === all[0].mod) ? ' · ' + a.sum(shots, all[0].mod) : '';
+    const verb = a.verb || 'Atacar';
+    const go = area || a.each ? verb + ' em ' + plural(n, 'alvo', 'alvos') : a.max > 1 ? (a.word === 'golpe' ? 'Golpear ' : 'Disparar ') + plural(n, 'vez', 'vezes') : verb + (q && q.out ? ' mesmo assim' : '');
+    const need = reads.filter((r) => r.cd && r.cd < Infinity);
+    const test = need.some((r) => !r.spare) && look.keen.test();
+    const cds = Array.from(new Set(need.filter((r) => !r.spare).map((r) => r.cd)));
+    return map.card({
+      title: a.label, text, warns,
+      rows: rows.map((x, i) => ({
+        id: x.id, on: i === at, out: Boolean(reads[i].out), name: map.called(x) + (a.max > 1 ? ' ×' + a.shots[x.id] : ''),
+        says: reads[i].met ? [reads[i].met.near ? 'adjacente' : metresText(fmtNum(reads[i].met.metres)), reads[i].mod && signed(reads[i].mod), reads[i].cd && reads[i].cd < Infinity && !reads[i].spare && 'CD ' + reads[i].cd].filter(Boolean).join(' · ') : 'sem medida'
+      })),
+      pick(id) { a.sel = id; renderBattle(); },
+      range: q && look.far && !(area && area.self) && (look.eff >= 0 || look.keen) ? (area ? [] : [-1]).concat(Array.from(BANDS.keys())).map((v) => {
+        const cost = rangeMods(look, v).reduce((t, m) => t + m[1], 0);
+        return { v, name: v < 0 ? 'Adjacente' : BANDS[v], says: cost ? signed(cost) : look.eff < 0 ? (v > 0 && v < 4 ? 'CD ' + KEEN_CD[v] : '–') : v === look.eff ? 'efetivo' : '0', cost: -cost, on: q.band === v, met: q.band0 === v };
+      }) : null,
+      setRange: (band) => trade({ band }),
+      cover: q && look.far && !area ? ['Sem', 'Parcial', 'Meia', 'Completa'].map((name, v) => ({ v, name, on: q.cover === v, met: Boolean(q.met) && map.on('cover') && q.cover0 === v })) : null,
+      setCover: (cover) => trade({ cover }),
+      keen: test ? { on: a.test, test: test.attrName + ' + ' + test.skillName + ' ' + plusText(testFixed(test)), cd: 'CD ' + namesText(cds.map(String)), set(v) { a.test = v; renderBattle(); } }
+        : need.length ? 'Acuidade dispensada: ' + need[0].spare + '.' : null,
+      acts: [n && act(go + sum, 'btn--primary', () => shoot(a, shots), a.exact && n !== a.max), n && a.max > 1 && !area && act('Limpar', 'btn--ghost', () => { a.shots = {}; renderBattle(); })].filter(Boolean),
+      cancel() { endAim(); renderBattle(); }
+    });
+  }
+
+  /* Escolha de alvo na arena: battle.aim = { label, valid: [ids], max, shots: { id: n }, pick(x) ou confirm(shots, read) }.
+     Com max 1, tocar no alvo já age; com cadência, cada toque soma um disparo naquele alvo. Para o Assistente de combate, um ataque diz também
+     from: quem ataca, look: o que ele pergunta ao mapa, area: { id, r, shape, self } (mapas-assistente.js), sum(tiros, a mais): a rolagem por escrito
+     e verb: o nome do botão. Daí saem sel: o alvo aberto no cartão, fix: o que a mesa trocou, test: a Acuidade junto e info: o que a área pegou */
   function startAim(o) {
-    battle.aim = Object.assign({ max: 1, shots: {} }, o);
+    battle.aim = Object.assign({ max: 1, shots: {}, fix: {}, test: true }, o, o.look && { look: Object.assign({}, LOOK, o.look) });
     renderBattle();
     if (campMap.open) return; // no mapa, os alvos acendem nele
     const arena = $('#arena');
@@ -14517,19 +14677,28 @@ const FIREBASE_CONFIG = {
   async function aimPick(x) {
     const a = battle.aim;
     if (!a || a.valid.indexOf(x.id) < 0) return;
-    if (a.max <= 1) {
-      endAim();
-      battle.view = 'main';
-      try { await a.pick(x); } catch (err) { play('bad'); toast(errorMessage(err)); }
-      renderBattle();
+    const map = guide(a);
+    if (a.max <= 1 && !(a.area && map)) {
+      if (map && (readOf(a, x.id).out || (a.look.far && map.on('ask')))) { a.sel = x.id; renderBattle(); return; } // confirma no cartão
+      await shoot(a, { [x.id]: 1 });
       return;
     }
     if (a.oneTarget && Object.keys(a.shots).some((k) => k !== x.id)) a.shots = {}; // um alvo por arma
     if (a.each && a.shots[x.id]) { delete a.shots[x.id]; renderBattle(); return; } // área: tocar de novo tira o alvo
-    const total = Object.values(a.shots).reduce((t, n) => t + n, 0);
+    const total = shotsIn(a.shots);
     if (a.each && total >= a.max) { toast('A área alcança até ' + plural(a.max, 'alvo', 'alvos') + '. Toque num marcado para tirar.'); return; }
     if (total >= a.max) { toast('A cadência é ' + a.max + ': todos os disparos já têm alvo. Confirme ou limpe.'); return; }
     a.shots[x.id] = (a.shots[x.id] || 0) + 1;
+    a.sel = x.id;
+    renderBattle();
+  }
+  // age contra os alvos escolhidos, com o que o mapa mediu
+  async function shoot(a, shots) {
+    const all = Object.assign({}, shots);
+    const read = guide(a) ? readAll(a, Object.keys(all)) : null;
+    endAim();
+    battle.view = 'main';
+    try { await (a.confirm ? a.confirm(all, read) : a.pick(combatants().find((x) => all[x.id]))); } catch (err) { play('bad'); toast(errorMessage(err)); }
     renderBattle();
   }
   function renderAimBar(list) {
@@ -14537,11 +14706,11 @@ const FIREBASE_CONFIG = {
     if (bar) $('#battle-hint').replaceChildren(bar);
     return Boolean(bar);
   }
-  // o que está sendo mirado, com Limpar, Confirmar e Cancelar; null sem mira. O mapa mostra uma igual
+  // o que está sendo mirado, com Limpar, Confirmar e Cancelar; null sem mira. O mapa mostra uma igual ou, com o assistente, o cartão
   function aimBar(list) {
     const a = battle.aim;
     if (!a) return null;
-    const total = Object.values(a.shots).reduce((t, n) => t + n, 0);
+    const total = shotsIn(a.shots);
     const cancel = h('button', 'btn btn--ghost btn--sm', 'Cancelar');
     cancel.type = 'button';
     cancel.addEventListener('click', () => { endAim(); renderBattle(); });
@@ -14556,13 +14725,7 @@ const FIREBASE_CONFIG = {
       const ok = h('button', 'btn btn--primary btn--sm', a.each ? 'Confirmar ' + plural(total, 'alvo', 'alvos') : (a.word === 'golpe' ? 'Golpear ' : 'Disparar ') + plural(total, 'vez', 'vezes'));
       ok.type = 'button';
       ok.disabled = !total || (a.exact && total !== a.max); // Semi: a rajada sai inteira
-      ok.addEventListener('click', async () => {
-        const shots = Object.assign({}, a.shots);
-        endAim();
-        battle.view = 'main';
-        try { await a.confirm(shots); } catch (err) { toast(errorMessage(err)); }
-        renderBattle();
-      });
+      ok.addEventListener('click', () => shoot(a, a.shots));
       kids.push(h('span', 'aimbar__btns', clear, ok, cancel));
     } else kids.push(h('span', 'aimbar__btns', cancel));
     return h('div', 'aimbar', ...kids);
@@ -14730,12 +14893,12 @@ const FIREBASE_CONFIG = {
       const reset = h('button', 'btn btn--ghost btn--sm', 'Repor ações');
       reset.type = 'button';
       reset.title = 'Desfaz o gasto de ações deste turno (para corrigir um engano)';
-      reset.addEventListener('click', () => { delete econ[actor.id]; renderBattle(); });
+      reset.addEventListener('click', () => { delete econ[actor.id]; const map = helper('move', actor.id); if (map) map.recount(); renderBattle(); });
       extra.push(reset);
     }
     if (sceneOn() && (live || gm)) extra.push(gmBtn('Encerrar turno ▶', 'btn--primary', () => stepTurn(1)));
     return h('div', 'cmd__panel',
-      h('p', 'cmd__note', live ? 'Toque numa ação do turno para ver o que dá para fazer com ela. As usadas ficam marcadas.' : sceneOn() ? 'Fora da vez: as ações não são contadas (reações e livres valem sempre).' : 'Fora do combate: as ações não são contadas.'),
+      h('p', 'cmd__note', live ? 'Toque numa ação do turno para ver o que dá para fazer com ela. As usadas ficam marcadas.' + (helper('move', actor.id) ? ' O que o token anda no mapa já conta.' : '') : sceneOn() ? 'Fora da vez: as ações não são contadas (reações e livres valem sempre).' : 'Fora do combate: as ações não são contadas.'),
       h('div', 'tslots', ...slots),
       h('div', 'cmd__row', ...extra));
   }
@@ -14792,7 +14955,7 @@ const FIREBASE_CONFIG = {
     const c = econPay(actor, cost);
     if (id === 'mirar') { await addTag(actor.id, 'Mirando', 1); await actLog(actor, 'Mirar', c + ': mira engajada até o próximo turno.'); return; }
     if (id === 'apoiar') { await addTag(actor.id, 'Apoiado', 0); await actLog(actor, 'Apoiar equipamento', c + ': arma apoiada na cobertura.'); return; }
-    if (id === 'mover') { const cv = coverOf(actor.id); if (cv) await dropTag(actor.id, cv.n); await actLog(actor, 'Deslocamento', c + (cv ? ' (saiu da ' + cv.n.toLowerCase() + ')' : '') + '.'); return; }
+    if (id === 'mover') { if (econLive(actor)) econOf(actor.id).declared += 1; const cv = coverOf(actor.id); if (cv) await dropTag(actor.id, cv.n); await actLog(actor, 'Deslocamento', c + (cv ? ' (saiu da ' + cv.n.toLowerCase() + ')' : '') + '.'); return; }
     if (id === 'descobrir') { const cv = coverOf(actor.id); if (cv) await dropTag(actor.id, cv.n); await actLog(actor, 'Sair da cobertura', 'Ação livre' + (cv ? ': deixa a ' + cv.n.toLowerCase() : '') + '.'); return; }
     if (id === 'levantar') { await dropTag(actor.id, 'Caído'); await actLog(actor, 'Levantar-se', c + ': não está mais caído.'); return; }
     if (id === 'saquear') { await actLog(actor, 'Saquear', c + ': revista o lugar ou o corpo; o mestre diz o que acha.'); return; }
@@ -14842,7 +15005,8 @@ const FIREBASE_CONFIG = {
     else if (id === 'abrigar') body = coverCfg(actor);
     else if (id === 'avancar') {
       const others = living(list, actor);
-      body = h('div', 'cmd__row',
+      const map = helper('move', actor.id);
+      body = map ? h('div', 'cmd__row', gmBtn('Escolher até onde, no mapa', 'btn--primary', () => rushOnMap(actor, map))) : h('div', 'cmd__row',
         gmBtn('Avançar e atacar', 'btn--primary', async () => {
           econPay(actor, 'completa');
           battle.advance = actor.id;
@@ -14852,7 +15016,7 @@ const FIREBASE_CONFIG = {
         }),
         gmBtn('Avançar e atropelar', 'btn--ghost', async () => {
           if (!others.length) { toast('Ninguém no caminho.'); return; }
-          startAim({ label: 'Atropelar', valid: others.map((x) => x.id), pick: (x) => runManeuver(actor, x, { id: 'atropelar', label: 'Atropelar', tag: 'Caído' }, 'completa') });
+          startAim({ label: 'Atropelar', valid: others.map((x) => x.id), pick: (x) => runManeuver(actor, x, TRAMPLE, 'completa') });
         }));
     } else if (id === 'curar') body = healPanel(actor, list);
     else if (id === 'reanimar') {
@@ -14899,15 +15063,18 @@ const FIREBASE_CONFIG = {
     if (!g) return h('p', 'cmd__note', 'A granada não está mais nas mãos.');
     const st = memberAtk['g:' + mb.characterId] = memberAtk['g:' + mb.characterId] || { mod: 0, dice: 'n2', dist: '' };
     const valid = attackable(list, actor);
+    const r = num((/([\d.,]+)\s*m/.exec(g.values.area || '') || [])[1]);
+    const aim = { from: actor.id, look: { far: true, eff: 0 }, area: r > 0 ? { id: actor.id, r, shape: 'circle', self: false } : null };
+    const measured = Boolean(guide(aim)); // o mapa mede a distância até o centro e marca quem está na área
     const box = h('div', 'attack');
     const build = () => {
       const t = { label: ('Granada: ' + g.name).slice(0, 60), attrName: 'Precisão', attr: attrOf(s, 'precisao'), skillName: 'Mira', skill: skillOf(s, 'mira'), mods: [], pen: 0 };
-      const dist = DISTANCES.find((d) => d.id === st.dist);
+      const dist = !measured && DISTANCES.find((d) => d.id === st.dist);
       if (dist && dist.mod) t.mods.push([dist.short, dist.mod]);
       if (st.mod) t.mods.push(['modificador', st.mod]);
       return applyDice(t, st);
     };
-    const throwIt = async (ids) => {
+    const throwIt = async (ids, read) => {
       const why = econWhy(actor, 'padrao');
       if (why) { toast(why); return; }
       const t = build();
@@ -14923,7 +15090,7 @@ const FIREBASE_CONFIG = {
         });
       } catch (err) { toast(errorMessage(err)); return; }
       combat.targets = new Set(ids);
-      await runAttack({ member: mb, c }, t, { gren: g, shots: 1, per: null }, h('button'), paid + ' · granada gasta' + left);
+      await runAttack({ member: mb, c }, t, { gren: g, shots: 1, per: null }, h('button'), paid + ' · granada gasta' + left, '', read);
     };
     const draw = () => {
       const t = build();
@@ -14937,17 +15104,17 @@ const FIREBASE_CONFIG = {
       mod.value = String(st.mod || 0);
       mod.addEventListener('change', () => { st.mod = Math.round(num(mod.value)); draw(); });
       const k = grenMult(g);
-      const go = h('button', 'btn btn--primary btn--sm', 'Escolher os alvos na área · ' + diceText(st) + ' ' + signed(testFixed(t)));
+      const go = h('button', 'btn btn--primary btn--sm', (measured ? 'Pôr a área no mapa · ' : 'Escolher os alvos na área · ') + diceText(st) + ' ' + signed(testFixed(t)));
       go.type = 'button';
       go.disabled = !valid.length;
-      go.addEventListener('click', () => startAim({ label: 'Granada: ' + g.name, valid: valid.map((x) => x.id), max: valid.length, each: true, word: 'alvo',
-        pick: (x) => throwIt([x.id]), confirm: (shots) => throwIt(Object.keys(shots)) }));
+      go.addEventListener('click', () => startAim(Object.assign({}, aim, { label: 'Granada: ' + g.name, valid: valid.map((x) => x.id), max: valid.length, each: true, word: 'alvo', verb: 'Arremessar',
+        sum: (shots, extra) => sumText(st, testFixed(build()) + extra), confirm: (shots, read) => throwIt(Object.keys(shots), read) })));
       const info = [k ? 'dano: (ataque – Defesa, mínimo 1) × ' + k : 'sem multiplicador: só o efeito em quem for atingido', g.values.dano, g.values.area ? 'área ' + g.values.area : '', 'alcance curto', g.values.efeito].filter(Boolean).join(' · ');
-      box.replaceChildren(h('div', 'attack__fields', field('dice', 'Dados', diceSelect(st, draw)), field('dist', 'Distância', dSel), field('mod', 'Modificador', mod)),
+      box.replaceChildren(h('div', 'attack__fields', field('dice', 'Dados', diceSelect(st, draw)), measured ? null : field('dist', 'Distância', dSel), field('mod', 'Modificador', mod)),
         h('div', 'attack__go', go, h('span', 'attack__info', info)));
     };
     draw();
-    return h('div', 'cmd__stack', h('p', 'cmd__note', 'Escolha os alvos dentro da área na arena (toque de novo para tirar) e confirme. A granada sai do inventário ao arremessar.'), box);
+    return h('div', 'cmd__stack', h('p', 'cmd__note', (measured ? 'No mapa, toque onde ela cai: quem está na área acende.' : 'Escolha os alvos dentro da área na arena (toque de novo para tirar) e confirme.') + ' A granada sai do inventário ao arremessar.'), box);
   }
 
   // Atacar: escolhe a arma e as opções; o botão volta para a arena para escolher os alvos
@@ -14958,10 +15125,12 @@ const FIREBASE_CONFIG = {
     const cost = adv || (ak && ak.step) ? '' : npcAct ? npcAct.custo : 'padrao';
     const valid = attackable(list, actor);
     const down = valid.filter(finishable);
+    const measured = Boolean(guide({ from: actor.id, look: LOOK })); // o mapa mede a distância: some a escolha à mão
+    const zoned = (a) => { const area = a && a.alvo === 'area' && npcArea(actor, a); return Boolean(area && guide({ from: actor.id, look: LOOK, area })); }; // a ação pega uma área, e é no mapa que ela se põe
     const af = battle.afetar && battle.afetar.id === actor.id ? battle.afetar : null;
     let afPart = af ? af.part : ''; // o Afetar vale para um ataque só (no Akimbo, só a 1ª arma)
-    const note = h('p', 'cmd__note', adv ? 'Ataque do avanço: corpo a corpo, já pago, não ativa habilidades.' : ak && ak.step ? 'Akimbo: agora a segunda arma (a ação já foi paga).' : (af ? 'Afetar (' + af.part + '): com 6 nos dois dados, o alvo fica com um efeito nessa parte até receber cura. ' : '') + 'Depois de escolher, toque nos alvos na arena.' + (down.length ? ' Atacar quem está caído é Finalizar: os dados contam no máximo, contra a Defesa mínima.' : ''));
-    const go = async (who, st, shots, peekBuild) => {
+    const note = h('p', 'cmd__note', adv ? 'Ataque do avanço: corpo a corpo, já pago, não ativa habilidades.' : ak && ak.step ? 'Akimbo: agora a segunda arma (a ação já foi paga).' : (af ? 'Afetar (' + af.part + '): com 6 nos dois dados, o alvo fica com um efeito nessa parte até receber cura. ' : '') + (zoned(npcAct) ? 'No mapa, toque onde ela cai ou para onde ela aponta: quem está na área acende.' : measured ? 'Depois de escolher, toque nos alvos no mapa: ele mede a distância e a cobertura.' : 'Depois de escolher, toque nos alvos na arena.') + (down.length ? ' Atacar quem está caído é Finalizar: os dados contam no máximo, contra a Defesa mínima.' : ''));
+    const go = async (who, st, shots, peekBuild, read) => {
       const part = afPart;
       afPart = '';
       battle.afetar = null;
@@ -14978,17 +15147,27 @@ const FIREBASE_CONFIG = {
       const fa = who.foe && cost ? foeAct(who.foe, st) : null; // a ação da criatura paga o custo dela
       const paid = adv ? 'parte do avanço' : ak && ak.step ? 'parte do Akimbo' : econPay(actor, fa ? fa.custo : cost) + (ak ? ' (Akimbo: 1ª arma)' : '');
       if (adv) battle.advance = '';
-      await runAttack(who, t, st, h('button'), paid, part);
+      await runAttack(who, t, st, h('button'), paid, part, read);
       // Akimbo: a segunda arma ataca na mesma ação, com o próprio teste
       if (ak && !ak.step && who.member) { ak.step = 1; st.uid = ak.uids[1]; st.mode = ''; st.shots = 1; aimWith(); }
       else if (ak) battle.akimbo = null;
+    };
+    // a rolagem por escrito, com estes disparos e mais o que o mapa somou, para o cartão da mira
+    const sumOf = (st, peek) => (shots, extra) => {
+      const [per, n, marked] = [st.per, st.shots, combat.targets];
+      Object.assign(st, { per: Object.assign({}, shots), shots: shotsIn(shots) });
+      combat.targets = new Set(Object.keys(shots));
+      const t = peek();
+      Object.assign(st, { per, shots: n });
+      combat.targets = marked;
+      return sumText(st, testFixed(t) + extra);
     };
     if (actor.foe) {
       const st = combat.st[actor.id] = combat.st[actor.id] || { uid: null, mode: '', shots: 1, mod: 0, dice: 'n2', dist: '' };
       if (adv) st.mode = 'Corpo a corpo';
       if (npcAct && st.act !== npcAct.id) { st.act = npcAct.id; st.wuid = ''; st.mode = ''; st.per = null; }
-      const peek = () => { let t = null; foeAttackBuilder(actor.foe, st, null, { peek: (x) => { t = x; } }); return t; };
-      return h('div', 'cmd__stack', note, foeAttackBuilder(actor.foe, st, null, { aim: () => {
+      const peek = () => { let t = null; foeAttackBuilder(actor.foe, st, null, { measured, peek: (x) => { t = x; } }); return t; };
+      return h('div', 'cmd__stack', note, foeAttackBuilder(actor.foe, st, null, { measured, zoned, aim: () => {
         const fp = foeProf(actor.foe, st);
         const a = foeAct(actor.foe, st);
         const left = a ? npcUsesLeft(actor, a) : 1;
@@ -14997,14 +15176,15 @@ const FIREBASE_CONFIG = {
         if (why) { toast(why); return; }
         // área: um ataque, comparado com a Defesa de cada alvo dentro dela (um toque por alvo)
         if (a && a.alvo === 'area') {
-          startAim({ label: a.nome + ' (área)', valid: valid.map((x) => x.id), max: Math.round(num(a.max)) || valid.length, each: true, word: 'alvo',
-            pick: (x) => go({ foe: actor.foe }, st, { [x.id]: 1 }, peek), confirm: (shots) => go({ foe: actor.foe }, st, shots, peek) });
+          const area = npcArea(actor, a);
+          startAim({ label: a.nome + ' (área)', from: actor.id, look: foeLook(actor, st, a), area, sum: sumOf(st, peek), valid: valid.map((x) => x.id), max: Math.round(num(a.max)) || valid.length, each: true, word: 'alvo',
+            confirm: (shots, read) => go({ foe: actor.foe }, st, shots, peek, read) });
           return;
         }
         const cad = st.mode === 'Corpo a corpo' && !(a && num(a.cadencia) > 1) ? 1 : clamp(Math.round(num(foeAtkVals(actor.foe, st).cadencia)) || 1, 1, 20);
-        startAim({ label: (a ? a.nome : 'Ataque') + ' de ' + actor.name, valid: valid.map((x) => x.id), max: cad,
+        startAim({ label: (a ? a.nome : 'Ataque') + ' de ' + actor.name, from: actor.id, look: foeLook(actor, st), sum: sumOf(st, peek), valid: valid.map((x) => x.id), max: cad,
           penalty: (n) => (n > 1 ? '–' + shotPenalty(n, fp) + ' no ataque (' + (fp ? 'cadência perita' : 'sem proficiência') + ')' : ''),
-          pick: (x) => go({ foe: actor.foe }, st, { [x.id]: 1 }, peek), confirm: (shots) => go({ foe: actor.foe }, st, shots, peek) });
+          confirm: (shots, read) => go({ foe: actor.foe }, st, shots, peek, read) });
       } }));
     }
     const mb = actor.member;
@@ -15037,7 +15217,7 @@ const FIREBASE_CONFIG = {
       toast(actor.name + ' recarregou ' + weapon.name + ': ' + r.msg + ' (' + paid + ').');
       renderBattle();
     };
-    const base = Object.assign({}, c, { handsOnly: true, meleeOnly: adv, onReload, reloadPlan });
+    const base = Object.assign({}, c, { handsOnly: true, meleeOnly: adv, onReload, reloadPlan, measured });
     const aimWith = () => {
       const weapon = weaponsOf(c.sheet).find((w) => w.uid === st.uid) || null;
       const beam = isLaser(weapon);
@@ -15050,9 +15230,15 @@ const FIREBASE_CONFIG = {
         attackBuilder(Object.assign({}, base, { targets, peek: (x) => { t = x; } }), st, () => {}, 'pk-');
         return t;
       };
-      startAim({ label: (ak ? 'Akimbo: ' : 'Ataque: ') + (weapon ? weapon.name : 'desarmado'), valid: valid.map((x) => x.id), max: cad, exact: fire.exact, word: shotWord(weapon, 1), oneTarget: Boolean(ak),
+      const gun = isGun(weapon);
+      const far = gun || st.mode === 'tec';
+      const look = {
+        far, touch: !far, eff: gun ? bandIndex(gunInfo(weapon, c.sheet).alcance) : -1, close: gun && NO_ADJ_PENALTY.indexOf(weapon.typeId) < 0,
+        pierce: gun && /ignoram? qualquer cobertura/i.test(weapon.values.especial || ''), keen: gun ? keenOf(actor, weapon, isProficient(c.sheet, weapon)) : null
+      };
+      startAim({ label: (ak ? 'Akimbo: ' : 'Ataque: ') + (weapon ? weapon.name : 'desarmado'), from: actor.id, look, sum: sumOf(st, peek), valid: valid.map((x) => x.id), max: cad, exact: fire.exact, word: shotWord(weapon, 1), oneTarget: Boolean(ak),
         penalty: (n) => (n > 1 ? '–' + shotPenalty(n, prof) + ' no ataque (' + (prof ? 'cadência perita' : 'sem proficiência') + ')' : ''),
-        pick: (x) => go({ member: mb, c }, st, { [x.id]: 1 }, peek), confirm: (shots) => go({ member: mb, c }, st, shots, peek) });
+        confirm: (shots, read) => go({ member: mb, c }, st, shots, peek, read) });
     };
     // Akimbo: com o poder e um item de uma mão em cada mão, as duas atacam na mesma ação (cada uma com o seu teste)
     const pair = !adv && !ak ? akimboPair(c.sheet) : null;
@@ -15067,13 +15253,42 @@ const FIREBASE_CONFIG = {
       akBtn || akCancel ? h('div', 'cmd__row', akBtn, akCancel) : null);
   }
 
+  /* Avançar pelo mapa: um toque escolhe onde parar, numa linha reta que o mapa confere. Quem está no caminho testa contra ser atropelado: quem vence
+     com Resistência para o avanço antes dele. No fim, sobra o ataque corpo a corpo */
+  const TRAMPLE = { id: 'atropelar', label: 'Atropelar', tag: 'Caído' };
+  function rushOnMap(actor, map) {
+    const why = econWhy(actor, 'completa');
+    if (why) { toast(why); return; }
+    const going = map.rush(actor.id, async ({ metres, way, move }) => {
+      econPay(actor, 'completa');
+      if (econLive(actor)) econOf(actor.id).declared = 2;
+      await actLog(actor, 'Avançar', 'Ação completa: ' + metresText(fmtNum(metres)) + ' em linha reta.');
+      for (let n = 0; n < way.length; n++) {
+        const x = combatants().find((y) => y.id === way[n]);
+        const res = x && await runManeuver(actor, x, TRAMPLE, '');
+        if (res && !res.win && res.by === 'resistencia') { move(n); battle.view = 'main'; renderBattle(); return; }
+      }
+      move();
+      battle.advance = actor.id;
+      battle.cmd = 'atacar';
+      battle.view = 'cfg';
+      renderBattle();
+      toast('No fim do avanço, ' + actor.name + ' pode atacar corpo a corpo.');
+    });
+    if (!going) toast('Não dá para mover ' + actor.name + ' neste mapa agora.');
+  }
+
   // Abrigar-se: a ação de movimento até a cobertura; o tipo dela vira um estado de quem se abrigou
   function coverCfg(actor) {
     const now = coverOf(actor.id);
     return h('div', 'cmd__stack', ...COVER_TAGS.map((cv) => gmBtn(cv.n + (now && now.id === cv.id ? ' (já está)' : '') + ' · ' + cv.text, now && now.id === cv.id ? 'btn--ghost' : 'btn--primary', async () => {
-      const why = econWhy(actor, 'movimento');
+      const e = econLive(actor) ? econOf(actor.id) : null;
+      const came = Boolean(e && e.walk.length); // já andou até lá no mapa: a ação é a mesma
+      const why = came ? '' : econWhy(actor, 'movimento');
       if (why) { toast(why); return; }
-      const paid = econPay(actor, 'movimento');
+      const paid = came ? COST_LONG.movimento : econPay(actor, 'movimento');
+      if (came) e.walk.shift();
+      if (e) { e.declared += 1; e.hid = true; }
       await saveTags(actor.id, tagsOf(actor.id).filter((t) => !COVER_TAGS.some((c) => nameKey(c.n) === nameKey(t.n))).concat([{ n: cv.n, r: 0 }]).slice(-8));
       await actLog(actor, 'Abrigar-se', paid + ': ' + cv.n.toLowerCase() + ' (' + cv.text + ').');
       battle.view = 'main';
@@ -15118,7 +15333,7 @@ const FIREBASE_CONFIG = {
     }
     const mine = sideTest(actor, 'luta');
     return h('div', 'cmd__stack', opts, h('p', 'cmd__note', man.text + ' Seu teste: Luta ' + signed(fixedOf(mine)) + '.'),
-      gmBtn('Escolher alvo', 'btn--primary', () => startAim({ label: man.label, valid: others.map((x) => x.id), pick: (x) => runManeuver(actor, x, man, 'padrao') })));
+      gmBtn('Escolher alvo', 'btn--primary', () => startAim({ label: man.label, from: actor.id, look: { touch: true }, verb: man.label, valid: others.map((x) => x.id), pick: (x) => runManeuver(actor, x, man, 'padrao') })));
   }
 
   // Disputa: escolhe o seu teste; o adversário rola o mesmo teste (ou o melhor que tiver)
@@ -15164,9 +15379,10 @@ const FIREBASE_CONFIG = {
         effect = tgt.name + ' fica ' + man.tag + (man.rounds ? ' por ' + plural(man.rounds, 'rodada', 'rodadas') : '');
       }
     } else effect = tgt.name + ' resiste' + (man.id === 'atropelar' && pick[0] === 'resistencia' ? ' e ' + actor.name + ' perde o resto da ação e do movimento' : '');
-    await rollAs(actor, { expr: res.r1.expr, label: (man.label + ': ' + tgt.name).slice(0, 60), total: res.r1.total, flag: res.r1.flag, detail: (paid + ' · ' + res.text + ' → ' + effect).slice(0, 1450), event: pushes && { kind: 'push', by: actor.id, to: tgt.id, m: pushOf(res) } });
+    await rollAs(actor, { expr: res.r1.expr, label: (man.label + ': ' + tgt.name).slice(0, 60), total: res.r1.total, flag: res.r1.flag, detail: ((paid ? paid + ' · ' : '') + res.text + ' → ' + effect).slice(0, 1450), event: pushes && { kind: 'push', by: actor.id, to: tgt.id, m: pushOf(res) } });
     toast(man.label + ': ' + effect + '.');
     renderBattle();
+    return { win: res.win, by: pick[0] }; // by: com que teste o alvo resistiu
   }
 
   /* Cura (capítulo Cura): PV com Kit Médico (Precisão + Ofício: Medicina), Escudo com Carregador de Energia
@@ -15831,6 +16047,22 @@ const FIREBASE_CONFIG = {
     if (!w) return v;
     return Object.assign({}, v, { arma: w.name, ataque: gun ? 'À distância' : 'Corpo a corpo', dano: wv.dano || v.dano, cadencia: String(wCad) });
   }
+  // o que o ataque de uma criatura pergunta ao mapa: com a forma À distância (ou uma escolhida, com Precisão) ela atira como quem usa uma arma
+  function foeLook(x, st, zone) { // zone: a ação, quando ela pega uma área
+    const a = foeAct(x.foe, st);
+    const w = foeAtkWeapon(x.foe, st);
+    const custom = st.mode === NPC_CUSTOM;
+    const far = custom ? Boolean(a.alcance) && a.alcance !== 'Corpo a corpo' : st.mode !== 'Corpo a corpo';
+    const shoots = far && (st.mode === 'À distância' || (custom && a.atr === 'precisao'));
+    const band = bandIndex((a && a.alcance) || (isGun(w) ? gunInfo(w).alcance : ''));
+    if (zone) return { far: true, eff: shoots ? band : -1, most: shoots ? -1 : band };
+    return { far, touch: !far, eff: shoots ? band : -1, most: far && !shoots ? band : -1, close: shoots && !(w && NO_ADJ_PENALTY.indexOf(w.typeId) >= 0), keen: shoots ? keenOf(x, w, foeProf(x.foe, st)) : null };
+  }
+  // a área de uma ação da criatura, para o mapa desenhar; null sem o tamanho escrito. Cone, linha e o raio sem alcance saem dela mesma
+  function npcArea(x, a) {
+    const shape = { cone: 'cone', linha: 'line' }[a.area] || 'circle';
+    return num(a.tam) > 0 ? { id: x.id, r: num(a.tam), shape, self: shape !== 'circle' || !a.alcance || a.alcance === 'Corpo a corpo' } : null;
+  }
   function foeAttackBuilder(f, st, before, opts) {
     opts = opts || {};
     let v = foeVals(f);
@@ -15879,7 +16111,7 @@ const FIREBASE_CONFIG = {
         nSel.addEventListener('change', () => { st.shots = Math.round(num(nSel.value)) || 1; draw(); });
         fields.push(field('shots', 'Disparos (cadência ' + cad + (prof ? ', perita' : ', sem proficiência') + ')', nSel));
       }
-      if (st.mode === 'À distância' || (st.mode === NPC_CUSTOM && act.atr === 'precisao')) {
+      if (!opts.measured && (st.mode === 'À distância' || (st.mode === NPC_CUSTOM && act.atr === 'precisao'))) {
         const dSel = h('select', 'input');
         DISTANCES.forEach((d) => { const o = h('option', '', d.label); o.value = d.id; dSel.append(o); });
         dSel.value = st.dist || '';
@@ -15897,7 +16129,7 @@ const FIREBASE_CONFIG = {
       const md = st.mode === NPC_CUSTOM ? npcFormOf(act) : FOE_MODES[st.mode];
       const mods = [];
       const pen = st.shots > 1 ? shotPenalty(st.shots, prof) : 0;
-      const dist = DISTANCES.find((d) => d.id === st.dist);
+      const dist = !opts.measured && DISTANCES.find((d) => d.id === st.dist);
       if ((st.mode === 'À distância' || (st.mode === NPC_CUSTOM && act.atr === 'precisao')) && dist && dist.mod) mods.push([dist.short, dist.mod]);
       if (st.mod) mods.push(['modificador', st.mod]);
       if (act && num(act.bonus)) mods.push(['bônus da ação', Math.round(num(act.bonus))]);
@@ -15905,7 +16137,7 @@ const FIREBASE_CONFIG = {
         pen, penName: pen ? 'cadência ' + st.shots + ' disparos' + (prof ? ' (perita)' : '') : '' }, st);
       if (opts.peek) opts.peek(t);
       const fixed = testFixed(t);
-      const go = h('button', 'btn btn--primary btn--sm', (opts.aim ? 'Escolher alvo' : 'Atacar os alvos') + ' · ' + diceText(st) + ' ' + (fixed ? signed(fixed) : '+0'));
+      const go = h('button', 'btn btn--primary btn--sm', (opts.zoned && opts.zoned(act) ? 'Pôr a área no mapa' : opts.aim ? 'Escolher alvo' : 'Atacar os alvos') + ' · ' + diceText(st) + ' ' + (fixed ? signed(fixed) : '+0'));
       go.type = 'button';
       go.disabled = Boolean(per && per.over);
       go.addEventListener('click', () => {
@@ -15952,8 +16184,8 @@ const FIREBASE_CONFIG = {
     return { boost, note: 'reação: ' + uses.map((u) => u.name + (u.pe ? ' (−' + u.pe + ' PE)' : '')).join(', ') + (boost ? ', +' + boost + ' de armadura na defesa' : '') };
   }
 
-  // Um teste de ataque, comparado com a defesa de cada alvo marcado
-  async function runAttack(who, t, st, btn, paid, afPart) {
+  // Um teste de ataque, comparado com a defesa de cada alvo marcado. read: o que o Assistente de combate mediu (readAll)
+  async function runAttack(who, t, st, btn, paid, afPart, read) {
     const list = combatants().filter((x) => combat.targets.has(x.id));
     if (!list.length) { toast('Marque pelo menos um alvo na lista.'); return; }
     const atkId = who.foe ? 'foe:' + who.foe.id : 'chr:' + who.member.characterId;
@@ -16034,6 +16266,28 @@ const FIREBASE_CONFIG = {
       }
       pre.push(blind + ': 1d4 = ' + d4 + ', não errou');
     }
+    const reads = read ? Object.values(read.by) : [];
+    if (reads.length && reads.every((q) => String(q.mods) === String(reads[0].mods))) { // a mesma distância para todos: entra no teste. Senão, cada alvo tem a sua conta
+      t.mods = (t.mods || []).concat(reads[0].mods);
+      reads.forEach((q) => { q.mod = 0; });
+    }
+    if (read && read.told) pre.push('a mesa trocou: ' + read.told);
+    // Acuidade: um teste só, comparado com a CD de cada alvo. Quem não passa erra aquele disparo, e se ninguém passa o ataque nem rola
+    const keen = read && read.keen ? rollTest(read.keen) : null;
+    const lost = (x) => { const q = keen && read.by[x.id]; return Boolean(q && q.cd && !q.spare && (keen.flag === 'falha' || keen.total < q.cd)); };
+    const cdText = (x) => 'CD ' + read.by[x.id].cd;
+    if (keen && list.every(lost)) {
+      const cds = Array.from(new Set(list.map(cdText))).join(', ');
+      if (act) await npcUseCount(who.foe, act);
+      if (beam) await saveBeam(atkId, null);
+      await postCombatRoll(who, { expr: keen.expr, label: ('Acuidade · ' + t.label).slice(0, 60), total: keen.total, flag: keen.flag, event,
+        detail: [paid, st.powNote].concat(pre, keen.detail + ' contra ' + cds + ' → ' + (list.length > 1 ? 'os disparos erram' : 'o disparo erra')).filter(Boolean).join(' · ') });
+      st.powNote = '';
+      toast('Acuidade ' + keen.total + ' contra ' + cds + ': ' + namesText(list.map((x) => x.name)) + ' fora de mira.');
+      renderCombat();
+      return;
+    }
+    if (keen) pre.push('Acuidade ' + keen.total + ' (' + keen.detail + ')');
     const part = afPart || '';
     btn.disabled = true;
     const r = rollTest(t);
@@ -16041,21 +16295,24 @@ const FIREBASE_CONFIG = {
     const sixes = (r.rolls || []).filter((v) => v === 6).length;
     for (const x of list) {
       const fin = finishable(x); // Finalizar: os dados contam no máximo (só rolam pelo crítico), contra a Defesa mínima
+      const q = read && read.by[x.id];
+      const own = q ? q.mod : 0; // a distância deste alvo
+      if (lost(x)) { lines.push(x.name + ': o disparo erra (Acuidade contra ' + cdText(x) + ')'); continue; }
       if (r.flag === 'falha' && !fin) { lines.push(x.name + ': errou (falha completa)'); continue; }
-      if (st.gren && !shots) { const ok = fin || r.total > (fin ? x.defMin : x.def); lines.push(x.name + ': ' + (ok ? 'atingido' : 'não atingido') + ' vs defesa ' + (fin ? x.defMin : x.def) + (ok && st.gren.values.efeito ? ' → ' + st.gren.values.efeito : '')); continue; }
+      if (st.gren && !shots) { const ok = fin || r.total + own > (fin ? x.defMin : x.def); lines.push(x.name + ': ' + (ok ? 'atingido' : 'não atingido') + ' vs defesa ' + (fin ? x.defMin : x.def) + (ok && st.gren.values.efeito ? ' → ' + st.gren.values.efeito : '')); continue; }
       let k = beam ? 1 : st.per && shots > 1 ? st.per[x.id] || 1 : shots; // cadência por alvo
-      const notes = [];
-      const cov = fin ? null : coverOf(x.id);
+      const notes = own ? q.mods.map((m) => m[0] + ' ' + signed(m[1])) : [];
+      const cov = fin ? null : q ? COVER_TAGS[q.cover - 1] || null : coverOf(x.id);
       if (cov && cov.id === 'completa') { lines.push(x.name + ': cobertura completa, nenhum dano'); continue; }
       if (cov && ranged && k >= 2 && !st.gren) { // a granada não é cadência: a cobertura parcial não absorve o multiplicador
         const soak = Math.min(k, randInt(cov.soak));
         k -= soak;
         notes.push(cov.n.toLowerCase() + ' absorveu ' + plural(soak, 'disparo', 'disparos'));
-        if (!k) { lines.push(x.name + ': ' + notes[0] + ', nenhum dano'); continue; }
+        if (!k) { lines.push(x.name + ': ' + notes.pop() + ', nenhum dano'); continue; }
       }
       let def = fin ? x.defMin : x.def;
       if (!fin && x.member) { const rx = await fireReactions(x); def += rx.boost; if (rx.note) notes.push(rx.note); }
-      const hit = fin ? r.full : r.total;
+      const hit = (fin ? r.full : r.total) + own;
       const hits = fin || hit > def; // acertou: passou da Defesa (igual ou abaixo é um raspão, só o dano mínimo)
       const base = Math.max(1, hit - def) * k + (extra && hits ? extra.total : 0);
       const res = applyLayeredDamage(base, types, x.layers, effective);
@@ -16176,7 +16433,7 @@ const FIREBASE_CONFIG = {
     await patchMemberSheet(x.member, (s) => setLayers(s, layers));
   }
   // ação de teste de resistência, sem teste ou pessoal: um registro com o resultado de cada alvo
-  async function runNpcAct(actor, a, targets) {
+  async function runNpcAct(actor, a, targets, read) {
     const why = econWhy(actor, a.custo);
     if (why) { toast(why); return; }
     if (npcUsesLeft(actor, a) <= 0) { toast(a.nome + ': sem usos neste combate.'); return; }
@@ -16206,7 +16463,7 @@ const FIREBASE_CONFIG = {
         bits.push(SKILL_LABEL[sk] + ' ' + sv.total + (sv.flag === 'falha' ? ' (falha completa)' : '') + (ok ? ', passou' : ', falhou'));
         if (ok) { fxOn = false; k = a.sucesso === 'nada' ? 0 : a.sucesso === 'semefeito' ? 1 : 0.5; }
       }
-      const cov = self ? null : coverOf(x.id);
+      const cov = self ? null : read ? COVER_TAGS[read.by[x.id].cover - 1] || null : coverOf(x.id);
       if (cov && cov.id === 'completa') { lines.push(x.name + ': cobertura completa, nada passa'); continue; }
       let layers = x.layers;
       if (dmg && self) { // pessoal: os dados curam PV (até o máximo)
@@ -16228,7 +16485,7 @@ const FIREBASE_CONFIG = {
       lines.push(x.name + ': ' + (bits.join(' · ') || 'afetado') + fx + (state ? ' · ' + state : ''));
     }
     await npcUseCount(actor.foe, a);
-    const head = [paid, a.alcance, a.alvo === 'area' ? 'área' + (num(a.tam) ? ' ' + num(a.tam) + ' m' : '') : '', a.teste === 'resist' && !self ? 'CD ' + cd : '', dmg ? a.dados + ' = ' + dmg.total + ' (' + dmg.text + ')' : '',
+    const head = [paid, read && read.told ? 'a mesa trocou: ' + read.told : '', a.alcance, a.alvo === 'area' ? 'área' + (num(a.tam) ? ' ' + num(a.tam) + ' m' : '') : '', a.teste === 'resist' && !self ? 'CD ' + cd : '', dmg ? a.dados + ' = ' + dmg.total + ' (' + dmg.text + ')' : '',
       types.length ? types.join(', ') : '', a.poder ? 'poder: ' + a.poder : '', a.desc].filter(Boolean).join(' · ');
     await postCombatRoll({ foe: actor.foe }, { expr: dmg ? a.dados.slice(0, 40) : 'ação', label: a.nome.slice(0, 60), total: dmg ? dmg.total : 0, flag: '', detail: head + ' · ' + lines.join(' | ') });
     toast(lines.join(' · ').slice(0, 300));
@@ -16272,14 +16529,17 @@ const FIREBASE_CONFIG = {
     const heal = a.tipo === 'cura';
     const valid = heal ? healable(list) : attackable(list, actor);
     const self = a.alvo === 'pessoal';
-    const go = gmBtn(self ? 'Usar' : a.alvo === 'area' ? (heal ? 'Escolher quem recebe' : 'Escolher os alvos na área') : heal ? 'Escolher quem recebe' : 'Escolher alvo', 'btn--primary', async () => {
+    const area = a.alvo === 'area' ? npcArea(actor, a) : null;
+    const touch = a.alcance === 'Corpo a corpo' && !area;
+    const look = heal && !area ? null : { far: Boolean(area) || (Boolean(a.alcance) && !touch), touch, most: area && area.self ? -1 : bandIndex(a.alcance) };
+    const go = gmBtn(self ? 'Usar' : area && guide({ from: actor.id, look, area }) ? 'Pôr a área no mapa' : heal ? 'Escolher quem recebe' : a.alvo === 'area' ? 'Escolher os alvos na área' : 'Escolher alvo', 'btn--primary', async () => {
       const why = econWhy(actor, a.custo);
       if (why) { toast(why); return; }
       if (self) { await runNpcAct(actor, a, [actor]); battle.view = 'main'; renderBattle(); return; }
       if (!valid.length) { toast('Ninguém para alcançar.'); return; }
       const max = a.alvo === 'area' ? Math.round(num(a.max)) || valid.length : 1;
-      startAim({ label: a.nome + (a.alvo === 'area' ? ' (área)' : ''), valid: valid.map((x) => x.id), max, each: true, word: 'alvo',
-        pick: (x) => runNpcAct(actor, a, [x]), confirm: (shots) => runNpcAct(actor, a, combatants().filter((x) => shots[x.id])) });
+      startAim({ label: a.nome + (a.alvo === 'area' ? ' (área)' : ''), from: actor.id, look, area, verb: 'Usar', valid: valid.map((x) => x.id), max, each: true, word: 'alvo',
+        confirm: (shots, read) => runNpcAct(actor, a, combatants().filter((x) => shots[x.id]), read) });
     });
     go.dataset.fid = 'npcact-go';
     if (left <= 0) { go.disabled = true; go.title = 'Sem usos neste combate.'; }
@@ -18639,11 +18899,25 @@ const FIREBASE_CONFIG = {
       teams: sceneTeams,
       setTeam,
       // o turno: a ordem, quem está na vez e os passos do mestre
-      turn: () => (sceneOn() ? { round: scene.round, name: scene.name || '', list: scene.order.map((o, i) => ({ id: o.id, name: o.name, init: o.init, now: i === scene.turn })), mine: isMineId(sceneCurrent().id) } : null),
+      turn: () => (sceneOn() ? { sid: scene.sid, round: scene.round, at: scene.turn, name: scene.name || '', list: scene.order.map((o, i) => ({ id: o.id, name: o.name, init: o.init, now: i === scene.turn })), mine: isMineId(sceneCurrent().id) } : null),
       next: stepTurn,
-      // os alvos de quem está atacando
-      aim: () => (battle.aim ? { label: battle.aim.label, valid: battle.aim.valid, shots: battle.aim.shots } : null),
-      aimBar: () => aimBar(combatants()),
+      // os alvos de quem está atacando. Com o Assistente de combate, também de onde sai o ataque, o alvo aberto, a área e o que escrever em cima de cada um
+      aim() {
+        const a = battle.aim;
+        const map = guide(a);
+        return a && { label: a.label, valid: a.valid, shots: a.shots, sel: a.sel || '', from: a.from || '', ranged: Boolean(a.look && a.look.far), area: (map && a.area) || null, notes: map && !a.area ? notesOf(a, map) : {} };
+      },
+      aimBar() { const map = guide(battle.aim); return map ? aimCard(battle.aim, map, combatants()) : aimBar(combatants()); },
+      zone(ids, info) { // a área foi posta no mapa: quem ela pega
+        const a = battle.aim;
+        if (!a || !a.area) return;
+        Object.assign(a, { info, fix: {}, shots: Object.fromEntries(ids.slice(0, a.max).map((id) => [id, 1])) });
+        renderBattle();
+      },
+      // quantos deslocamentos a vez de alguém ainda dá, contando os já usados: first: com a ação de movimento, all: com a padrão também
+      paces(id) { const e = econOf(id); const first = e.declared + e.walk.length + (e.movimento ? 0 : 1); return { first, all: first + (e.padrao ? 0 : 1) }; },
+      walked: econWalk,
+      redraw: renderBattle,
       dropAim() { if (!battle.aim) return false; endAim(); renderBattle(); return true; },
       pick(id) { const x = fighter(id); if (x) aimPick(x); },
       // o Combate da campanha dentro do mapa: os mesmos painéis, noutro lugar da tela

@@ -127,6 +127,12 @@
     if (it.high === undefined && !it.scale) return Boolean(d && d.tall);
     return Boolean(!d || d.tall || d.step) && highOf(it) >= EYE;
   }
+  // Quanto uma peça protege quem está atrás dela: 0 nada, 1 parcial, 2 meia, 3 completa. A que tapa a vista protege tudo, e a que é rente ao chão, nada
+  function coverOf(it) {
+    const d = defOf(it);
+    if (highOf(it) < 0.5 || (d && !d.cover)) return 0;
+    return isTall(it) ? 3 : d ? Math.min(2, d.cover) : 2;
+  }
   // As peças em que se pisa que passam por uma casa. O índice de cada andar é feito uma vez por lista de itens
   function treadsAt(scene, f, x, y) {
     const { step, tread } = sortedOf(scene);
@@ -424,7 +430,7 @@
 
   window.VORTEX_MAPAS_ALTURA = {
     CASE, STOREY, EYE, BODY, PEAK, FALL, GLASS, half, text, lets, tallness, baseOf, rangeText, floorOf, isRise, isRoof, isHole, risesOf, riseAt, groundAt, landOf, standsOf,
-    highOf, stands, isTall, underOf, feetOf, overOf, riseTo, metresTo, riseText, perch, spot, mouthOf, opensOf, seesDown, gapAt,
+    highOf, stands, isTall, coverOf, underOf, feetOf, overOf, riseTo, metresTo, riseText, perch, spot, mouthOf, opensOf, seesDown, gapAt,
     roofsOf, shelters, roofsAt, sameHouse, matesOf, regroup, lidsFor, crownOf, under, roofCuts, rimOf, shadesOf, isIndoors, indoorOf, shadeOf,
     jumpOf, fallDice, costOf, createRelief, LOOKS, sheetOf, lidOf, paintLid
   };

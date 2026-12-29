@@ -6,7 +6,7 @@
    reta, de casa em casa, e por isso o custo não depende de quantas paredes o mapa tem.
    Conjunto de casas é um Uint8Array com uma posição para cada casa da caixa do campo. Guardado, vira o mesmo texto dos contornos
    das estruturas, "x,y,largura,altura;..." (M.areaFrom e M.areaOf).
-   Índice: 1 Conjuntos de casas · 2 Campo · 3 Olhar · 4 Olhar com alturas · 5 Andar · 6 Ouvir
+   Índice: 1 Conjuntos de casas · 2 Campo · 3 Olhar · 4 Olhar com alturas · 5 Andar · 6 Ouvir · 7 Atirar
    ===================================================================== */
 (function () {
   'use strict';
@@ -52,7 +52,8 @@
 
   /* ---------- 2. CAMPO ----------
      Em sight e light: 0 passa, STOP barra e qualquer outro número diz quantas casas ainda se enxerga depois de entrar ali.
-     Em move: 1 barra o passo. Em sound: 0 passa, MUFFLE abafa e STOP barra. fine guarda o que não enche a casa: parede traçada { seg }, peça
+     Em move: 1 barra o passo. Em sound: 0 passa, MUFFLE abafa e STOP barra. Em shot, quanto protege de um tiro: 0 nada, 1 parcial, 2 meia e 3
+     completa; crests tem o topo de quem protege só até uma altura, e cloud, as casas com fumaça. fine guarda o que não enche a casa: parede traçada { seg }, peça
      alta { box } e parede que só deixa ver de um lado { way }. mark diz em que casas há algo assim. gloom são as casas de uma área de escuridão.
      Alturas, em metros a contar do chão do andar (land, de A.landOf): ground é o de cada casa, tall vai do chão ao teto, tops tem a base e o topo
      do que não vai do chão ao teto, [base ou null, topo], e uneven diz se algo disso muda a vista. */
@@ -64,26 +65,29 @@
   const WAYS = [[1, 0], [0, 1], [-1, 0], [0, -1]]; // para onde a vista passa numa parede de um lado só: direita, baixo, esquerda, cima
   const isOpen = (it) => it.state === 'open' || it.state === 'broken';
   // O que uma parede barra: as regras do material, com as que quem mestra trocou nela (rule: { move, sight, light, shot, sound, way, low, high, hp })
-  const soundOf = (rule, block) => (rule.sound !== undefined ? rule.sound : (rule.shot === undefined ? block.shot : rule.shot === true) ? MUFFLE : 0); // sem dizer outra coisa, abafa quem é maciça
+  const soundOf = (rule, block) => (rule.sound !== undefined ? rule.sound : (rule.shot === undefined ? block.shot === 1 : rule.shot === true) ? MUFFLE : 0); // sem dizer outra coisa, abafa quem é maciça
+  const [THIN, HALF, WHOLE] = [1, 2, 3];
+  const gradeOf = (v) => (v === 'cover' ? HALF : v === 'thin' ? THIN : v ? WHOLE : 0);
+  const shotOf = (rule, block) => gradeOf(!rule || rule.shot === undefined ? block.shot : rule.shot === 'cover' && ['fence', 'woods'].includes(rule.kind) ? 'thin' : rule.shot); // grade e mata protegem menos do que uma mureta
   function rulesOf(wall, rule) {
     const { block, leaves } = wall || { block: FULL };
     const code = (k) => (rule && rule[k] !== undefined ? (rule[k] === true ? STOP : rule[k] || 0) : block[k] ? (leaves ? LEAVES : STOP) : 0);
     const { way, low, high } = rule || {};
-    return { sight: code('sight'), light: rule && rule.light === undefined && A.lets(rule) ? 0 : code('light'), move: rule && rule.move !== undefined ? (rule.move ? 1 : 0) : block.move ? 1 : 0, way, low, high, sound: soundOf(rule || {}, block) };
+    return { sight: code('sight'), light: rule && rule.light === undefined && A.lets(rule) ? 0 : code('light'), move: rule && rule.move !== undefined ? (rule.move ? 1 : 0) : block.move ? 1 : 0, way, low, high, sound: soundOf(rule || {}, block), shot: shotOf(rule, block), crest: rule && rule.kind ? (rule.kind === 'half' ? 1 : undefined) : wall && wall.high };
   }
   function fieldOf(rows, items, box, land) {
     const { WALLS } = art();
     const { w, h } = box;
     const { ground, tall } = land || { ground: null, tall: A.STOREY };
-    const f = { box, w, h, sight: emptySet(box), light: emptySet(box), move: emptySet(box), sound: emptySet(box), mark: emptySet(box), fine: new Map(), gloom: null, ground, tall, tops: new Map(), uneven: Boolean(ground), peak: ground ? ground.reduce((a, b) => Math.max(a, b), 0) : 0 };
+    const f = { box, w, h, sight: emptySet(box), light: emptySet(box), move: emptySet(box), sound: emptySet(box), shot: emptySet(box), crests: new Map(), cloud: null, mark: emptySet(box), fine: new Map(), gloom: null, ground, tall, tops: new Map(), uneven: Boolean(ground), peak: ground ? ground.reduce((a, b) => Math.max(a, b), 0) : 0 };
     const at = (x, y) => spotIn(box, x, y);
     const detail = (i, d) => { f.mark[i] = 1; if (f.fine.has(i)) f.fine.get(i).push(d); else f.fine.set(i, [d]); };
     const soil = (i) => (ground && i >= 0 ? ground[i] : 0);
     const spanOf = (i, r) => [r.low > 0 ? soil(i) + r.low : null, soil(i) + (r.high === undefined ? tall : r.high)];
     const measured = (r) => Boolean(r.low) || r.high !== undefined;
     const put = (i, r) => {
-      f.sight[i] = r.sight; f.light[i] = r.light; f.move[i] = r.move; f.sound[i] = r.sound;
-      if (measured(r)) { f.tops.set(i, spanOf(i, r)); f.uneven = true; }
+      f.sight[i] = r.sight; f.light[i] = r.light; f.move[i] = r.move; f.sound[i] = r.sound; f.shot[i] = r.shot;
+      if (measured(r)) { f.tops.set(i, spanOf(i, r)); f.uneven = true; } else if (r.crest) f.crests.set(i, soil(i) + r.crest);
       if (r.way === undefined || r.sight !== STOP) return;
       f.sight[i] = 0; // a casa em si deixa passar: quem barra é a direção
       detail(i, { way: WAYS[r.way], sight: STOP, light: 0, span: spanOf(i, r) });
@@ -104,7 +108,7 @@
         const alone = r.sight === STOP && !rule && [[1, 0], [0, 1], [-1, 0], [0, -1]].every(([a, b]) => !M.isWall(M.cellAt(rows, x + box.x + a, y + box.y + b)));
         if (!alone) { put(i, r); continue; }
         f.move[i] = r.move; // pilar: a sombra é mais fina do que a casa
-        detail(i, { box: [x + 0.2, y + 0.2, x + 0.8, y + 0.8], sight: STOP, light: STOP, span: spanOf(i, {}) });
+        detail(i, { box: [x + 0.2, y + 0.2, x + 0.8, y + 0.8], sight: STOP, light: STOP, shot: r.shot, span: spanOf(i, {}) });
       }
     }
     const boxed = (b, d) => {
@@ -118,20 +122,20 @@
         M.doorCells(it).forEach(([x, y]) => {
           const i = at(x, y);
           if (i < 0) return;
-          f.fine.delete(i); f.mark[i] = 0; f.tops.delete(i);
-          put(i, !shut ? { sight: 0, light: 0, move: 0, sound: 0 } : rulesOf({ block: M.looksWall(it, false) ? FULL : (d && d.block) || FULL }, it.rule));
+          f.fine.delete(i); f.mark[i] = 0; f.tops.delete(i); f.crests.delete(i);
+          put(i, !shut ? { sight: 0, light: 0, move: 0, sound: 0, shot: d && d.see ? HALF : 0 } : rulesOf({ block: M.looksWall(it, false) ? FULL : (d && d.block) || FULL }, it.rule));
         });
       } else if (it.k === 'wall') {
         const r = rulesOf(WALLS[it.mat], it.rule);
-        if (r.sight || r.light || r.move || r.sound) for (let i = 0; i + 3 < it.pts.length; i += 2) trace(it.x + it.pts[i] - box.x, it.y + it.pts[i + 1] - box.y, it.x + it.pts[i + 2] - box.x, it.y + it.pts[i + 3] - box.y, r);
+        if (r.sight || r.light || r.move || r.sound || r.shot) for (let i = 0; i + 3 < it.pts.length; i += 2) trace(it.x + it.pts[i] - box.x, it.y + it.pts[i + 1] - box.y, it.x + it.pts[i + 2] - box.x, it.y + it.pts[i + 3] - box.y, r);
       } else if (it.k === 'area') {
-        if (it.t === 'smoke') cellsOf(it).rects.forEach(([x, y, a, b]) => { for (let j = y; j < y + b; j++) for (let k = x; k < x + a; k++) { const i = at(k, j); if (i < 0 || f.sight[i] === STOP) continue; f.sight[i] = SMOKE; if (measured(it)) { f.tops.set(i, spanOf(i, it)); f.uneven = true; } } });
+        if (it.t === 'smoke') cellsOf(it).rects.forEach(([x, y, a, b]) => { for (let j = y; j < y + b; j++) for (let k = x; k < x + a; k++) { const i = at(k, j); if (i < 0 || f.sight[i] === STOP) continue; f.sight[i] = SMOKE; (f.cloud = f.cloud || emptySet(box))[i] = 1; if (measured(it)) { f.tops.set(i, spanOf(i, it)); f.uneven = true; } } });
         if (it.t === 'dark') f.gloom = fillSet(f.gloom || emptySet(box), box, cellsOf(it).rects, 1);
       } else if (it.k === 'obj' && A.isTall(it)) { const b = M.boundsOf(it); boxed([b.x - box.x, b.y - box.y, b.x + b.w - box.x, b.y + b.h - box.y], { sight: STOP, light: STOP, span: spanOf(at(Math.floor(it.x), Math.floor(it.y)), { high: A.highOf(it) }) }); }
     });
     // Uma parede traçada, em todas as casas por onde ela passa (as duas, quando corre na divisa delas)
     function trace(x0, y0, x1, y1, r) {
-      const d = { seg: [x0, y0, x1, y1], sight: r.sight, light: r.light, move: r.move, sound: r.sound, way: r.way, span: spanOf(at(Math.floor((x0 + x1) / 2) + box.x, Math.floor((y0 + y1) / 2) + box.y), r) };
+      const d = { seg: [x0, y0, x1, y1], sight: r.sight, light: r.light, move: r.move, sound: r.sound, shot: r.shot, crest: r.crest, way: r.way, span: spanOf(at(Math.floor((x0 + x1) / 2) + box.x, Math.floor((y0 + y1) / 2) + box.y), r) };
       if (measured(r)) f.uneven = true;
       const [a, b] = x0 <= x1 ? [[x0, y0], [x1, y1]] : [[x1, y1], [x0, y0]];
       const slope = b[0] - a[0] > 1e-9 ? (b[1] - a[1]) / (b[0] - a[0]) : 0;
@@ -390,12 +394,12 @@
     if (climb && climb.to[j] - (flies ? climb.z : climb.from[i]) > (flies ? 0 : climb.max) + 0.01) return false;
     return ![i, j].some((k) => mark[k] && fine.get(k).some((d) => { if (!d.seg || !d.move || (flies && climb.z >= d.span[1])) return false; const t = cross(x, y, dx, dy, d.seg); return t > 1e-6 && t < 1; }));
   }
-  // Se uma parede traçada, seja qual for, passa entre o meio de duas casas vizinhas
-  function fenced(f, i, j) {
+  // Se uma parede traçada passa entre o meio de duas casas vizinhas. only(d): qual serve; sem ele, qualquer uma
+  function fenced(f, i, j, only) {
     const { w, mark, fine } = f;
     const [x, y] = [(i % w) + 0.5, Math.floor(i / w) + 0.5];
     const [dx, dy] = [(j % w) + 0.5 - x, Math.floor(j / w) + 0.5 - y];
-    return [i, j].some((k) => mark[k] && fine.get(k).some((d) => { const t = d.seg ? cross(x, y, dx, dy, d.seg) : -1; return t > 1e-6 && t < 1; }));
+    return [i, j].some((k) => mark[k] && fine.get(k).some((d) => { const t = d.seg && (!only || only(d)) ? cross(x, y, dx, dy, d.seg) : -1; return t > 1e-6 && t < 1; }));
   }
   // O caminho mais curto de um ponto a outro: [[x, y], ...], com as casas das duas pontas, ou null. only(i): as casas em que se pode pisar; climb: veja steps
   function walk(f, from, to, only, climb) {
@@ -457,5 +461,75 @@
     return left;
   }
 
-  window.VORTEX_MAPAS_VISAO = { STOP, MUFFLE, LEAVES, SMOKE, WAYS, LIT, DIM, HAZY, CLEAR, emptySet, spotIn, rectsIn, textOf, packSet, fillSet, addSet, joinText, cutText, isOpen, rulesOf, soundOf, fieldOf, cast, lightOf, see, shows, clearTo, between, steps, fenced, walk, hear };
+  /* ---------- 7. ATIRAR ----------
+     O que uma linha reta encontra entre a arma e um pedaço do corpo do alvo: { grade: o quanto protege o que há de mais forte nela, at: onde ela
+     encontra isso, de 0 a 1 }. a: { x, y, z }, com z em metros a contar do Térreo, e b: { x, y, z, top }: a altura do corpo de quem se abaixa e a
+     da cabeça. O que barra o tiro só protege por completo quem tem os dois tapados. levels: veja between. pieces: as peças que protegem,
+     [{ x, y, w, h, rot, low, top, grade }], com low e top na mesma conta de z. O que está na casa de quem atira não atrapalha, e quem está dentro
+     da fumaça atira para fora dela sem problema: a fumaça só protege quem está dentro ou do outro lado */
+  function shoot(levels, pieces, a, b) {
+    const { box, w, h } = levels[0].f;
+    const far = Math.max(1e-6, Math.hypot(b.x - a.x, b.y - a.y));
+    const [px, py] = [a.x - box.x, a.y - box.y];
+    const [dx, dy] = [(b.x - a.x) / far || 1e-12, (b.y - a.y) / far || 1e-12];
+    const [ix, iy] = [Math.abs(1 / dx), Math.abs(1 / dy)];
+    let [cx, cy] = [Math.floor(px), Math.floor(py)];
+    let tx = (dx < 0 ? px - cx : cx + 1 - px) * ix;
+    let ty = (dy < 0 ? py - cy : cy + 1 - py) * iy;
+    const heights = (t, end, to) => [t, end].map((k) => a.z + ((to - a.z) * Math.min(k, far)) / far).sort((m, n) => m - n); // da linha que acaba na altura to
+    const met = [{ grade: 0, at: 1 }, { grade: 0, at: 1 }]; // o que há de mais forte até o corpo e até a cabeça, que só conta com o que barra tudo
+    // Uma coisa que a linha atravessa de t até end. hits(de, até): se ela está nessa altura
+    const meet = (grade, t, end, hits) => [b.z, b.top].forEach((to, n) => {
+      if (grade > met[n].grade && (!n || grade === WHOLE) && hits(...heights(t, end, to))) met[n] = { grade, at: Math.min(1, Math.max(0, t / far)) };
+    });
+    const crosses = (base, soil, lo, hi, [low, top]) => lo - base < top - 0.01 && (low === null ? hi > Math.min(base, soil) - 0.01 : hi - base > low);
+    let inCloud = true;
+    for (let t = 0; t < far;) {
+      if (cx < 0 || cy < 0 || cx >= w || cy >= h) break;
+      const i = cy * w + cx;
+      const end = Math.min(tx, ty, far);
+      const thin = (end - t) / 4; // uma parede não enche a casa dela
+      let cloud = false;
+      levels.forEach(({ f, base, floor }, n) => {
+        const soil = base + (f.ground ? f.ground[i] : 0);
+        if (floor(i)) meet(WHOLE, t, end, (lo, hi) => lo < soil - 0.01 && (!n || hi > Math.min(base, soil))); // o chão, a laje ou a beirada de um degrau
+        if (f.shot[i] && t > 0 && (end < far || !f.move[i])) meet(f.shot[i], t + thin, end - thin, (lo, hi) => crosses(base, soil, lo, hi, f.crests.has(i) ? [null, f.crests.get(i)] : spanAt(f, i)));
+        if (f.cloud && f.cloud[i] && crosses(base, soil, ...heights(t, end, b.z), spanAt(f, i))) cloud = true;
+        if (f.mark[i]) f.fine.get(i).forEach((d) => {
+          if (!d.shot) return;
+          const hit = d.seg ? cross(px, py, dx, dy, d.seg) : leave(px, py, dx, dy, d.box);
+          if (hit <= 1e-6 || hit >= far - 1e-6 || (d.seg && hit > end + 1e-6)) return;
+          meet(d.shot, hit, hit, (lo, hi) => crosses(base, soil, lo, hi, d.crest && d.span[0] === null ? [null, soil - base + d.crest] : d.span));
+        });
+      });
+      if (!cloud) inCloud = false; else if (!inCloud || end >= far) meet(HALF, t, end, () => true);
+      if (tx < ty) { t = tx; tx += ix; cx += dx < 0 ? -1 : 1; } else { t = ty; ty += iy; cy += dy < 0 ? -1 : 1; }
+    }
+    pieces.forEach((p) => {
+      const cut = p.grade > Math.min(met[0].grade, met[1].grade) && through(p, a, b);
+      if (cut) meet(p.grade, cut[0] * far, cut[1] * far, (lo, hi) => lo < p.top - 0.01 && hi > p.low - 0.01);
+    });
+    const whole = met.filter((q) => q.grade === WHOLE);
+    return whole.length === 1 && met[0].grade !== HALF ? { grade: HALF, at: whole[0].at } : met[0];
+  }
+  // O pedaço da linha de a até b que passa por dentro de uma peça, [de, até], de 0 a 1. null se não passa, ou se ela sai de dentro da peça
+  function through(p, a, b) {
+    const q = ((p.rot || 0) * Math.PI) / 180;
+    const [c, s] = [Math.cos(q), Math.sin(q)];
+    const flat = ({ x, y }) => [(x - p.x) * c + (y - p.y) * s, (y - p.y) * c - (x - p.x) * s]; // na posição de quem olha para a peça de frente
+    const [from, to] = [flat(a), flat(b)];
+    const half = [p.w / 2, p.h / 2];
+    if (from.every((v, i) => Math.abs(v) < half[i])) return null;
+    let [near, last] = [0, 1];
+    for (let i = 0; i < 2; i++) {
+      const d = to[i] - from[i] || 1e-12;
+      const edge = Math.max(0.01, half[i] - 0.06); // raspar na quina não conta
+      const [m, n] = [(-edge - from[i]) / d, (edge - from[i]) / d];
+      near = Math.max(near, Math.min(m, n));
+      last = Math.min(last, Math.max(m, n));
+    }
+    return last > near + 1e-6 ? [near, last] : null;
+  }
+
+  window.VORTEX_MAPAS_VISAO = { STOP, MUFFLE, LEAVES, SMOKE, WAYS, LIT, DIM, HAZY, CLEAR, emptySet, spotIn, rectsIn, textOf, packSet, fillSet, addSet, joinText, cutText, isOpen, rulesOf, soundOf, fieldOf, cast, lightOf, see, shows, clearTo, between, steps, fenced, walk, hear, shoot };
 })();
