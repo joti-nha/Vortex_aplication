@@ -36,7 +36,7 @@
     return el;
   }
 
-  /* o: { live (de mapas-mesa.js), me, gm, name(): como a pessoa aparece para os outros, measure(a, b): o texto de uma medida,
+  /* o: { live (de mapas-mesa.js), me, gm, name(): como a pessoa aparece para os outros, measure(a, b, altura): o texto de uma medida,
      order(): a altura que está na tela, floorName(altura), edges(): o que cobre as bordas do mapa, { l, t, r, b },
      look(ponto, altura): leva a vista até lá, gather(ponto, altura): o mestre reuniu a vista, heard(tipo, recado): chegou um recado } */
   function createSignals(o) {
@@ -68,7 +68,7 @@
     function show(id, kind, d, time) {
       drop(id);
       const there = d.order !== undefined && d.order !== o.order() ? ' · ' + o.floorName(d.order) : '';
-      const name = h('b', 'mp-signal', d.who + there + (kind === 'rule' ? ' · ' + o.measure(d.a, d.b) : ''));
+      const name = h('b', 'mp-signal', d.who + there + (kind === 'rule' ? ' · ' + o.measure(d.a, d.b, d.order) : ''));
       const mark = { kind, path: pathOf(kind, d), tag: name, wide: 0, ink: null, timer: 0 };
       if (kind === 'ping') {
         mark.tag = K.button('', 'mp-ping', () => o.look(d.p, d.order));

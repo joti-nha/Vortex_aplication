@@ -64,11 +64,12 @@
   const WAYS = [[1, 0], [0, 1], [-1, 0], [0, -1]]; // para onde a vista passa numa parede de um lado só: direita, baixo, esquerda, cima
   const isOpen = (it) => it.state === 'open' || it.state === 'broken';
   // O que uma parede barra: as regras do material, com as que quem mestra trocou nela (rule: { move, sight, light, shot, sound, way, low, high, hp })
+  const soundOf = (rule, block) => (rule.sound !== undefined ? rule.sound : (rule.shot === undefined ? block.shot : rule.shot === true) ? MUFFLE : 0); // sem dizer outra coisa, abafa quem é maciça
   function rulesOf(wall, rule) {
     const { block, leaves } = wall || { block: FULL };
     const code = (k) => (rule && rule[k] !== undefined ? (rule[k] === true ? STOP : rule[k] || 0) : block[k] ? (leaves ? LEAVES : STOP) : 0);
-    const { way, low, high, sound } = rule || {};
-    return { sight: code('sight'), light: rule && rule.light === undefined && A.lets(rule) ? 0 : code('light'), move: rule && rule.move !== undefined ? (rule.move ? 1 : 0) : block.move ? 1 : 0, way, low, high, sound: sound === undefined ? (block.shot ? MUFFLE : 0) : sound };
+    const { way, low, high } = rule || {};
+    return { sight: code('sight'), light: rule && rule.light === undefined && A.lets(rule) ? 0 : code('light'), move: rule && rule.move !== undefined ? (rule.move ? 1 : 0) : block.move ? 1 : 0, way, low, high, sound: soundOf(rule || {}, block) };
   }
   function fieldOf(rows, items, box, land) {
     const { WALLS } = art();
@@ -456,5 +457,5 @@
     return left;
   }
 
-  window.VORTEX_MAPAS_VISAO = { STOP, MUFFLE, LEAVES, SMOKE, WAYS, LIT, DIM, HAZY, CLEAR, emptySet, spotIn, rectsIn, textOf, packSet, fillSet, addSet, joinText, cutText, isOpen, rulesOf, fieldOf, cast, lightOf, see, shows, clearTo, between, steps, fenced, walk, hear };
+  window.VORTEX_MAPAS_VISAO = { STOP, MUFFLE, LEAVES, SMOKE, WAYS, LIT, DIM, HAZY, CLEAR, emptySet, spotIn, rectsIn, textOf, packSet, fillSet, addSet, joinText, cutText, isOpen, rulesOf, soundOf, fieldOf, cast, lightOf, see, shows, clearTo, between, steps, fenced, walk, hear };
 })();

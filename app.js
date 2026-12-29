@@ -2968,6 +2968,20 @@ const FIREBASE_CONFIG = {
   fitBar();
 
   /* ---------- Mapas (mapas.js) ---------- */
+  /* O que uma ficha leva para o mapa. radars: os radares que funcionam, 'radio', 'heat', 'sonar' e 'field' · torch e hush: se uma arma dela tem
+     lanterna e silenciador · leap: quantas vezes o salto rende · land: o que ela faz com uma queda, 'half' para as pernas de salto, que cortam
+     o dano pela metade quando ela cai de pé, e 'paws' para Patas leves */
+  const RADARS = { radiodeteccao: 'radio', termico: 'heat', sonar: 'sonar', eletromagnetico: 'field' };
+  function mapGear(s) {
+    const worn = s.inventory.filter((i) => i.slot && i.slot !== 'assim');
+    const live = hasCore(s) ? worn.filter((i) => i.kind === 'protese-modulo') : []; // sem núcleo, prótese e módulo não fazem nada
+    const names = live.map((i) => (/^modulo de radar\s*:\s*(.+)$/.exec(nameKey(i.name)) || [])[1]).filter(Boolean);
+    const all = names.includes('completo') || worn.some((i) => i.kind === 'armadura' && nameKey((i.values || {}).especial || '').includes('modulo de radar (todos)')); // os da Mirage não dependem de núcleo
+    const accs = worn.flatMap((i) => { const q = normSlots(i.slots); return q.accs.concat(q.mods.flatMap((m) => (m.slots ? m.slots.accs : []))); }).map((x) => nameKey(x.name));
+    const paws = racialLines(specimenVals(s)).concat(s.powers).some((t) => nameKey(t.name) === 'patas leves');
+    const legs = live.some((i) => nameKey(i.name) === 'pernas de salto');
+    return { radars: Object.keys(RADARS).filter((k) => all || names.includes(k)).map((k) => RADARS[k]), torch: accs.includes('lanterna'), hush: accs.includes('silenciador'), leap: paws || legs ? 2 : 1, land: paws ? 'paws' : legs ? 'half' : '' };
+  }
   /* A ficha do jeito que os mapas usam: um token mostra as barras, a Defesa e o deslocamento dela, e o que muda nele é
      gravado na ficha. open(c) recebe a ficha como vem do banco; as outras, o id dela */
   const setLayers = (s, layers) => { const m = compute({ sheet: s }); layers.forEach((l) => { if (m.max[l.key]) setCur(s, l.key, l.cur, m.max[l.key]); }); };
@@ -2978,7 +2992,7 @@ const FIREBASE_CONFIG = {
     open(c) {
       const full = sheetOf(c);
       const m = compute(full);
-      return { id: c.id, name: c.name, species: c.species || '', img: c.image || c.thumb || '', sheet: full.sheet, layers: charLayers(full).filter((l) => l.max > 0), def: m.defMin, move: m.desloc, tests: () => testCatalog(full) };
+      return { id: c.id, name: c.name, species: c.species || '', img: c.image || c.thumb || '', sheet: full.sheet, layers: charLayers(full).filter((l) => l.max > 0), def: m.defMin, move: m.desloc, body: attrOf(full.sheet, 'corpo'), gear: mapGear(full.sheet), tests: () => testCatalog(full) };
     },
     // by: quanto somar ou tirar de cada camada, { pv: -3 }
     bump: (id, by) => patchMemberSheet(sheetHolder(id), (s) => { const { max } = compute({ sheet: s }); Object.keys(by).forEach((key) => { if (max[key]) setCur(s, key, getCur(s, key, max[key]) + by[key], max[key]); }); }),
@@ -18572,7 +18586,7 @@ const FIREBASE_CONFIG = {
       if (!mb.sheet || !mb.sheet.attrs) return;
       try { put('chr:' + mb.characterId, Object.assign(mapSheets.open(mb), { char: mb.characterId, mine: Boolean(mb.mine), type: mb.type })); } catch (err) { console.warn(err); }
     });
-    foes.forEach((f) => put('foe:' + f.id, { name: f.name, img: f.thumb || '', npc: f.npcId || '', layers: foeLayers(f).filter((l) => l.max > 0), def: foeDef(f), move: NPC_MOVE, tests: () => foeTests(f) }));
+    foes.forEach((f) => put('foe:' + f.id, { name: f.name, img: f.thumb || '', npc: f.npcId || '', layers: foeLayers(f).filter((l) => l.max > 0), def: foeDef(f), move: NPC_MOVE, body: num(foeVals(f).corpo), gear: {}, tests: () => foeTests(f) }));
     return all;
   }
   // Os mapas de uma campanha. map: o que está em cena · apart: quem joga em outro, { id da ficha: código do mapa } · cards: os cartões, que só o mestre abre

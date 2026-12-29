@@ -203,14 +203,15 @@
         ed.commit(ops.concat(home ? brushes.recut(home, all) : newRoof((groundBy(here())(...cellOf(g.a)) || ed.floor()).id, text)));
       }
     });
-    // Uma linha por construção coberta: { roofs, name, cells }
+    // Uma linha por construção coberta: { roofs, name, says }
     function housesHere() {
       const seen = new Set();
-      return roofsHere().filter((it) => !seen.has(it)).map((it) => {
+      return roofsHere().flatMap((it) => {
+        if (seen.has(it)) return [];
         const roofs = housemates(it);
         roofs.forEach((q) => seen.add(q));
         const top = roofs.map((q) => A.floorOf(ed.scene(), q.f)).sort((a, b) => b.order - a.order)[0];
-        return { roofs, name: A.LOOKS[it.look] ? A.LOOKS[it.look].name : A.LOOKS.slab.name, says: 'em cima de ' + top.name + ', a ' + A.text(A.crownOf(ed.scene(), roofs.find((q) => q.f === top.id))) };
+        return [{ roofs, name: (A.LOOKS[it.look] || A.LOOKS.slab).name, says: 'em cima de ' + top.name + ', a ' + A.text(A.crownOf(ed.scene(), roofs.find((q) => q.f === top.id))) }];
       });
     }
     // Com o painel dos tetos aberto, eles aparecem por cima do mapa, meio transparentes
@@ -291,7 +292,7 @@
     function tags(c, px, reads) {
       c.save();
       c.textAlign = 'center'; c.textBaseline = 'middle'; c.lineJoin = 'round';
-      risesHere().forEach((it) => islesOf(it).forEach((q) => {
+      ed.scene().floors.filter((f) => f.order === here()).flatMap((f) => A.risesOf(ed.scene(), f.id)).forEach((it) => islesOf(it).forEach((q) => {
         if (q.w / px < 22 || (reads && !reads(Math.floor(q.x), Math.floor(q.y)))) return; // de longe, só os pedaços grandes
         c.save();
         c.translate(q.x, q.y); c.scale(px, px);

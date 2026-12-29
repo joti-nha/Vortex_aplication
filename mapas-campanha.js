@@ -11,6 +11,7 @@
 
   const M = window.VORTEX_MAPAS_MOTOR;
   const B = window.VORTEX_MAPAS_BANCO;
+  const A = window.VORTEX_MAPAS_ALTURA;
   const K = window.VORTEX_MAPAS.kit;
   const { ctx, h, icon, iconButton, button, ghost, primary, danger, run } = K;
 
@@ -42,7 +43,7 @@
       if (seen.has(it)) return seen.get(it);
       const layers = layersOf(p);
       const rec = {
-        sheet: p.sheet, name: p.name, species: p.species, face: p.img, img: it.foe && it.img ? '' : p.img, layers, bars: K.barsOf(layers), def: p.def, note: p.note, move: p.move, tests: p.tests,
+        sheet: p.sheet, name: p.name, species: p.species, face: p.img, img: it.foe && it.img ? '' : p.img, layers, bars: K.barsOf(layers), def: p.def, note: p.note, move: p.move, body: p.body, gear: p.gear, tests: p.tests,
         state: K.STATE[p.state], down: Boolean(p.state), tags: p.tags, marks: p.tags.map((t) => K.shortOf(t.n)), turn: p.turn,
         color: p.team && p.team.color, cuts: p.team ? CUTS[p.team.at % CUTS.length] : undefined, says: p.team ? 'Time ' + p.team.name : 'Fora do combate'
       };
@@ -342,7 +343,7 @@
       const spot = (it) => (lift && lift.get(it.id)) || it;
       scene.items.forEach((raw) => {
         const id = cast.keyOf(raw);
-        if (!id || !a.valid.includes(id) || !ed().sees(raw)) return;
+        if (!id || !a.valid.includes(id) || !ed().spots(raw)) return;
         const it = spot(raw);
         const shots = a.shots[id] || 0;
         const r = M.tokenRadius(it) + 5 * px;
@@ -351,8 +352,10 @@
         c.setLineDash(shots ? [] : [7 * px, 5 * px]);
         c.beginPath(); c.arc(it.x, it.y, r, 0, 7); c.stroke();
         c.setLineDash([]);
-        const far = from ? K.metres(M.cellsBetween(spot(from), it, scene.grid), scene.grid.unit) + ' m' : '';
-        label(c, px, [shots ? '×' + shots : '', far].filter(Boolean).join(' · ') || 'Alvo', it.x, it.y - r);
+        const rise = from ? A.riseTo(scene, spot(from), it) : 0; // o alvo está mais alto ou mais baixo
+        const far = from ? A.text(A.metresTo(scene, M.cellsBetween(spot(from), it, scene.grid), rise)) : '';
+        label(c, px, [shots ? '×' + shots : '', far, A.riseText(rise)].filter(Boolean).join(' · ') || 'Alvo', it.x, it.y - r);
+        if (rise <= -1) label(c, px, 'Ponto mais alto', it.x, it.y - r - 18 * px); // quem mestra decide o que isso vale
       });
     }
     // No celular, com a gaveta fechada e o ícone Combate escolhido

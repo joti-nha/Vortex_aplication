@@ -634,7 +634,7 @@
     return areaFrom((x, y) => has(x, y) || below.some((q) => q.has(x, y)), 0, 0, w, hh);
   }
   // Muda a altura de um andar. O nome dado pelo site acompanha; o que a pessoa escolheu fica
-  const raise = (f, order) => (f.order === order ? f : Object.assign({}, f, { order, name: f.name === autoName(f.order) ? autoName(order) : f.name }));
+  const raise = (f, order) => (f.order === order ? f : Object.assign({}, f, { order, from: undefined, name: f.name === autoName(f.order) ? autoName(order) : f.name })); // from é de onde ele começava no outro lugar
 
   /* Põe em ordem o que foi guardado: todos os andares na mesma moldura, a dos que valem para o mapa inteiro, e as alturas destes sem
      falha, com um Térreo. Andar guardado só no pedaço que tem desenho traz em cut onde ele começa, contando do canto da moldura, como

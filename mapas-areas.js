@@ -8,6 +8,7 @@
      when: 'enter' | 'leave' | 'start' | 'end' (da vez de alguém) | 'round' · who: 'all' | 'heroes' | 'foes' | 'team:cor' · once: uma vez para cada um
      rounds: quantas rodadas dura (sem ele, não acaba), left: quantas faltam, at: a última rodada contada · off: parada
      seen: 'gm' | 'all' | 'entered' (saw: as fichas que já entraram) · on: o token que leva ela junto, ride: onde fica o canto, contando do meio dele
+     low e high: a base e o topo dela, em metros a contar do chão da casa. Sem eles, vale para o andar todo
    E em cada tipo:
      rough: { look } · hazard: { hit: dados, dmg: tipo do dano, tag: condição, turns: rodadas dela } · alarm: { red, lock, fired, shut: portas que ela trancou }
      pass: { to: { f, x, y } ou { map } } · text: { text } · reveal: { open: as casas do mapa que ela abre }
@@ -21,6 +22,7 @@
 
   const M = window.VORTEX_MAPAS_MOTOR;
   const V = window.VORTEX_MAPAS_VISAO;
+  const A = window.VORTEX_MAPAS_ALTURA;
   const ART = window.VORTEX_MAPAS_ARTE;
   const K = window.VORTEX_MAPAS.kit;
   const { ctx, h, ghost, primary, danger, iconButton, drawIcon, row, field, textInput, numberInput, select, segmented, check } = K;
@@ -192,6 +194,9 @@
     };
     const level = (it) => s.order(it.f);
     const keyOf = (token) => token.char || token.id;
+    // Quem passa por cima ou por baixo de uma área com base e topo não está nela
+    const meets = (area, token) => { if (area.low === undefined && area.high === undefined) return true; const over = A.overOf(s.scene(), token); return over + A.EYE > (area.low || 0) && (area.high === undefined || over < area.high); };
+    const within = (area, token) => level(area) === level(token) && holds(area, token) && meets(area, token);
 
     // Um token foi de uma casa a outra: o que ele cruzou. Uma volta muito grande é um salto, e só conta a chegada
     function crossed(a, b) {
@@ -212,12 +217,12 @@
       if (!areas.length && !(s.gm && list().some((it) => seenOf(it) === 'entered'))) return;
       was.forEach((b, id) => {
         const a = old.get(id);
-        if (!a || (String(spot(a)) === String(spot(b)) && a.f === b.f) || (!s.gm && !links.mine(b))) return;
+        if (!a || (String(spot(a)) === String(spot(b)) && a.f === b.f && a.up === b.up) || (!s.gm && !links.mine(b))) return;
         const path = crossed(a, b);
-        const enters = (area) => level(area) === level(b) && !(level(area) === level(a) && holds(area, a)) && (holds(area, b) || path.some(([x, y]) => cellsOf(area).has(x, y)));
+        const enters = (area) => level(area) === level(b) && meets(area, b) && !within(area, a) && (holds(area, b) || path.some(([x, y]) => cellsOf(area).has(x, y)));
         areas.forEach((area) => {
           if (!counts(area, b)) return;
-          if (whenOf(area) === 'enter' ? enters(area) : level(area) === level(a) && holds(area, a) && !(level(area) === level(b) && holds(area, b))) fire(area, b, here.has(id));
+          if (whenOf(area) === 'enter' ? enters(area) : within(area, a) && !within(area, b)) fire(area, b, here.has(id));
         });
         if (s.gm && b.char) remember(list().filter((area) => seenOf(area) === 'entered' && !(area.saw || []).includes(b.char) && enters(area)), b.char);
       });
@@ -301,7 +306,7 @@
       const old = last;
       last = now;
       if (!now || old === undefined || (old && old.round === now.round && old.id === now.id)) return;
-      const inside = (id, when) => { const token = s.scene().items.find((it) => s.camp.keyOf(it) === id); if (token) list(true).filter((a) => whenOf(a) === when && level(a) === level(token) && holds(a, token) && counts(a, token)).forEach((a) => fire(a, token)); };
+      const inside = (id, when) => { const token = s.scene().items.find((it) => s.camp.keyOf(it) === id); if (token) list(true).filter((a) => whenOf(a) === when && within(a, token) && counts(a, token)).forEach((a) => fire(a, token)); };
       if (old && (now.round < old.round || (now.round === old.round && t.list.findIndex((x) => x.id === now.id) < t.list.findIndex((x) => x.id === old.id)))) return; // o mestre voltou um turno
       if (old) inside(old.id, 'end');
       if (old && now.round !== old.round) round(now.round);
@@ -310,7 +315,7 @@
     function round(n) { // n: a rodada do combate; sem ele, uma a mais do que a última
       const { items } = s.scene();
       const tokens = items.filter((it) => it.k === 'token');
-      list(true).filter((a) => whenOf(a) === 'round').forEach((a) => tokens.filter((it) => level(it) === level(a) && holds(a, it) && counts(a, it)).forEach((it) => fire(a, it)));
+      list(true).filter((a) => whenOf(a) === 'round').forEach((a) => tokens.filter((it) => within(a, it) && counts(a, it)).forEach((it) => fire(a, it)));
       const timed = items.filter((it) => it.k === 'area' && it.left && !(n && it.at === n));
       const ops = timed.map((it) => { const left = it.left - (n && it.at && n > it.at ? n - it.at : 1); return s.itemOp(it, left > 0 ? { left, at: n } : null); });
       const over = timed.filter((it, i) => !ops[i].after);
@@ -396,6 +401,12 @@
     }
     // Os times que têm token no mapa, como opções: [valor, nome]
     const teams = () => Array.from(new Map(s.scene().items.filter((q) => q.k === 'token').map((q) => links.who(q)).filter((rec) => rec && rec.color && /^Time /.test(rec.says || '')).map((rec) => ['team:' + rec.color, rec.says])));
+    // Quase sempre uma área vale para o andar todo: a altura fica fechada até alguém mudar
+    function heightForm(it, set) {
+      const el = h('details', 'mp-insidebox', h('summary', '', 'Altura'), ...K.spanForm(it, set, 'O andar todo'));
+      el.open = it.low !== undefined || it.high !== undefined;
+      return el;
+    }
     function form(it, o) { // o: { change }
       const set = (patch) => o.change(patch);
       const type = TYPES[it.t];
@@ -408,6 +419,7 @@
         type.acts && field('Vale para', select(Object.entries(WHO).concat(teams()), it.who || 'all', (who) => set({ who }))),
         type.acts && check('Só uma vez para cada um', it.once, (once) => set({ once: once || undefined, told: undefined })),
         field('Duração em rodadas', numberInput(it.left || 0, 0, 99, 1, (v) => set({ rounds: Math.round(v) || undefined, left: Math.round(v) || undefined, at: undefined })), 'Zero é sem fim.'),
+        it.t !== 'dark' && it.t !== 'rough' && heightForm(it, set),
         it.t !== 'smoke' && it.t !== 'dark' && segmented('Quem vê a área', [['gm', 'Só você'], ['all', 'Todos'], ['entered', 'Quem já entrou']], seenOf(it), (seen) => set({ seen, saw: undefined })),
         tokens.length > 0 && field('Anda com', select([['', 'Ninguém']].concat(tokens.map((q) => [q.id, nameOf(q)])), it.on || '', (id) => set({ on: id || undefined, ride: undefined }))),
         check('Funcionando', !it.off, (v) => set({ off: v ? undefined : true }))

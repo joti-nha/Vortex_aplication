@@ -809,7 +809,7 @@
       const land = landAt(order);
       const { flies, feet } = A.feetOf(scene, it);
       if (!land.ground && !flies) return undefined;
-      return { from: A.standsOf(scene, order, box, land), to: land.ground || new Float32Array(box.w * box.h), max: A.jumpOf((links.who(it) || {}).body || 0).high, z: flies ? feet - land.base : null };
+      return { from: A.standsOf(scene, order, box, land), to: land.ground || new Float32Array(box.w * box.h), max: A.jumpOf(links.body(it), links.gear(it).leap).high, z: flies ? feet - land.base : null };
     }
 
     // As casas de um texto repartidas pela altura do chão que aparece em cada uma, para quem olha daqui: { altura: texto }

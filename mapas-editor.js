@@ -16,6 +16,7 @@
 
   const M = window.VORTEX_MAPAS_MOTOR;
   const B = window.VORTEX_MAPAS_BANCO;
+  const A = window.VORTEX_MAPAS_ALTURA;
   const ART = window.VORTEX_MAPAS_ARTE;
   const R = window.VORTEX_MAPAS_PRONTOS;
   const K = window.VORTEX_MAPAS.kit;
@@ -182,13 +183,13 @@
     const loose = () => unlocked() !== alt;
     const toGrid = (x, y, w, hh) => (loose() ? { x: round(x, PIXEL), y: round(y, PIXEL) } : M.snap(Object.assign({}, scene.grid, { snap: true }), x, y, w, hh));
     const fitted = (it, patch) => K.growTo(it, patch, loose() || scene.grid.type === 'hex' ? [0, 0] : K.alongGrid(it)); // a mudança de tamanho, com a peça ainda alinhada às casas
-    // O que aparece de onde se olha, sem estar todo embaixo de outro andar nem na névoa. Devolve o teste
-    function inSight() {
+    // O que aparece de onde se olha, sem estar todo embaixo de outro andar nem na névoa. Um token precisa estar nítido; com min 1, basta o vulto. Devolve o teste
+    function inSight(min) {
       const all = stack();
       const at = new Map(all.map((f, i) => [f.id, i]));
       const who = eyes();
       return (it) => {
-        if (!at.has(it.f) || (who && ((s.gm && it.hidden && it.k !== 'token') || !fog.sees(it, who, it.k === 'token' ? 2 : 1)))) return false; // de uma peça basta lembrar
+        if (!at.has(it.f) || (who && ((s.gm && it.hidden && it.k !== 'token') || !fog.sees(it, who, it.k === 'token' ? min || 2 : 1)))) return false; // de uma peça basta lembrar
         const above = all.slice(at.get(it.f) + 1);
         if (!above.length) return true;
         const b = M.boundsOf(it);
@@ -368,6 +369,17 @@
       if (f.locked) throw fail(f.name + ' está travado. Destrave na lista de Andares para mexer nele.');
       return f;
     }
+    // Quem voa segue na altura em que está, por cima de um muro ou de um andar mais baixo. Devolve { f, up }, ou null para quem anda no chão
+    function glide(it, to) {
+      if (it.k !== 'token' || !it.up || alone()) return null;
+      const { feet, flies } = A.feetOf(scene, it);
+      const at = flies ? A.perch(scene, feet, Math.floor(to.x), Math.floor(to.y)) : null;
+      return at && { f: at.f.id, up: at.up || undefined };
+    }
+    // Quem mestra leva pelo ar um token para cima de um andar que não aparece daqui
+    const aloft = () => (s.gm ? Array.from(lift.values()).filter((it) => it.k === 'token' && it.up && !stack().some((f) => f.id === it.f)) : []);
+    // O que muda num token que vai daqui para lá, além do lugar: o andar e, voando, a altura
+    const stride = (it, to) => glide(it, to) || { f: floorFor(Object.assign({}, it, to), floorBy(it.f)), up: it.up };
     // As casas em que um andar está à mostra: nenhum outro da mesma altura passa por cima. Devolve o teste
     function reachOf(f) {
       const level = alone() ? [f] : M.stackOf(scene, f.order).filter((q) => q.order === f.order);
@@ -418,11 +430,12 @@
       commit(items.map((it, i) => { const to = Object.assign({}, done[i], { x: done[i].x + cx, y: done[i].y + cy }); to.f = floorFor(to, floorBy(it.f)); return { t: 'item', id: it.id, before: it, after: to }; }));
     }
     let lastPile = ''; // a estrutura em que a pessoa mexeu por último
-    function goFloor(id) {
+    function goFloor(id, quiet) { // quiet: o mapa muda logo em seguida, e o que está escolhido continua
       if (id === floorId || !floorBy(id)) return;
       missing = '';
       floorId = id;
       lastPile = floor().g || lastPile;
+      if (quiet) return;
       selected = new Set();
       settle();
     }
@@ -544,7 +557,7 @@
       const t = K.motion.on() ? instant : undefined;
       const dark = darkNow();
       const seen = who || s.live || main === 'fog' ? fog.frame({ who, gm: !who, order: floor().order, only: alone(), lift }) : {}; // num mapa do perfil, quem mestra só vê a névoa com Visibilidade aberta
-      const next = paintScene(c, who && s.gm ? sentTo(shown, who) : shown, Object.assign({ view, ratio, floorId, only: alone(), gm: !who, dimDark: true, lift, who: links.who, badge: who && s.gm ? undefined : bags.badge, dark, t }, seen, main === 'roofs' && !who && { lids: heights.lids() }));
+      const next = paintScene(c, who && s.gm ? sentTo(shown, who) : shown, Object.assign({ view, ratio, floorId, only: alone(), gm: !who, dimDark: true, lift, who: links.who, badge: who && s.gm ? undefined : bags.badge, dark, t }, seen, !who && { over: aloft().map((it) => ({ it, alpha: 1, rise: A.feetOf(scene, it).feet - A.baseOf(scene, floor()) })) }, main === 'roofs' && !who && { lids: heights.lids() }));
       vis.mirror({ scene: shown, view, ratio, lift, dark, t, sentTo });
       c.setTransform(ratio * view.s, 0, 0, ratio * view.s, ratio * view.x, ratio * view.y);
       const px = 1 / view.s;
@@ -570,6 +583,7 @@
       if (main === 'size') blocks.draw(c, px, accent, wide.matches, hover && cellAt(hover), g, hot);
       if (main === 'fog') vis.draw(c, px, accent, hover, g);
       if (main === 'rise' || main === 'roofs') heights.draw(c, px, main, hover, g);
+      if (main !== 'rise' && (tool === 'measure' || items.some((it) => it.k === 'token'))) heights.tags(c, px, who ? (x, y) => fog.knows(who, floor().order, x, y) > 0 : null); // quem vai andar ou medir vê os metros do relevo
       if (g && g.box) { c.strokeStyle = accent; c.setLineDash([5 * px, 4 * px]); c.strokeRect(g.box.x, g.box.y, g.box.w, g.box.h); c.setLineDash([]); if (g.tag) label(c, px, g.tag, g.box.x + g.box.w / 2, g.box.y); }
       if (hover && !g && !spot) {
         const p = cellAt(hover);
@@ -600,9 +614,20 @@
       if (signals) signals.place(view, w, hh);
       if (fact) placeFact(w, hh);
     }
-    function measure(a, b) {
+    // Um ponto da régua: o token que a pessoa vê ali ou o chão da casa. null se ela não conhece o lugar. order: a altura em que ele está
+    function footAt(p, order) {
+      const it = order === floor().order && tokenAt(p, 0);
+      if (it) return it;
+      const [x, y] = [Math.floor(p.x), Math.floor(p.y)];
+      const f = (!eyes() || fog.knows(eyes(), order, x, y)) && M.landing(scene, x, y, order, true);
+      return f ? { f: f.id, x: p.x, y: p.y } : null;
+    }
+    // A distância entre dois pontos do mapa. Vale a maior das três medidas: num alvo 12 m para o lado e 4 m acima, são 12 m
+    function measure(a, b, order) {
       const cells = M.cellsBetween(a, b, scene.grid);
-      return ctx.plural(cells, 'casa', 'casas') + ' · ' + K.metres(cells, scene.grid.unit) + ' m';
+      const [from, to] = [a, b].map((p) => footAt(p, order === undefined ? floor().order : order));
+      const rise = from && to ? A.riseTo(scene, from, to) : 0;
+      return [ctx.plural(cells, 'casa', 'casas'), A.text(A.metresTo(scene, cells, rise)), A.riseText(rise)].filter(Boolean).join(' · ');
     }
     function label(c, px, text, x, y, align) {
       c.save();
@@ -806,14 +831,18 @@
       const [x, y] = [a.x < b.x ? clamp(at.x + at.cols / 2, a.x, b.x) : center().x, clamp(at.y, a.y, b.y)];
       lines.reverse().forEach((text, n) => label(c, px, text, x, y - n * 20 * px));
     }
+    // As peças repartidas entre as que estão em certas casas e as que não estão. Uma marca se parte na borda. Devolve [dentro, fora]
+    function piecesIn(items, has) {
+      const parts = items.map((it) => (K.isMark(it) ? K.partMark(it, has) : has(...spotOf(it)) ? [it, null] : [null, it]));
+      return [0, 1].map((i) => parts.map((q) => q[i]).filter(Boolean));
+    }
     // O andar de entrada é pintado no escolhido; os outros viram uma estrutura, só do pedaço que o lugar ocupa
     function placeBuild() {
-      const sc = inTow();
+      const sc = Object.assign({}, inTow(), { items: A.regroup(inTow().items, B.newId) });
       const at = buildSpot();
       const here = usable(at.here);
       const inside = reachOf(here);
       const { cols, rows } = M.sizeOf(here);
-      const cell = (it) => [Math.floor(it.x), Math.floor(it.y)];
       let z = topZ();
       const picture = (f) => { // a imagem de fundo dele, já no lugar
         if (!f.bg) return null;
@@ -823,19 +852,19 @@
       const lay = (f) => { // um andar dele, já na moldura e na altura certas
         const part = M.reframe({ rows: f.rows, items: sc.items.filter((it) => it.f === f.id) }, cols, rows, at.x, at.y);
         return {
-          f: M.raise(Object.assign({ name: f.name, order: f.order, rows: part.rows }, picture(f)), here.order + f.order),
+          f: M.raise(Object.assign({ name: f.name, order: f.order, rows: part.rows, tall: f.tall }, picture(f)), here.order + f.order),
           items: part.items.map((it) => Object.assign(it, { id: B.newId(), l: layerFor(it.k), z: z++, by: s.me }))
         };
       };
       const entry = M.ground(sc);
       const low = lay(entry);
       const takes = (x, y) => inside(x, y) && M.covers(sc, entry, x - at.x, y - at.y); // aqui ele fica no lugar do que havia
-      const enters = low.items.filter((it) => inside(...cell(it))).map((it) => Object.assign(it, { f: here.id }));
+      const enters = piecesIn(low.items, inside)[0].map((it) => Object.assign({}, it, { f: here.id }));
       const lands = () => { for (let y = at.y; y < at.y + at.rows; y++) for (let x = at.x; x < at.x + at.cols; x++) if (takes(x, y)) return true; return false; };
       if (!enters.length && !lands()) throw fail(here.g ? onlyIn(here) : 'Ali o lugar fica todo fora do espaço de trabalho.');
       let st = {
         floors: scene.floors.map((f) => (f === here ? Object.assign({}, f, { rows: M.within(f.rows, low.f.rows, takes) }, f.bg ? null : picture(entry)) : f)),
-        items: scene.items.filter((it) => it.f !== here.id || it.k === 'token' || !takes(...cell(it))).concat(enters),
+        items: scene.items.filter((it) => it.f !== here.id || it.k === 'token').concat(piecesIn(scene.items.filter((it) => it.f === here.id && it.k !== 'token'), takes)[1], enters),
         groups: scene.groups, shown: scene.shown, sources: M.sourcesOf(scene.sources, sc.sources)
       };
       const whole = sc.floors.filter((f) => !f.g && f !== entry);
@@ -911,12 +940,13 @@
       const seenB = inSight();
       return M.sortedItems(scene, peers().map((f) => f.id)).reverse().find((it) => bags.usable(it) && M.hits(it, p.x, p.y, reach / view.s) && seenB(it));
     }
-    // Qualquer token à vista, de quem for: o alvo de um ataque
+    // Qualquer token à vista, de quem for, até um vulto ou alguém noutro andar: o alvo de um ataque
     function tokenAt(p, reach) {
       const far = (it) => Math.hypot(it.x - p.x, it.y - p.y) - M.tokenRadius(it);
-      const seenB = inSight();
-      return scene.items.filter((it) => it.k === 'token' && far(it) * view.s <= reach && seenB(it)).sort((a, b) => far(a) - far(b))[0];
+      const seenB = inSight(1);
+      return scene.items.filter((it) => it.k === 'token' && far(it) * view.s <= reach && (seenB(it) || across(it))).sort((a, b) => far(a) - far(b))[0];
     }
+    const across = (it) => Boolean(eyes()) && fog.across(eyes(), floor().order).includes(it); // alguém que se vê noutro andar
     const screenPoint = (ev) => { const r = canvas.getBoundingClientRect(); return { x: ev.clientX - r.left, y: ev.clientY - r.top }; };
     const boxOf = (a, b) => ({ x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), w: Math.abs(a.x - b.x), h: Math.abs(a.y - b.y) });
     const cellsBox = (a, b) => { const q = boxOf(a, b); return { x: q.x, y: q.y, w: q.w + 1, h: q.h + 1 }; };
@@ -1194,7 +1224,7 @@
     function walk(it, dx, dy) {
       const cells = it.k === 'area' ? Math.round : (v) => v;
       const to = Object.assign({}, it, { x: cells(it.x + dx), y: cells(it.y + dy) }, (it.look || (it.k === 'token' && it.eye && it.eye.span)) && Math.hypot(dx, dy) > 0.3 && { rot: M.facing(dx, dy) });
-      return Object.assign(to, { f: floorFor(to, floorBy(it.f)) });
+      return Object.assign(to, stride(it, to));
     }
     function moveItems(g, p) {
       if (!lift.size && Math.hypot(p.x - g.a.x, p.y - g.a.y) * view.s < 4) return; // toque tremido não é arrasto
@@ -1222,7 +1252,7 @@
       const at = fog.reach(it, to);
       if (at === to) return patch;
       if (!at) { ctx.toast('Há uma parede no caminho.'); return null; }
-      return Object.assign({}, patch, at, { f: floorFor(Object.assign({}, it, at), floorBy(it.f)) });
+      return Object.assign({}, patch, at, stride(it, at));
     }
     function moveHandle(g, p) {
       if (!lift.size && Math.hypot(p.x - g.start.x, p.y - g.start.y) * view.s < 3) return; // um toque na alça não é arrasto
@@ -1231,11 +1261,13 @@
     // Acabou o arrasto: grava só o que ele mudou, sem pisar no que outra pessoa editou. items: como estavam antes; more: o que vai junto
     function land(items, more) {
       const moved = new Map(lift);
+      const [flown] = aloft();
       lift.clear();
+      if (flown) goFloor(flown.f, true); // a vista vai junto
       commit((more || []).concat(items.filter((it) => moved.has(it.id) && itemNow(it)).map((it) => {
         const m = moved.get(it.id);
         const patch = {};
-        ['x', 'y', 'w', 'h', 'r', 'rot', 'size', 'scale', 'keep', 'f'].forEach((k) => { if (m[k] !== it[k]) patch[k] = m[k]; });
+        ['x', 'y', 'w', 'h', 'r', 'rot', 'size', 'scale', 'keep', 'f', 'up'].forEach((k) => { if (m[k] !== it[k]) patch[k] = m[k]; });
         return itemOp(itemNow(it), reached(itemNow(it), patch) || {});
       })));
     }
@@ -1662,7 +1694,8 @@
         one && (hit.k === 'light' || (d && d.light) || hit.plug) && menuItem(hit.plug ? (hit.off ? 'Ligar ' : 'Desligar ') + hit.plug : hit.off ? 'Acender' : 'Apagar a luz', () => flick(itemNow(hit))),
         items.some(turns) && menuItem(hit.k === 'token' && one ? 'Virar' : 'Girar 90°', () => turnSelected(1, false)),
         items.some(turns) && !(one && K.resizes(hit)) && menuItem('Espelhar', () => turnSelected(0, true)),
-        one && turns(hit) && K.resizes(hit) && more('Direção', () => openTurn(again)),
+        one && turns(hit) && K.resizes(hit) && more('Direção', () => openForm(again, 'Direção', K.turnForm)),
+        one && hit.k === 'token' && heights.mayFly(hit) && more('Altura', () => openForm(again, 'Altura', heights.form)),
         items.some(K.resizes) && (s.gm || scene.grid.snap) && looseItem(),
         menuItem('Duplicar', () => copies(chosen(), 1)),
         menuItem('Copiar', copySelected),
@@ -1689,10 +1722,10 @@
     }
     const layerActs = (goBack) => (chosen().length ? [backTo(goBack, 'Camadas'), ...pile.view(chosen(), () => openLayers(goBack))] : []); // em cima ou embaixo de quê
     const openLayers = (goBack) => fillMenu(layerActs(goBack), chosen());
-    function openTurn(goBack) {
+    function openForm(goBack, name, form) { // form(peça, o): o mesmo do painel
       const [one] = chosen();
-      const tools = one && Object.assign(formTools(one), { change(patch) { change([one], patch); K.soon(() => openTurn(goBack)); } });
-      fillMenu(one ? [backTo(goBack, 'Direção'), ...K.turnForm(one, tools)] : [], chosen());
+      const tools = one && Object.assign(formTools(one), { change(patch) { change([one], patch); K.soon(() => openForm(goBack, name, form)); } });
+      fillMenu(one ? [backTo(goBack, name), ...form(one, tools)] : [], chosen());
     }
     /* Tamanho com um toque só. Várias de uma vez, só se todas contam do mesmo jeito: em casas (tokens e imagens) ou em vezes (as do Acervo).
        set(i): o que fazer com a escolha, um número da lista do K.sizesOf */
@@ -2196,7 +2229,7 @@
       return [
         h('h3', 'mp-sub', 'Quem joga'),
         h('div', 'mp-checks', check('Abre portas e recipientes e pega itens do chão', now.use, (use) => set({ use })), check('Só o que está ao lado do próprio token', now.near, (near) => set({ near })),
-          s.camp && check('Em combate, anda só na própria vez', Boolean(now.turn), (turn) => set({ turn })))
+          check('Muda a altura do próprio token, para voar', Boolean(now.fly), (fly) => set({ fly })), s.camp && check('Em combate, anda só na própria vez', Boolean(now.turn), (turn) => set({ turn })))
       ];
     }
     const rollRow = (r, tag) => h(tag, 'mp-roll' + (r.flag ? ' mp-roll--' + r.flag : ''), h('b', 'mp-roll__total', r.act ? '✓' : String(r.total)), h('span', 'mp-roll__text', h('strong', '', [r.who || r.by, r.label].filter(Boolean).join(': ')), h('small', '', (r.who ? r.by + ' · ' : '') + r.detail)));
@@ -2233,10 +2266,10 @@
         const parts = pile ? all.filter((f) => f.g === pile.id || (order === base && !f.g)) : M.stackOf(scene, order).filter((f) => f.order === order);
         if (!parts.length) return null;
         const seenB = (it, x, y) => inside(x, y) && !parts.slice(parts.findIndex((f) => f.id === it.f) + 1).some((f) => M.covers(scene, f, x, y));
-        const items = M.sortedItems(cut, parts.map((f) => f.id)).filter((it) => it.k !== 'token' && !K.MARKS.includes(it.t) && seenB(it, ...spotOf(it)));
+        const items = M.sortedItems(cut, parts.map((f) => f.id)).filter((it) => it.k !== 'token' && !K.MARKS.includes(it.t)).flatMap((it) => piecesIn([it], (x, y) => seenB(it, x, y))[0]);
         const got = M.reframe({ rows: M.within(M.emptyRows(cols, rows), M.overlay(parts.map((f) => f.rows)), inside), items }, area.w, area.h, -area.x, -area.y);
         const { name } = M.raise(parts[0], order - base);
-        return { name, level: order - base, rows: got.rows, items: got.items.map((x) => M.slimItem(x, ['id', 'f', 'l', 'z', 'by', 'hidden', 'on', 'ride', 'to', 'fired', 'shut', 'saw', 'told', 'wait'])) };
+        return { name, level: order - base, tall: parts[0].tall, rows: got.rows, items: got.items.map((x) => M.slimItem(x, ['id', 'f', 'l', 'z', 'by', 'hidden', 'on', 'ride', 'to', 'fired', 'shut', 'saw', 'told', 'wait'])) };
       }).filter((f) => f && (!f.level || f.items.length || M.paintedIn(f.rows))).sort((a, b) => Boolean(a.level) - Boolean(b.level)); // o de entrada vem primeiro
       if (!floors.some((f) => f.items.length || M.paintedIn(f.rows))) throw fail('Essa parte do mapa está vazia.');
       const data = { dark: scene.dark, back: scene.back || '', floors, sources: scene.sources };
@@ -2301,7 +2334,7 @@
       const next = {
         floors: far.floors.map((f) => Object.assign({}, f, { id: ids.get(f.id), ox: floor().ox, oy: floor().oy }, f.g && { g: piles.get(f.g) })),
         groups: far.groups.map((g) => Object.assign({}, g, { id: piles.get(g.id) })),
-        items: far.items.map((it) => Object.assign({}, it, { id: now.get(it.id), f: ids.get(it.f), by: s.me }, it.k !== 'token' && tied(it)))
+        items: A.regroup(far.items.map((it) => Object.assign({}, it, { id: now.get(it.id), f: ids.get(it.f), by: s.me }, it.k !== 'token' && tied(it))), B.newId)
       };
       const entry = ids.get(K.mainFloor(from).id);
       if (v.mode === 'swap') save(Object.assign(next, { layers: from.layers, dark: from.dark, back: from.back || '', grid: far.grid, blocks: far.blocks, shown: entry, sources: M.sourcesOf(from.sources), credit: from.credit, fog: from.fog }), [fog.cutOp([0, 0, M.SPACE, M.SPACE].join())]);
@@ -2399,6 +2432,7 @@
       scene: () => scene,
       change,
       sees: (it) => s.gm || !eyes() || fog.sees(it, eyes()), // quem joga vê esta peça agora
+      spots: (it) => s.gm || !eyes() || fog.sees(it, eyes(), 1) || across(it), // ou, de um token, ao menos o vulto
       turned: () => areas.turn(), // a vez passou, ou a rodada
       drop(it) { if (itemNow(it)) commit([itemOp(itemNow(it), null)], true); }, // o token foi para outro mapa
       flash(it, bring) { // bring: se a peça está fora da vista, a tela vai até ela

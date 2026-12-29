@@ -12,6 +12,7 @@
 
   const M = window.VORTEX_MAPAS_MOTOR;
   const B = window.VORTEX_MAPAS_BANCO;
+  const V = window.VORTEX_MAPAS_VISAO;
   const K = window.VORTEX_MAPAS.kit;
   const { ctx, h, icon, button, iconButton, ghost, primary, danger, field, group, row, check, segmented, slider, tiles, numberInput, textInput, colorInput, swatches, select, fail } = K;
 
@@ -114,8 +115,9 @@
   const iconThumb = (name) => h('span', 'mp-thumb', icon(name));
 
   /* ---------- 2. REGRAS E LUZES ----------
-     Uma regra diz o que passa por uma parede: { kind: o tipo dela, move, sight, light, shot, way, hp }. true barra, 0 passa, um número ainda deixa
-     ver ou clarear tantas casas, e 'cover' é tiro com cobertura. way: por onde a visão passa quando ela só barra de um lado */
+     Uma regra diz o que passa por uma parede: { kind: o tipo dela, move, sight, light, shot, sound, way, low, high, hp }. true barra, 0 passa, um número
+     ainda deixa ver ou clarear tantas casas, e 'cover' é tiro com cobertura. way: por onde a visão passa quando ela só barra de um lado. sound: o quanto
+     ela segura o som, V.STOP ou V.MUFFLE. low e high: a base e o topo dela, em metros a contar do chão da casa */
   const WALLS = {
     solid: { name: 'Sólida', mat: 'A', rule: { move: true, sight: true, light: true, shot: true } },
     glass: { name: 'Vidro', mat: 'G', rule: { move: true, sight: 0, light: 0, shot: true } },
@@ -126,7 +128,7 @@
     woods: { name: 'Mata fechada', mat: 'L', rule: { move: 0, sight: 2, light: 2, shot: 'cover' } },
     unseen: { name: 'Invisível', rule: { move: true, sight: 0, light: 0, shot: 0 } }
   };
-  const LINES = ['kind', 'move', 'sight', 'light', 'shot', 'way', 'hp']; // sempre nesta ordem: regras iguais viram o mesmo texto
+  const LINES = ['kind', 'move', 'sight', 'light', 'shot', 'sound', 'way', 'low', 'high', 'hp']; // sempre nesta ordem: regras iguais viram o mesmo texto
   const ruled = (rule, patch) => { const next = Object.assign({}, rule, patch); return Object.fromEntries(LINES.filter((k) => next[k] !== undefined).map((k) => [k, next[k]])); };
   const ruleOf = (kind) => ruled({ kind }, WALLS[kind].rule);
   const ARROWS = [['', 'Não'], [0, 'right'], [1, 'down'], [2, 'left'], [3, 'up']];
@@ -154,6 +156,8 @@
       rule.sight === true && segmented('Dá para ver por um lado só', sides, rule.way === undefined ? '' : rule.way, (v) => put({ way: v === '' ? undefined : v })),
       ...through('light', 'Luz', 'Casas que a luz ainda alcança'),
       segmented('Tiro', [[true, 'Barra'], ['cover', 'Dá cobertura'], [0, 'Passa']], rule.shot || 0, (shot) => put({ shot })),
+      segmented('Som', [[V.STOP, 'Barra'], [V.MUFFLE, 'Abafa'], [0, 'Passa']], V.soundOf(rule, {}), (sound) => put({ sound })),
+      ...K.spanForm(rule, put),
       field('Resistência em PV', numberInput(rule.hp || 0, 0, 999, 1, (v) => put({ hp: Math.round(v) || undefined })), 'Uma anotação para você. Zero é sem resistência marcada.')
     ];
   }
