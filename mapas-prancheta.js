@@ -169,7 +169,7 @@
   function compose(def, o) {
     const list = def.make ? def.make(o.make) : def.floors;
     const floors = [];
-    list.forEach(([name, draw, level], n) => {
+    list.forEach(([name, draw, level, tall], n) => {
       if (o.floors && o.floors[n] === false) return;
       const p = draw();
       if (o.state === 'abandonada') abandon(p, n + 1); else if (o.state === 'alerta') alarm(p);
@@ -184,7 +184,7 @@
         return o.furniture === 'vazia' ? false : o.furniture === 'cobertura' ? d.up >= 2 && (d.grp === 'cobertura' || d.tall || it.w * it.h >= 2) : true;
       });
       const t = turned({ g: p.g, items, names: p.names }, o.turn || 0, o.flip);
-      floors.push(Object.assign({ name, level: level === undefined ? n : level }, t.done()));
+      floors.push(Object.assign({ name, level: level === undefined ? n : level }, tall && { tall }, t.done()));
     });
     return { floors, dark: o.state === 'abandonada' ? 0.62 : o.state === 'alerta' ? Math.min(0.85, (def.dark || 0.4) + 0.12) : def.dark || 0, back: def.back, sources: def.sources || [(def.make ? 'gen/' : 'example/') + def.id] };
   }

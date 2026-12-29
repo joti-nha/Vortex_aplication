@@ -24,7 +24,8 @@
   /* ---------- 1. LIGAÇÃO ----------
      s: { camp: a campanha, quando o mapa é de uma, change(itens, mudança), changed(): alguma ficha mudou }.
      who(token) devolve o que a ficha dele diz, ou null para um token avulso:
-       { sheet, name, img, layers, bars, def, note, move, tags, marks, state, down, gone, ... }. Também é o que o pintor usa. */
+       { sheet, name, img, layers, bars, def, note, move, body, gear, tags, marks, state, down, gone, ... }. Também é o que o pintor usa.
+     body: o Corpo; gear: o que a ficha leva para o mapa (mapGear, no app.js) */
   function createLinks(s) {
     const { camp } = s;
     const sheets = new Map(); // id da ficha: { doc, view, busy, late, by, timer, stop }
@@ -63,7 +64,7 @@
       if (view && !view.gone) {
         const def = S.tagsDef(tags, view.def, view.def);
         const state = S.state(view.layers);
-        rec = { sheet: view.sheet, name: view.name, img: view.img, species: view.species, layers: view.layers, bars: barsOf(view.layers), def: def.def, note: def.note, move: view.move, tests: view.tests, state: STATE[state], down: Boolean(state) };
+        rec = { sheet: view.sheet, name: view.name, img: view.img, species: view.species, layers: view.layers, bars: barsOf(view.layers), def: def.def, note: def.note, move: view.move, body: view.body, gear: view.gear, tests: view.tests, state: STATE[state], down: Boolean(state) };
       } else if (tags.length || view) rec = { gone: Boolean(view) };
       if (rec) Object.assign(rec, { tags, marks: tags.map((t) => shortOf(t.n)) });
       seen.set(it, { view, rec });
@@ -106,7 +107,10 @@
     }
     const setTags = (it, list) => (camp && camp.has(it) ? camp.setTags(it, list) : s.change([it], { tags: list.length ? list : undefined }));
 
-    return { camp, follow, who, bump, hurt, setTags, mine: (it) => Boolean(it.char && S.mine(it.char)), destroy() { sheets.forEach((x, id) => leave(id, x)); } };
+    const body = (it) => { const { body: v } = who(it) || {}; return v === undefined ? num((it.attrs || {}).corpo) : v; }; // um token avulso guarda o próprio Corpo
+    const gear = (it) => (who(it) || {}).gear || {};
+
+    return { camp, follow, who, body, gear, bump, hurt, setTags, mine: (it) => Boolean(it.char && S.mine(it.char)), destroy() { sheets.forEach((x, id) => leave(id, x)); } };
   }
 
   /* ---------- 2. LIGAR E DESLIGAR ---------- */

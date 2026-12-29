@@ -9,6 +9,7 @@
      mapas-arte.js, mapas-pecas.js, mapas-tokens.js   pixel art
      mapas-terreno.js                chão e paredes que mudam de forma conforme os vizinhos
      mapas-encaixe.js                peças que se ligam às vizinhas, à parede e ao terreno
+     mapas-altura.js                 as medidas de andares, casas, peças e tokens, e o desenho do relevo e do teto
      mapas-prancheta.js              como se monta um lugar
      mapas-geradores.js              os lugares de Prontos, sorteados na medida pedida
      mapas-prontos.js, mapas-construcoes.js   os exemplos de Salvos
@@ -31,6 +32,9 @@
      mapas-areas.js                  fumaça, escuridão, perigo, alarme, passagem e texto em casas do mapa
      mapas-pinceis.js                as formas que se marcam no mapa: a névoa, uma área, a regra de uma parede
      mapas-visibilidade.js           o painel Visibilidade, as regras das paredes e das portas e o Ver como
+     mapas-relevo.js                 o painel Altura: o relevo, os tetos, o pé-direito dos andares e a altura de cada peça
+     mapas-escadas.js                escada, elevador, escotilha e buraco, que levam um token a outra altura; a queda, o salto e o empurrão
+     mapas-sentidos.js               os radares, o barulho, quem se esconde, a lanterna e o nome que os outros leem
      mapas-editor.js                 editor
    De mapas-busca.js em diante, todos usam as peças de tela daqui por VORTEX_MAPAS.kit.
    Índice: 1 Peças de tela · 2 Formulários · 3 Início · 4 Biblioteca e packs
@@ -42,7 +46,7 @@
   const M = window.VORTEX_MAPAS_MOTOR;
   const B = window.VORTEX_MAPAS_BANCO;
   const { clamp } = M;
-  const PARTS = ['mapas-arte.js', 'mapas-terreno.js', 'mapas-pecas.js', 'mapas-encaixe.js', 'mapas-tokens.js', 'mapas-prancheta.js', 'mapas-geradores.js', 'mapas-prontos.js', 'mapas-construcoes.js', 'mapas-busca.js', 'mapas-medidas.js', 'mapas-andares.js', 'mapas-blocos.js', 'mapas-camadas.js', 'mapas-alcas.js', 'mapas-imagens.js', 'mapas-novo.js', 'mapas-publicados.js', 'mapas-mesa.js', 'mapas-campanha.js', 'mapas-fichas.js', 'mapas-recipientes.js', 'mapas-sinais.js', 'mapas-visao.js', 'mapas-nevoa.js', 'mapas-areas.js', 'mapas-pinceis.js', 'mapas-visibilidade.js', 'mapas-editor.js'];
+  const PARTS = ['mapas-arte.js', 'mapas-terreno.js', 'mapas-pecas.js', 'mapas-encaixe.js', 'mapas-tokens.js', 'mapas-altura.js', 'mapas-prancheta.js', 'mapas-geradores.js', 'mapas-prontos.js', 'mapas-construcoes.js', 'mapas-busca.js', 'mapas-medidas.js', 'mapas-andares.js', 'mapas-blocos.js', 'mapas-camadas.js', 'mapas-alcas.js', 'mapas-imagens.js', 'mapas-novo.js', 'mapas-publicados.js', 'mapas-mesa.js', 'mapas-campanha.js', 'mapas-fichas.js', 'mapas-recipientes.js', 'mapas-sinais.js', 'mapas-visao.js', 'mapas-nevoa.js', 'mapas-areas.js', 'mapas-pinceis.js', 'mapas-visibilidade.js', 'mapas-relevo.js', 'mapas-escadas.js', 'mapas-sentidos.js', 'mapas-editor.js'];
   const VERSION = document.currentScript.src.split('?')[1] || ''; // o mesmo ?v= da página
   let ctx = null; // utilitários do site
   let h = null;
@@ -92,7 +96,9 @@
     top: 'M5 4.5h14M12 20V8.5M7 13l5-5 5 5', bottom: 'M5 19.5h14M12 4v11.5M7 11l5 5 5-5', grip: 'M4 8h16M4 12h16M4 16h16', outline: 'M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5M8.5 8.5h7v7h-7z', merge: 'M12 3v9M8.5 8.5L12 12l3.5-3.5M4 16h16M4 20h16', clear: 'M8 20h12M5.5 14.5l9-9 5 5L11 19H8.5l-3-3a1 1 0 0 1 0-1.5zM10 10l5 5',
     fog: 'M7 16.5a4 4 0 0 1-.4-8 5.5 5.5 0 0 1 10.6 1.2 3.4 3.4 0 0 1-.2 6.8zM5 20.5h8M16 20.5h3', moon: 'M19.5 14.2A8 8 0 1 1 9.8 4.5a6.3 6.3 0 0 0 9.7 9.7z', sun: 'M12 8a4 4 0 1 0 .01 0zM12 2.5V5M12 19v2.5M2.5 12H5M19 12h2.5M5.3 5.3l1.8 1.8M16.9 16.9l1.8 1.8M18.7 5.3l-1.8 1.8M7.1 16.9l-1.8 1.8', ban: 'M12 3.5a8.5 8.5 0 1 0 .01 0zM6 6l12 12',
     zone: 'M4 8V4h4M16 4h4v4M20 16v4h-4M8 20H4v-4M12 8a4 4 0 1 0 .01 0z', cone: 'M4 12L18 5a8.5 8.5 0 0 1 0 14z', lasso: 'M12 4.5c5 0 8.5 2.2 8.5 5s-3.5 5-8.5 5-8.5-2.2-8.5-5 3.5-5 8.5-5zM8 14.1c-1.5.9-1.5 2.9.2 3.4 1.6.4 2.6 1.4 1.8 3.4', bell: 'M6 16.5V11a6 6 0 0 1 12 0v5.5l1.5 2h-15zM10 21.5h4',
-    flame: 'M12 3c.6 3.2 5 5.2 5 10a5 5 0 0 1-10 0c0-2 1-3.2 2-4.2.3 1.4 1 2 1.6 2.2C10.2 8 10.6 5 12 3z', rough: 'M3 17l3.5-5 3 3L13 8l3.5 6 2-2.5L21 17zM3 20.5h18', exit: 'M13 4h6v16h-6M3 12h11M10.5 8.5L14 12l-3.5 3.5', text: 'M5 5h14v11h-9l-4 4v-4H5zM8.5 9h7M8.5 12h5', camera: 'M3 8h11v8H3zM14 11l6-3v8l-6-3', key: 'M8 10.5a4 4 0 1 0 .01 0zM11.5 14.5L20 14.5M17 14.5v3.5M20 14.5v2.5', split: 'M4 5h16v14H4zM12 5v14'
+    flame: 'M12 3c.6 3.2 5 5.2 5 10a5 5 0 0 1-10 0c0-2 1-3.2 2-4.2.3 1.4 1 2 1.6 2.2C10.2 8 10.6 5 12 3z', rough: 'M3 17l3.5-5 3 3L13 8l3.5 6 2-2.5L21 17zM3 20.5h18', exit: 'M13 4h6v16h-6M3 12h11M10.5 8.5L14 12l-3.5 3.5', text: 'M5 5h14v11h-9l-4 4v-4H5zM8.5 9h7M8.5 12h5', camera: 'M3 8h11v8H3zM14 11l6-3v8l-6-3', key: 'M8 10.5a4 4 0 1 0 .01 0zM11.5 14.5L20 14.5M17 14.5v3.5M20 14.5v2.5', split: 'M4 5h16v14H4zM12 5v14',
+    height: 'M4 20.5h16M9 20.5v-8h11v8M5 16V4.5M2.8 6.8L5 4.5l2.2 2.3', roof: 'M2.5 12L12 4.5 21.5 12M5.5 10v9.5h13V10', jump: 'M4 19c0-8 4-12 8-12s6 3 7 8M15.5 12l3.5 3.5 2.5-4M3 19h3',
+    radar: 'M12 12l6-6M12 3.5a8.5 8.5 0 1 0 8.5 8.5M12 7.5a4.5 4.5 0 1 0 4.5 4.5M12 12h.01', sound: 'M4 10v4h3.5L12 18V6L7.5 10zM15.5 9.5a3.6 3.6 0 0 1 0 5M18 7a7 7 0 0 1 0 10', torch: 'M8 7.5h8v2.6l-1.8 3v6.4a1.5 1.5 0 0 1-1.5 1.5h-1.4a1.5 1.5 0 0 1-1.5-1.5v-6.4L8 10.1zM8 10h8M12 14.5v1.8M12 4.5V2.5M7.6 5L6.3 3.5M16.4 5l1.3-1.5'
   };
   const strokes = new Map(); // os mesmos ícones, desenhados no mapa
   function drawIcon(c, name, x, y, size, color) {
@@ -399,7 +405,9 @@
      o: change(patch) grava (patch pode ser uma função do item atual); preview(patch) só mostra; roll(resultado) publica um teste.
      Só no editor: links, a ligação dos tokens com as fichas (mapas-fichas.js), link(token, mudança), que liga um deles,
      bags, os objetos que guardam itens (mapas-recipientes.js), buttons(token): outras ações de um token ligado,
-     camp: o que a campanha põe no painel de um token (mapas-campanha.js), e fit e unit, para mudar o tamanho (mapas-alcas.js) */
+     camp: o que a campanha põe no painel de um token (mapas-campanha.js), fit e unit, para mudar o tamanho (mapas-alcas.js), heights, a altura
+     dela (mapas-relevo.js), stairs, as escadas e o que um token faz com elas (mapas-escadas.js), e senses, os radares e o resto da percepção
+     (mapas-sentidos.js) */
   function itemForm(it, o) {
     // Item ou criatura que veio da Oficina: a janela de detalhes de lá abre aqui mesmo
     const source = (id, label) => row(ghost(label, async () => { const e = await ctx.search.entry(id); if (!e) throw fail('Não está mais na Oficina.'); ctx.search.open(e); }));
@@ -433,13 +441,17 @@
       ];
       const rec = o.links && o.links.who(it);
       const own = o.links && (it.char || (it.foe && rec && !rec.gone)); // os números são os da ficha ou os da arena
+      const moves = (o.stairs ? o.stairs.acts(it) : []).concat(o.senses ? o.senses.tools(it).map((x) => [x.text, x.fn]) : []);
       return [
         ...(own ? kit.sheetForm(it, o).concat(o.camp || []) : (o.camp || []).concat([field('Nome', textInput(it.name, (v) => o.change({ name: v }))), o.links && row(ghost('Ligar a uma ficha', () => kit.linkTo(it, o)))])),
         own && h('h3', 'mp-sub', 'No mapa'),
         row(field('Tipo', select(B.CATEGORIES.map((c) => [c, c]), it.cat || 'Aliado', (v) => o.change((now) => Object.assign({ cat: v }, Object.values(B.TEAM).includes(now.color) && { color: B.TEAM[v] })))), field('Cor', colorInput(it.color || '#2b7896', (v) => o.change({ color: v })))),
         ...kit.sizeForm(it, o),
+        ...(o.heights ? o.heights.form(it, o) : []),
+        moves.length > 0 && row(...moves.map(([text, fn]) => ghost(text, fn))),
         ...face,
         ...(o.vis ? o.vis.eyeForm(it, o) : []),
+        ...(o.senses ? o.senses.form(it, o) : []),
         it.char && !own && row(ghost('Abrir a ficha', () => window.open('#/character/' + encodeURIComponent(it.char), '_blank'))),
         it.creature && (/^c:/.test(it.creature) ? row(ghost('Abrir a ficha', () => window.open('#/character/' + encodeURIComponent(it.creature.slice(2)), '_blank'))) : source(it.creature, 'Ver a criatura'))
       ].concat(own ? [] : [
@@ -483,6 +495,7 @@
           def.grow && field('Largura', numberInput(it.w, 1, 8, 1, (v) => o.change({ w: Math.round(v) }))),
           row(ghost('Girar 90°', () => o.change((now) => ({ rot: ((now.rot || 0) + 90) % 360 }))), ghost('Espelhar', () => o.change((now) => ({ flip: !now.flip }))))
         ]),
+        ...(o.stairs ? o.stairs.form(it, o) : []),
         ...(o.vis ? o.vis.doorForm(it, o) : [])
       ].filter(Boolean);
     }
@@ -491,6 +504,7 @@
         name,
         def.tints && group('Cor', swatches(def.tints, it.tint, (v) => o.change({ tint: v }))),
         ...kit.sizeForm(it, o),
+        ...(o.heights ? o.heights.form(it, o) : []),
         h('p', 'field__hint', ...kit.search.ruled(kit.search.tells(it))),
         ...kit.turnForm(it, o),
         def.light && check('Aceso', !it.off, (v) => o.change({ off: !v })),
@@ -508,6 +522,7 @@
         !it.img && field('Emoji', textInput(it.emoji, (v) => o.change({ emoji: v || '📦' }), { max: 12 }), 'Aparece enquanto o objeto não tem imagem.'),
         imageRow(768),
         ...kit.sizeForm(it, o),
+        ...(o.heights ? o.heights.form(it, o) : []),
         ...kit.turnForm(it, o),
         ...(o.vis ? o.vis.lampForm(it, o).concat(o.vis.eyeForm(it, o)) : []),
         ...(o.bags ? o.bags.form(it) : [])

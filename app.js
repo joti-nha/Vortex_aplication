@@ -2441,13 +2441,15 @@ const FIREBASE_CONFIG = {
   }
 
   // Rolagem feita a partir da campanha, em nome de um personagem seu
+  /* r.event: o que a rolagem fez, para o mapa da campanha continuar (mapas-editor.js): { kind: 'push', by, to, m: metros }, { kind: 'attack', by, loud, hush },
+     { kind: 'hide', by, n } ou { kind: 'seek', by, n }. by e to são de quem está na arena */
   async function campaignRoll(m, r) {
     if (r.expr !== 'ação') play('dice');
     try {
-      await db.addRoll(currentCamp.id, {
+      await db.addRoll(currentCamp.id, Object.assign({
         characterId: m.characterId, characterName: m.name, characterType: m.type,
         expr: r.expr, label: r.label, detail: r.detail, total: r.total, flag: r.flag
-      });
+      }, r.event && { event: r.event }));
     } catch (err) { toast(errorMessage(err)); }
   }
 
@@ -2968,6 +2970,20 @@ const FIREBASE_CONFIG = {
   fitBar();
 
   /* ---------- Mapas (mapas.js) ---------- */
+  /* O que uma ficha leva para o mapa. radars: os radares que funcionam, 'radio', 'heat', 'sonar' e 'field' · torch e hush: se uma arma dela tem
+     lanterna e silenciador · power: se ela leva algo eletrônico, como um núcleo ou um implante · leap: quantas vezes o salto rende · land: o que ela faz com uma queda, 'half' para as pernas de salto, que cortam
+     o dano pela metade quando ela cai de pé, e 'paws' para Patas leves */
+  const RADARS = { radiodeteccao: 'radio', termico: 'heat', sonar: 'sonar', eletromagnetico: 'field' };
+  function mapGear(s) {
+    const worn = s.inventory.filter((i) => i.slot && i.slot !== 'assim');
+    const live = hasCore(s) ? worn.filter((i) => i.kind === 'protese-modulo') : []; // sem núcleo, prótese e módulo não fazem nada
+    const names = live.map((i) => (/^modulo de radar\s*:\s*(.+)$/.exec(nameKey(i.name)) || [])[1]).filter(Boolean);
+    const all = names.includes('completo') || worn.some((i) => i.kind === 'armadura' && nameKey((i.values || {}).especial || '').includes('modulo de radar (todos)')); // os da Mirage não dependem de núcleo
+    const accs = worn.flatMap(accsOf).map((x) => nameKey(x.name));
+    const paws = racialLines(specimenVals(s)).concat(s.powers).some((t) => nameKey(t.name) === 'patas leves');
+    const legs = live.some((i) => nameKey(i.name) === 'pernas de salto');
+    return { radars: Object.keys(RADARS).filter((k) => all || names.includes(k)).map((k) => RADARS[k]), torch: accs.includes('lanterna'), hush: accs.includes('silenciador'), power: hasCore(s) || worn.some((i) => i.kind === 'protese-modulo'), leap: paws || legs ? 2 : 1, land: paws ? 'paws' : legs ? 'half' : '' };
+  }
   /* A ficha do jeito que os mapas usam: um token mostra as barras, a Defesa e o deslocamento dela, e o que muda nele é
      gravado na ficha. open(c) recebe a ficha como vem do banco; as outras, o id dela */
   const setLayers = (s, layers) => { const m = compute({ sheet: s }); layers.forEach((l) => { if (m.max[l.key]) setCur(s, l.key, l.cur, m.max[l.key]); }); };
@@ -2978,7 +2994,7 @@ const FIREBASE_CONFIG = {
     open(c) {
       const full = sheetOf(c);
       const m = compute(full);
-      return { id: c.id, name: c.name, species: c.species || '', img: c.image || c.thumb || '', sheet: full.sheet, layers: charLayers(full).filter((l) => l.max > 0), def: m.defMin, move: m.desloc, tests: () => testCatalog(full) };
+      return { id: c.id, name: c.name, species: c.species || '', img: c.image || c.thumb || '', sheet: full.sheet, layers: charLayers(full).filter((l) => l.max > 0), def: m.defMin, move: m.desloc, body: attrOf(full.sheet, 'corpo'), gear: mapGear(full.sheet), tests: () => testCatalog(full) };
     },
     // by: quanto somar ou tirar de cada camada, { pv: -3 }
     bump: (id, by) => patchMemberSheet(sheetHolder(id), (s) => { const { max } = compute({ sheet: s }); Object.keys(by).forEach((key) => { if (max[key]) setCur(s, key, getCur(s, key, max[key]) + by[key], max[key]); }); }),
@@ -14396,7 +14412,8 @@ const FIREBASE_CONFIG = {
     return fixedOf(b) > fixedOf(a) ? ['reflexos', b] : [k, a];
   }
   // Empurrar e Atropelar: 1,5 m, mais 1,5 m a cada 3 pontos acima do teste do alvo
-  const pushDist = (res) => String(1.5 * (1 + Math.floor(Math.max(0, res.r1.total - res.r2.total) / 3))).replace('.', ',') + ' m';
+  const pushOf = (res) => 1.5 * (1 + Math.floor(Math.max(0, res.r1.total - res.r2.total) / 3));
+  const metresText = (m) => String(m).replace('.', ',') + ' m';
   // disputa de manobra: devolve quem venceu e o texto
   function contest(actor, tA, target, tB) {
     const r1 = rollTest(tA), r2 = rollTest(tB);
@@ -14785,6 +14802,7 @@ const FIREBASE_CONFIG = {
       r.label = (id === 'perceber' ? 'Perceber' : 'Esconder-se') + ' (' + t.skillName + ')';
       r.detail = c + ' · ' + r.detail;
       if (id === 'esconder' && r.flag !== 'falha') await addTag(actor.id, 'Escondido', 0);
+      r.event = r.flag !== 'falha' && { kind: id === 'esconder' ? 'hide' : 'seek', by: actor.id, n: r.total };
       await rollAs(actor, r);
       return;
     }
@@ -15129,9 +15147,10 @@ const FIREBASE_CONFIG = {
     const pick = resistPick(tgt, man.grab ? 'luta' : '');
     const res = contest(actor, sideTest(actor, 'luta'), tgt, pick[1]);
     let effect = '';
+    const pushes = res.win && (man.id === 'atropelar' || man.id === 'empurrar');
     if (res.win) {
-      if (man.id === 'atropelar') { await addTag(tgt.id, 'Caído', 0); effect = tgt.name + ' é empurrado ' + pushDist(res) + ' para fora do caminho e fica Caído'; }
-      else if (man.id === 'empurrar') effect = tgt.name + ' é empurrado ' + pushDist(res) + ' (o dobro se for Pequeno ou menor)';
+      if (man.id === 'atropelar') { await addTag(tgt.id, 'Caído', 0); effect = tgt.name + ' é empurrado ' + metresText(pushOf(res)) + ' para fora do caminho e fica Caído'; }
+      else if (man.id === 'empurrar') effect = tgt.name + ' é empurrado ' + metresText(pushOf(res)) + ' (o dobro se for Pequeno ou menor)';
       else if (man.id === 'desarmar') {
         if (tgt.foe) { await addTag(tgt.id, 'Desarmado', 0); effect = tgt.name + ' fica Desarmado'; }
         else {
@@ -15145,7 +15164,7 @@ const FIREBASE_CONFIG = {
         effect = tgt.name + ' fica ' + man.tag + (man.rounds ? ' por ' + plural(man.rounds, 'rodada', 'rodadas') : '');
       }
     } else effect = tgt.name + ' resiste' + (man.id === 'atropelar' && pick[0] === 'resistencia' ? ' e ' + actor.name + ' perde o resto da ação e do movimento' : '');
-    await rollAs(actor, { expr: res.r1.expr, label: (man.label + ': ' + tgt.name).slice(0, 60), total: res.r1.total, flag: res.r1.flag, detail: (paid + ' · ' + res.text + ' → ' + effect).slice(0, 1450) });
+    await rollAs(actor, { expr: res.r1.expr, label: (man.label + ': ' + tgt.name).slice(0, 60), total: res.r1.total, flag: res.r1.flag, detail: (paid + ' · ' + res.text + ' → ' + effect).slice(0, 1450), event: pushes && { kind: 'push', by: actor.id, to: tgt.id, m: pushOf(res) } });
     toast(man.label + ': ' + effect + '.');
     renderBattle();
   }
@@ -15784,7 +15803,7 @@ const FIREBASE_CONFIG = {
     const base = who.foe
       ? { characterId: 'foe:' + who.foe.id, characterName: who.foe.name, characterType: 'criatura' }
       : { characterId: who.member.characterId, characterName: who.member.name, characterType: who.member.type };
-    try { await db.addRoll(currentCamp.id, Object.assign(base, { expr: r.expr.slice(0, 120), label: r.label.slice(0, 60), detail: r.detail.slice(0, 1450), total: r.total, flag: r.flag })); }
+    try { await db.addRoll(currentCamp.id, Object.assign(base, { expr: r.expr.slice(0, 120), label: r.label.slice(0, 60), detail: r.detail.slice(0, 1450), total: r.total, flag: r.flag }, r.event && { event: r.event })); }
     catch (err) { toast(errorMessage(err)); }
   }
 
@@ -15938,10 +15957,11 @@ const FIREBASE_CONFIG = {
     const list = combatants().filter((x) => combat.targets.has(x.id));
     if (!list.length) { toast('Marque pelo menos um alvo na lista.'); return; }
     const atkId = who.foe ? 'foe:' + who.foe.id : 'chr:' + who.member.characterId;
-    let types, effective = '', shots = Math.max(1, st.shots || 1), ranged = false, beam = null, critFx = null, weapon = null, act = null, extra = null;
+    let types, effective = '', shots = Math.max(1, st.shots || 1), ranged = false, beam = null, critFx = null, weapon = null, arm = null, act = null, extra = null;
     if (who.foe) {
       const v = foeAtkVals(who.foe, st);
       const w = foeAtkWeapon(who.foe, st);
+      arm = w;
       act = foeAct(who.foe, st);
       if (act && act.dados) extra = rollExpr(act.dados); // dano extra da ação: rola uma vez e soma em cada alvo atingido
       types = splitTypes(v.dano);
@@ -15960,6 +15980,7 @@ const FIREBASE_CONFIG = {
       ranged = true;
     } else {
       weapon = weaponsOf(who.c.sheet).find((w) => w.uid === st.uid) || null;
+      arm = weapon;
       types = weapon ? splitTypes(weapon.values.dano) : ['Contundente'];
       if (hasAdaptive(weapon)) { // Núcleo adaptativo: o tipo escolhido vale para o turno todo
         if (st.adaptType) types = [st.adaptType];
@@ -16000,11 +16021,13 @@ const FIREBASE_CONFIG = {
       else if (!t.adv) { t.adv = 'vantagem'; pre.push('vantagem: alvo imóvel'); }
     }
     const blind = hasTag(atkId, 'Cego') ? 'Cego' : hasTag(atkId, 'Ofuscado') ? 'Ofuscado' : '';
+    const loud = who.foe && !arm ? ranged && st.mode !== 'Tecnológico' : isGun(arm) || Boolean(st.gren); // tiro e explosão se ouvem de longe
+    const event = Object.assign({ kind: 'attack', by: atkId, loud, hush: Boolean(arm) && accsOf(arm).some((x) => nameKey(x.name) === 'silenciador') }, st.gren && { at: list[0].id }); // at: a explosão se ouve de onde ela acontece
     if (blind) {
       const d4 = randInt(4);
       const miss = blind === 'Cego' || ranged ? d4 <= 2 : d4 <= 1;
       if (miss) {
-        await postCombatRoll(who, { expr: '1d4', label: t.label, total: d4, flag: 'falha', detail: (paid ? paid + ' · ' : '') + blind + ': 1d4 = ' + d4 + ' → o ataque erra' });
+        await postCombatRoll(who, { expr: '1d4', label: t.label, total: d4, flag: 'falha', detail: (paid ? paid + ' · ' : '') + blind + ': 1d4 = ' + d4 + ' → o ataque erra', event });
         toast(blind + ': 1d4 = ' + d4 + ', o ataque errou.');
         renderCombat();
         return;
@@ -16093,6 +16116,7 @@ const FIREBASE_CONFIG = {
     if (part) r.detail = 'Afetar (' + part + ') · ' + r.detail;
     if (paid) r.detail = paid + ' · ' + r.detail;
     r.detail += (types.length ? ' · ' + types.join(', ') : '') + ' · ' + lines.join(' | ');
+    r.event = event;
     await postCombatRoll(who, r);
     toast(lines.join(' · ').slice(0, 300));
     btn.disabled = false;
@@ -18572,7 +18596,7 @@ const FIREBASE_CONFIG = {
       if (!mb.sheet || !mb.sheet.attrs) return;
       try { put('chr:' + mb.characterId, Object.assign(mapSheets.open(mb), { char: mb.characterId, mine: Boolean(mb.mine), type: mb.type })); } catch (err) { console.warn(err); }
     });
-    foes.forEach((f) => put('foe:' + f.id, { name: f.name, img: f.thumb || '', npc: f.npcId || '', layers: foeLayers(f).filter((l) => l.max > 0), def: foeDef(f), move: NPC_MOVE, tests: () => foeTests(f) }));
+    foes.forEach((f) => put('foe:' + f.id, { name: f.name, img: f.thumb || '', npc: f.npcId || '', layers: foeLayers(f).filter((l) => l.max > 0), def: foeDef(f), move: NPC_MOVE, body: num(foeVals(f).corpo), gear: {}, tests: () => foeTests(f) }));
     return all;
   }
   // Os mapas de uma campanha. map: o que está em cena · apart: quem joga em outro, { id da ficha: código do mapa } · cards: os cartões, que só o mestre abre
@@ -18635,6 +18659,13 @@ const FIREBASE_CONFIG = {
       addFoe: (id, make) => (line = line.catch(() => {}).then(() => db.addFoe(camp.id, make(), id))),
       removeFoe: (id) => db.removeFoe(camp.id, id),
       async markFoe(id, map) { const f = foes.find((x) => x.id === id); if (f && f.map !== map) await db.updateFoe(camp.id, id, { map }); }, // em que mapa ele está: é onde o saque dele fica
+      async renameFoe(id, name) { // na arena e na ordem do combate
+        await db.updateFoe(camp.id, id, { name });
+        if (!sceneOn() || !scene.order.some((o) => o.id === 'foe:' + id)) return;
+        const next = sceneBase();
+        next.order.find((o) => o.id === 'foe:' + id).name = name;
+        await saveScene(next);
+      },
       // lojas, armazéns e saques que uma peça do mapa abre
       stalls: () => shops.map((x) => 'shop:' + x.id).concat(vaults.filter((x) => x.approved).map((x) => 'vault:' + x.id), loot.filter((x) => !x.fallenId).map((x) => 'loot:' + x.id)),
       stall(ref) { const found = stallOf(ref); return found ? { name: found.x.name, mark: STALLS[found.kind].mark(found.x) } : null; },
@@ -18642,7 +18673,7 @@ const FIREBASE_CONFIG = {
       async leaveLoot(ref, map) { const found = stallOf(ref); if (found && (found.x.place || '') !== map) await db.updateDoc(camp.id, 'loot', found.x.id, { place: map }); },
       openStall,
       // as rolagens são as da campanha, da mais nova para a mais antiga
-      rolls: () => lastRolls.slice().reverse().map((r) => ({ id: r.id, by: r.characterName, label: r.label || r.expr, detail: r.detail, total: r.total, flag: r.flag, act: r.expr === 'ação' || r.expr === 'cena', at: r.createdAt })),
+      rolls: () => lastRolls.slice().reverse().map((r) => ({ id: r.id, by: r.characterName, label: r.label || r.expr, detail: r.detail, total: r.total, flag: r.flag, act: r.expr === 'ação' || r.expr === 'cena', at: r.createdAt, event: r.event })),
       roll(r, id) { // id: de quem é o token; sem ele, de quem a pessoa está jogando
         const f = foeOf(id);
         const m = memberOf(id) || playing();

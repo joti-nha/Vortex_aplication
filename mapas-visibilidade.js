@@ -12,6 +12,7 @@
 
   const M = window.VORTEX_MAPAS_MOTOR;
   const B = window.VORTEX_MAPAS_BANCO;
+  const V = window.VORTEX_MAPAS_VISAO;
   const K = window.VORTEX_MAPAS.kit;
   const { ctx, h, icon, button, iconButton, ghost, primary, danger, field, group, row, check, segmented, slider, tiles, numberInput, textInput, colorInput, swatches, select, fail } = K;
 
@@ -114,8 +115,9 @@
   const iconThumb = (name) => h('span', 'mp-thumb', icon(name));
 
   /* ---------- 2. REGRAS E LUZES ----------
-     Uma regra diz o que passa por uma parede: { kind: o tipo dela, move, sight, light, shot, way, hp }. true barra, 0 passa, um número ainda deixa
-     ver ou clarear tantas casas, e 'cover' é tiro com cobertura. way: por onde a visão passa quando ela só barra de um lado */
+     Uma regra diz o que passa por uma parede: { kind: o tipo dela, move, sight, light, shot, sound, way, low, high, hp }. true barra, 0 passa, um número
+     ainda deixa ver ou clarear tantas casas, e 'cover' é tiro com cobertura. way: por onde a visão passa quando ela só barra de um lado. sound: o quanto
+     ela segura o som, V.STOP ou V.MUFFLE. low e high: a base e o topo dela, em metros a contar do chão da casa */
   const WALLS = {
     solid: { name: 'Sólida', mat: 'A', rule: { move: true, sight: true, light: true, shot: true } },
     glass: { name: 'Vidro', mat: 'G', rule: { move: true, sight: 0, light: 0, shot: true } },
@@ -126,7 +128,7 @@
     woods: { name: 'Mata fechada', mat: 'L', rule: { move: 0, sight: 2, light: 2, shot: 'cover' } },
     unseen: { name: 'Invisível', rule: { move: true, sight: 0, light: 0, shot: 0 } }
   };
-  const LINES = ['kind', 'move', 'sight', 'light', 'shot', 'way', 'hp']; // sempre nesta ordem: regras iguais viram o mesmo texto
+  const LINES = ['kind', 'move', 'sight', 'light', 'shot', 'sound', 'way', 'low', 'high', 'hp']; // sempre nesta ordem: regras iguais viram o mesmo texto
   const ruled = (rule, patch) => { const next = Object.assign({}, rule, patch); return Object.fromEntries(LINES.filter((k) => next[k] !== undefined).map((k) => [k, next[k]])); };
   const ruleOf = (kind) => ruled({ kind }, WALLS[kind].rule);
   const ARROWS = [['', 'Não'], [0, 'right'], [1, 'down'], [2, 'left'], [3, 'up']];
@@ -154,6 +156,8 @@
       rule.sight === true && segmented('Dá para ver por um lado só', sides, rule.way === undefined ? '' : rule.way, (v) => put({ way: v === '' ? undefined : v })),
       ...through('light', 'Luz', 'Casas que a luz ainda alcança'),
       segmented('Tiro', [[true, 'Barra'], ['cover', 'Dá cobertura'], [0, 'Passa']], rule.shot || 0, (shot) => put({ shot })),
+      segmented('Som', [[V.STOP, 'Barra'], [V.MUFFLE, 'Abafa'], [0, 'Passa']], V.soundOf(rule, {}), (sound) => put({ sound })),
+      ...K.spanForm(rule, put),
       field('Resistência em PV', numberInput(rule.hp || 0, 0, 999, 1, (v) => put({ hp: Math.round(v) || undefined })), 'Uma anotação para você. Zero é sem resistência marcada.')
     ];
   }
@@ -187,7 +191,8 @@
      commit(operações, sozinha), change(itens, mudança, sozinha), itemOp, newOp, place(área nova), hit(ponto), tool(), setTool(id, no painel), release(), chosen(): as peças
      escolhidas, choose(id): escolhe uma e leva a vista até ela, shown(peça): como ela aparece agora, formTools(peça): o que o formulário dela precisa, ending(): a linha Duplicar e Apagar,
      openMain(id), main(), showDrawer(aberta), wide(), label, metres(casas): com unidade, goFloor(id), ofLevel(): 'deste andar' ou 'do mapa', lamps(), onLevel(lista): só o que está nesta altura,
-     ease(luz de antes): a luz geral muda aos poucos, peek(chave, fazer): mostra sem gravar, fighting(), redraw(), refresh(), renderPanel(já) } */
+     ease(luz de antes): a luz geral muda aos poucos, peek(chave, fazer): mostra sem gravar, fighting(), redraw(), refresh(), renderPanel(já),
+     senses(): os radares, o barulho e quem se esconde, no mapas-sentidos.js } */
   function createVisibility(ed) {
     const { fog, areas, links } = ed;
     let part = 'mode';
@@ -259,7 +264,8 @@
       if (!side) {
         const canvas = h('canvas', '');
         const name = h('p', 'mp-twin__name');
-        side = { node: h('div', 'mp-twin', canvas, name), canvas, name, paint: M.createPainter(ed.getImage, ed.redraw) };
+        const blips = ed.senses().layer();
+        side = { node: h('div', 'mp-twin', canvas, blips.node, name), canvas, name, blips, paint: M.createPainter(ed.getImage, ed.redraw) };
         ed.stage.append(side.node);
       }
       const eyes = known(as) ? as : 'group';
@@ -269,11 +275,12 @@
       if (canvas.width !== w || canvas.height !== hh) { canvas.width = w; canvas.height = hh; }
       const f = ed.floor();
       side.paint(canvas.getContext('2d'), o.sentTo(o.scene, eyes), Object.assign({ view: o.view, ratio: o.ratio, floorId: f.id, only: false, gm: false, lift: o.lift, who: links.who, dark: o.dark, t: o.t }, fog.frame({ who: eyes, order: f.order, lift: o.lift, slot: 'side' })));
+      side.blips.place(o.view, eyes, f.order);
     }
     // Quem está vendo um token agora
     function watchers(it) {
       if (!watch || !fog.on() || it.hidden) return [];
-      const names = fog.watchers(it).map((q) => q.name);
+      const names = fog.watchers(it).map((q) => q.name + (q.dim ? ' (só o vulto)' : ''));
       return [names.length ? 'Visto por ' + listed(names) : 'Ninguém está vendo'];
     }
 
@@ -514,7 +521,8 @@
           off,
           !off && h('p', 'block__hint', seeing.length ? 'Escolha um token para mudar o que ele enxerga.' : 'Ninguém enxerga ainda. Quem tem ficha ligada e os aliados enxergam sozinhos; os outros, você liga aqui.'),
           !off && list('Enxergam', seeing.map((it) => line(it, nameOf(it), says(it)))),
-          !off && list('Não enxergam', blind.map((it) => line(it, nameOf(it), it.cat || 'Câmera')))
+          !off && list('Não enxergam', blind.map((it) => line(it, nameOf(it), it.cat || 'Câmera'))),
+          ...(ed.live ? ed.senses().options(set) : [])
         ];
       },
       light() {
@@ -529,6 +537,8 @@
           group('Luz geral', tiles(SKIES.map(([v, name]) => ({ id: v, name, thumb: () => planThumb(whole, v) })), dark, (v) => sky(v)), 'Pouca luz não muda os testes: o livro não fala disso.'),
           field('Escuridão: ' + Math.round(dark * 100) + '%', slider(dark, 0, 1, 0.05, ed.peek('dark', (v) => v), (v) => ed.setScene({ dark: v }))),
           segmented('A luz geral muda', [[0, 'Na hora'], [3, '3 s'], [10, '10 s'], [30, '30 s'], [60, '1 min']], s.fade, (fade) => set({ fade })),
+          field('Luz para ver com nitidez: ' + s.clear + '%', slider(s.clear, 0, 100, 5, ed.peek('fog', (v) => Object.assign({}, ed.scene().fog, { clear: v })), (clear) => set({ clear })), 'Abaixo disso, quem está na vista aparece só como um vulto. No escuro total, não aparece.'),
+          segmented('A luz do dia entra', [['roof', 'Onde não há teto'], ['all', 'No mapa todo']], s.sky, (v) => set({ sky: v })),
           wires.length > 0 && group('Circuitos', h('div', 'mp-checks', ...wires.map((name) => check(name, !s.cut.includes(name), (v) => set({ cut: v ? s.cut.filter((x) => x !== name) : s.cut.concat(name) })))), 'Desligar um circuito apaga todas as luzes dele.'),
           lamps.length > 0 && group('Luzes ' + ed.ofLevel() + ': ' + lit + ' de ' + lamps.length + (lit === 1 ? ' acesa' : ' acesas'), h('div', 'mp-two', ghost('Acender todas', () => ed.change(ed.lamps(), { off: false })), ghost('Apagar todas', () => ed.change(ed.lamps(), { off: true })))),
           list('Luzes soltas', lamps.filter((it) => it.k === 'light').map((it) => line(it, it.name || 'Luz', [ed.metres(it.r), it.wire, it.anim && BEAMS[it.anim], it.gloom && 'escuridão', it.on && 'num token', it.off && 'apagada'].filter(Boolean).join(' · ')))),
@@ -643,6 +653,7 @@
     }
     // O alcance da peça escolhida, enquanto se mexe nele, e o que está na mão
     function draw(c, px, accent, hover, g) {
+      brushes.drawMarks(c, px);
       brushes.draw(c, px, hover, g);
       const one = part === 'eyes' && only(() => true);
       const eye = one && fog.eyeOf(ed.shown(one));
@@ -691,11 +702,11 @@
     }
 
     return {
-      who, beside, mirror, watchers, panel, keeps, draw, summary, commands, eyeForm, lampForm, wallForm, doorForm, back: () => lookAs(''), part: () => part, trimRules: brushes.trimRules,
+      who, beside, mirror, watchers, panel, keeps, draw, summary, commands, eyeForm, lampForm, wallForm, doorForm, back: () => lookAs(''), part: () => part, brushes, trimRules: brushes.trimRules,
       tracing: brushes.tracing, begin: brushes.begin, follow: brushes.follow, finish: brushes.finish, open: (text, order) => brushes.paint('open', text, order, true),
       destroy() { banner.remove(); nothing.remove(); if (side) side.node.remove(); }
     };
   }
 
-  Object.assign(K, { createVisibility, reachPath, ruleKinds: WALLS });
+  Object.assign(K, { createVisibility, reachPath, ways, chips, iconThumb, packed, ruleKinds: WALLS });
 })();

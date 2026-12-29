@@ -28,10 +28,10 @@
     scene.fog = { mode: 'explore' }; // um lugar pronto já nasce para ser explorado; Em branco, sem névoa
     const base = first.level || 0;
     const named = (f, order) => (f.name === M.autoName(f.level || 0) ? M.autoName(order) : f.name);
-    scene.floors[0].name = named(first, 0);
+    Object.assign(scene.floors[0], { name: named(first, 0) }, first.tall && { tall: first.tall });
     if (rest.length) { // os outros andares são da construção, e não do mapa inteiro
       scene.groups = [{ id: 'g1', name: got.name || name || 'Estrutura 1', color: K.structColor([]), area: M.footprint(got.floors) }];
-      rest.forEach((f, i) => { const order = (f.level || 0) - base; scene.floors.push({ id: 'f' + (i + 2), name: named(f, order), order, g: 'g1', rows: f.rows, bg: '', ox: 0, oy: 0 }); });
+      rest.forEach((f, i) => { const order = (f.level || 0) - base; scene.floors.push(Object.assign({ id: 'f' + (i + 2), name: named(f, order), order, g: 'g1', rows: f.rows, bg: '', ox: 0, oy: 0 }, f.tall && { tall: f.tall })); });
       scene.floors.sort((a, b) => a.order - b.order);
     }
     let z = 0;
@@ -41,7 +41,7 @@
   // Construção guardada na biblioteca ou num pack, no mesmo formato dos exemplos. Do pack da própria pessoa, continua sendo dela
   const ownBuilding = (a, pack) => ({
     id: 'minha:' + a.id, name: a.name, about: 'Construção sua.', dark: a.data.dark, back: a.data.back, sources: pack && !pack.mine ? ['pack/' + pack.id] : a.data.sources || ['old'],
-    floors: a.data.floors.map((f) => [f.name, () => R.filled(f.rows, f.items.map((o, i) => M.fullItem(o, { id: 'p' + i, z: i }))), f.level])
+    floors: a.data.floors.map((f) => [f.name, () => R.filled(f.rows, f.items.map((o, i) => M.fullItem(o, { id: 'p' + i, z: i }))), f.level, f.tall])
   });
   const sizeOf = (rows) => rows[0].length + ' × ' + rows.length;
   const floorsText = (n) => ctx.plural(n, 'andar', 'andares').replace(' ', '\u00a0');

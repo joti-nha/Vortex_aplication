@@ -8,6 +8,7 @@
      when: 'enter' | 'leave' | 'start' | 'end' (da vez de alguém) | 'round' · who: 'all' | 'heroes' | 'foes' | 'team:cor' · once: uma vez para cada um
      rounds: quantas rodadas dura (sem ele, não acaba), left: quantas faltam, at: a última rodada contada · off: parada
      seen: 'gm' | 'all' | 'entered' (saw: as fichas que já entraram) · on: o token que leva ela junto, ride: onde fica o canto, contando do meio dele
+     low e high: a base e o topo dela, em metros a contar do chão da casa. Sem eles, vale para o andar todo
    E em cada tipo:
      rough: { look } · hazard: { hit: dados, dmg: tipo do dano, tag: condição, turns: rodadas dela } · alarm: { red, lock, fired, shut: portas que ela trancou }
      pass: { to: { f, x, y } ou { map } } · text: { text } · reveal: { open: as casas do mapa que ela abre }
@@ -21,6 +22,7 @@
 
   const M = window.VORTEX_MAPAS_MOTOR;
   const V = window.VORTEX_MAPAS_VISAO;
+  const A = window.VORTEX_MAPAS_ALTURA;
   const ART = window.VORTEX_MAPAS_ARTE;
   const K = window.VORTEX_MAPAS.kit;
   const { ctx, h, ghost, primary, danger, iconButton, drawIcon, row, field, textInput, numberInput, select, segmented, check } = K;
@@ -174,7 +176,8 @@
 
   /* ---------- 4. O QUE CADA UMA FAZ ----------
      s: { gm, live, camp, links, fog, node: onde os avisos aparecem, scene(), order(id do andar), floorName(id), commit(ops, sozinha), change(itens, mudança, sozinha): sozinha é a área
-          que anotou algo, e Ctrl+Z não para nisso, itemOp, newOp, open(casas, altura): abre a névoa, tell(tipo, dados): manda um sinal, show(token), markPart(aviso, fn), floorId(), refresh() } */
+          que anotou algo, e Ctrl+Z não para nisso, itemOp, newOp, open(casas, altura): abre a névoa, tell(tipo, dados): manda um sinal, show(token), markPart(aviso, fn), floorId(), refresh(), safe(id): o token muda de altura sem cair,
+          passed(n): passou uma rodada, a n do combate ou uma sem ele } */
   function createAreas(s) {
     const { links } = s;
     let was = null; // os tokens como estavam na última vez: Map(id: token)
@@ -192,6 +195,9 @@
     };
     const level = (it) => s.order(it.f);
     const keyOf = (token) => token.char || token.id;
+    // Quem passa por cima ou por baixo de uma área com base e topo não está nela
+    const meets = (area, token) => { if (area.low === undefined && area.high === undefined) return true; const over = A.overOf(s.scene(), token); return over + A.EYE > (area.low || 0) && (area.high === undefined || over < area.high); };
+    const within = (area, token) => level(area) === level(token) && holds(area, token) && meets(area, token);
 
     // Um token foi de uma casa a outra: o que ele cruzou. Uma volta muito grande é um salto, e só conta a chegada
     function crossed(a, b) {
@@ -212,12 +218,12 @@
       if (!areas.length && !(s.gm && list().some((it) => seenOf(it) === 'entered'))) return;
       was.forEach((b, id) => {
         const a = old.get(id);
-        if (!a || (String(spot(a)) === String(spot(b)) && a.f === b.f) || (!s.gm && !links.mine(b))) return;
+        if (!a || (String(spot(a)) === String(spot(b)) && a.f === b.f && a.up === b.up) || (!s.gm && !links.mine(b))) return;
         const path = crossed(a, b);
-        const enters = (area) => level(area) === level(b) && !(level(area) === level(a) && holds(area, a)) && (holds(area, b) || path.some(([x, y]) => cellsOf(area).has(x, y)));
+        const enters = (area) => level(area) === level(b) && meets(area, b) && !within(area, a) && (holds(area, b) || path.some(([x, y]) => cellsOf(area).has(x, y)));
         areas.forEach((area) => {
           if (!counts(area, b)) return;
-          if (whenOf(area) === 'enter' ? enters(area) : level(area) === level(a) && holds(area, a) && !(level(area) === level(b) && holds(area, b))) fire(area, b, here.has(id));
+          if (whenOf(area) === 'enter' ? enters(area) : within(area, a) && !within(area, b)) fire(area, b, here.has(id));
         });
         if (s.gm && b.char) remember(list().filter((area) => seenOf(area) === 'entered' && !(area.saw || []).includes(b.char) && enters(area)), b.char);
       });
@@ -235,15 +241,17 @@
       const hit = area.hit && roll(area.hit);
       const turns = area.turns ? ' por ' + ctx.plural(area.turns, 'rodada', 'rodadas') : '';
       const says = [hit && area.hit + (area.dmg ? ' de ' + area.dmg.toLowerCase() : ' de dano') + ' (deu ' + hit.total + ')', area.tag && area.tag + turns].filter(Boolean);
-      const apply = () => {
-        const now = s.scene().items.find((it) => it.id === token.id);
-        if (!now) return;
-        const rec = links.who(now);
-        if (hit && rec && rec.layers) links.hurt(now, hit.total, area.dmg || '');
-        else if (hit && (now.bars || []).length) s.change([now], (it) => ({ bars: it.bars.map((b, i) => (i ? b : Object.assign({}, b, { now: Math.max(0, b.now - hit.total) }))) }));
-        if (area.tag) { const tags = ((links.who(now) || {}).tags || now.tags || []).filter((t) => t.n !== area.tag); links.setTags(now, tags.concat(Object.assign({ n: area.tag }, area.turns && { r: area.turns }))); }
-      };
+      const apply = () => harm(token.id, hit ? hit.total : 0, area.dmg, area.tag, area.turns);
       tell(area, [h('strong', '', nameOf(token)), ' está em ' + wordOf(area) + (says.length ? ': ' + says.join(' e ') + '.' : '.')], says.length ? [primary('Aplicar', apply)] : [], token);
+    }
+    // Dano e condição num token: na ficha dele ou, sem ficha, na primeira barra
+    function harm(id, n, type, tag, turns) {
+      const now = s.scene().items.find((it) => it.id === id);
+      if (!now) return;
+      const rec = links.who(now) || {};
+      if (n && rec.layers) links.hurt(now, n, type || '');
+      else if (n && (now.bars || []).length) s.change([now], (it) => ({ bars: it.bars.map((b, i) => (i ? b : Object.assign({}, b, { now: Math.max(0, b.now - n) }))) }));
+      if (tag) links.setTags(now, (rec.tags || now.tags || []).filter((t) => t.n !== tag).concat(Object.assign({ n: tag }, turns && { r: turns })));
     }
     function alarm(area, token) {
       tell(area, [h('strong', '', nameOf(token)), ' disparou ' + (area.name || 'o alarme') + '.'], [], token);
@@ -276,6 +284,7 @@
         if (!now || String(spot(now)) !== from) throw K.fail(nameOf(token) + ' já saiu de lá.');
         if (to.map) return s.camp.send(now, to.map);
         quiet = true;
+        s.safe(now.id);
         s.change([now], { x: to.x, y: to.y, f: to.f });
         s.show(now);
         return null;
@@ -301,7 +310,7 @@
       const old = last;
       last = now;
       if (!now || old === undefined || (old && old.round === now.round && old.id === now.id)) return;
-      const inside = (id, when) => { const token = s.scene().items.find((it) => s.camp.keyOf(it) === id); if (token) list(true).filter((a) => whenOf(a) === when && level(a) === level(token) && holds(a, token) && counts(a, token)).forEach((a) => fire(a, token)); };
+      const inside = (id, when) => { const token = s.scene().items.find((it) => s.camp.keyOf(it) === id); if (token) list(true).filter((a) => whenOf(a) === when && within(a, token) && counts(a, token)).forEach((a) => fire(a, token)); };
       if (old && (now.round < old.round || (now.round === old.round && t.list.findIndex((x) => x.id === now.id) < t.list.findIndex((x) => x.id === old.id)))) return; // o mestre voltou um turno
       if (old) inside(old.id, 'end');
       if (old && now.round !== old.round) round(now.round);
@@ -310,7 +319,7 @@
     function round(n) { // n: a rodada do combate; sem ele, uma a mais do que a última
       const { items } = s.scene();
       const tokens = items.filter((it) => it.k === 'token');
-      list(true).filter((a) => whenOf(a) === 'round').forEach((a) => tokens.filter((it) => level(it) === level(a) && holds(a, it) && counts(a, it)).forEach((it) => fire(a, it)));
+      list(true).filter((a) => whenOf(a) === 'round').forEach((a) => tokens.filter((it) => within(a, it) && counts(a, it)).forEach((it) => fire(a, it)));
       const timed = items.filter((it) => it.k === 'area' && it.left && !(n && it.at === n));
       const ops = timed.map((it) => { const left = it.left - (n && it.at && n > it.at ? n - it.at : 1); return s.itemOp(it, left > 0 ? { left, at: n } : null); });
       const over = timed.filter((it, i) => !ops[i].after);
@@ -323,6 +332,7 @@
       if (ops.length || doors.length) s.commit(ops.concat(doors), Boolean(n));
       if (over.length) note([over.map((it) => it.name || TYPES[it.t].name).join(', ') + (over.length > 1 ? ' acabaram.' : ' acabou.')]);
       s.fog.turnOver(n);
+      s.passed(n);
     }
 
     /* ---------- 5. AVISOS ----------
@@ -330,11 +340,11 @@
     const cards = h('div', 'mp-events');
     s.node.append(cards);
     cards.setAttribute('aria-live', 'polite');
-    function card(words, acts, key, cls) {
+    function card(words, acts, key, cls, gone) { // gone: o que fazer quando ele fecha
       const old = key && Array.from(cards.children).find((el) => el.dataset.key === key);
       if (old) old.remove();
       const el = h('div', 'mp-event' + (cls ? ' ' + cls : ''), h('p', '', ...words));
-      const shut = () => el.remove();
+      const shut = () => { el.remove(); if (gone) gone(); };
       if (key) el.dataset.key = key;
       if (acts.length) { const box = h('div', 'mp-event__acts', ...acts); box.addEventListener('click', shut); el.append(box); }
       el.append(iconButton('close', 'Fechar', shut));
@@ -396,6 +406,12 @@
     }
     // Os times que têm token no mapa, como opções: [valor, nome]
     const teams = () => Array.from(new Map(s.scene().items.filter((q) => q.k === 'token').map((q) => links.who(q)).filter((rec) => rec && rec.color && /^Time /.test(rec.says || '')).map((rec) => ['team:' + rec.color, rec.says])));
+    // Quase sempre uma área vale para o andar todo: a altura fica fechada até alguém mudar
+    function heightForm(it, set) {
+      const el = h('details', 'mp-insidebox', h('summary', '', 'Altura'), ...K.spanForm(it, set, 'O andar todo'));
+      el.open = it.low !== undefined || it.high !== undefined;
+      return el;
+    }
     function form(it, o) { // o: { change }
       const set = (patch) => o.change(patch);
       const type = TYPES[it.t];
@@ -408,6 +424,7 @@
         type.acts && field('Vale para', select(Object.entries(WHO).concat(teams()), it.who || 'all', (who) => set({ who }))),
         type.acts && check('Só uma vez para cada um', it.once, (once) => set({ once: once || undefined, told: undefined })),
         field('Duração em rodadas', numberInput(it.left || 0, 0, 99, 1, (v) => set({ rounds: Math.round(v) || undefined, left: Math.round(v) || undefined, at: undefined })), 'Zero é sem fim.'),
+        it.t !== 'dark' && it.t !== 'rough' && heightForm(it, set),
         it.t !== 'smoke' && it.t !== 'dark' && segmented('Quem vê a área', [['gm', 'Só você'], ['all', 'Todos'], ['entered', 'Quem já entrou']], seenOf(it), (seen) => set({ seen, saw: undefined })),
         tokens.length > 0 && field('Anda com', select([['', 'Ninguém']].concat(tokens.map((q) => [q.id, nameOf(q)])), it.on || '', (id) => set({ on: id || undefined, ride: undefined }))),
         check('Funcionando', !it.off, (v) => set({ off: v ? undefined : true }))
@@ -429,7 +446,7 @@
     const draw = (c, px, now, selected) => all().map(now).filter(Boolean).forEach((it) => paintMark(c, px, it, selected.has(it.id)));
     const all = () => s.scene().items.filter((it) => it.k === 'area' && TYPES[it.t]);
 
-    return { look, turn, round, heard, form, teams, create, calm, at, outline, draw, wordOf, typeThumb, hush() { quiet = true; }, moved(ids) { hands = new Set(ids); }, list: all, destroy() { cards.remove(); } };
+    return { look, turn, round, heard, form, teams, create, calm, at, outline, draw, wordOf, typeThumb, card, note, harm, hush() { quiet = true; }, moved(ids) { hands = new Set(ids); }, list: all, destroy() { cards.remove(); } };
   }
 
   Object.assign(K, { createAreas, areaHides, areaSeen, isMark, ride, tie, AREAS: TYPES });

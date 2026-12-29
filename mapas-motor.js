@@ -36,6 +36,7 @@
   const isFloor = (c) => c >= 'a' && c <= 'z';
   const isWall = (c) => c >= 'A' && c <= 'Z';
   const art = () => window.VORTEX_MAPAS_ARTE;
+  const alt = () => window.VORTEX_MAPAS_ALTURA;
   const defOf = (it) => (it.a && art() ? (it.k === 'door' ? art().DOORS : art().PIECES)[it.a] : null) || null;
   const figureOf = (it) => (it.look && art() ? art().FIGURES[it.look] : null) || null;
 
@@ -295,7 +296,7 @@
   }
   // O destino de uma passagem (to) e a parte que uma área abre (open) são lugares do mapa: mudam quando ele muda. box diz para onde vai um retângulo
   function linked(it, box) {
-    const point = it.k === 'area' && it.to && it.to.f && box([it.to.x, it.to.y, 0, 0]);
+    const point = it.to && it.to.f && box([it.to.x, it.to.y, 0, 0]);
     return Object.assign({}, point && { to: Object.assign({}, it.to, { x: exact(point[0]), y: exact(point[1]) }) }, it.k === 'area' && it.open && { open: areaOf(it.open).rects.map((r) => box(r).join(',')).join(';') });
   }
   function segmentDistance(px, py, ax, ay, bx, by) {
@@ -363,7 +364,8 @@
   }
   // Porta secreta fechada ou escondida: quem joga vê parede
   const looksWall = (it, gm) => it.k === 'door' && ((it.a === 'secreta' && it.state !== 'open' && it.state !== 'broken') || (!gm && it.hidden));
-  const blocksLight = (it) => { const d = defOf(it); return it.k === 'door' ? Boolean(d && d.wall && !d.see && it.a !== 'cela' && it.state !== 'open' && it.state !== 'broken') : Boolean(d && d.tall); };
+  const blocksLight = (it) => { const d = defOf(it); return it.k === 'door' ? Boolean(d && d.wall && it.state !== 'open' && it.state !== 'broken') && shades(!d.see && it.a !== 'cela', it.rule) : it.k === 'obj' && alt().isTall(it); };
+  const shades = (usual, rule) => Boolean(rule && rule.light !== undefined ? rule.light : usual && !(rule && alt().lets(rule))); // uma parede com regra própria barra a luz
   // Peça nova do acervo, pronta para pôr no mapa
   function pieceItem(id, door, extra) {
     const d = (door ? art().DOORS : art().PIECES)[id];
@@ -561,11 +563,16 @@
   // O andar que está por cima, numa casa, exatamente nesta altura: é o que recebe a pintura
   const floorAt = (scene, x, y, order) => stackOf(scene, order).reverse().find((f) => f.order === order && inScope(scene, f, x, y)) || null;
   /* Em que andar cai o que é posto numa casa por quem olha desta altura. Peça fica no andar que existe ali, mesmo sem chão pintado;
-     token (loose) fica no chão que aparece. Onde não há andar nesta altura, vale o primeiro que aparece embaixo, até o Térreo.
-     null: fora do contorno, num subsolo */
+     token (loose) fica no chão que aparece, e passa pelos buracos. Onde não há andar nesta altura, vale o primeiro que aparece embaixo,
+     até o Térreo. null: fora do contorno, num subsolo */
   function landing(scene, x, y, order, loose) {
-    const seen = stackOf(scene, order).reverse().find((f) => covers(scene, f, x, y));
-    return (loose && seen) || floorAt(scene, x, y, order) || seen || (order < 0 ? null : ground(scene));
+    const gap = (f) => Boolean(loose && f) && alt().gapAt(scene, f, x, y);
+    const seen = stackOf(scene, order).reverse().find((f) => covers(scene, f, x, y) && !gap(f));
+    if (loose && seen) return seen;
+    const own = floorAt(scene, x, y, order);
+    if (own && !gap(own)) return own;
+    const last = seen || (order < 0 ? own : ground(scene));
+    return gap(last) ? landing(scene, x, y, last.order - 1, loose) : last;
   }
   /* Andar novo de uma estrutura, a partir do vizinho: as paredes de fora e um chão só, com as janelas e as escadas nos mesmos lugares.
      O que está ao ar livre dentro do contorno fica vazio. Devolve { rows, items } */
@@ -627,7 +634,7 @@
     return areaFrom((x, y) => has(x, y) || below.some((q) => q.has(x, y)), 0, 0, w, hh);
   }
   // Muda a altura de um andar. O nome dado pelo site acompanha; o que a pessoa escolheu fica
-  const raise = (f, order) => (f.order === order ? f : Object.assign({}, f, { order, name: f.name === autoName(f.order) ? autoName(order) : f.name }));
+  const raise = (f, order) => (f.order === order ? f : Object.assign({}, f, { order, from: undefined, name: f.name === autoName(f.order) ? autoName(order) : f.name })); // from é de onde ele começava no outro lugar
 
   /* Põe em ordem o que foi guardado: todos os andares na mesma moldura, a dos que valem para o mapa inteiro, e as alturas destes sem
      falha, com um Térreo. Andar guardado só no pedaço que tem desenho traz em cut onde ele começa, contando do canto da moldura, como
@@ -725,11 +732,12 @@
     if (it.k === 'rect') { o.w = it.h; o.h = it.w; } else if (it.w || it.angle || (it.k === 'token' && turns(it))) o.rot = ((it.rot || 0) + 90) % 360;
     return o;
   };
+  const hasPlace = (it) => (it.k === 'area' || it.k === 'door') && Boolean(it.to || it.open); // guarda um lugar do mapa: o destino de uma passagem ou de uma escada, ou o que uma área abre
   // Gira ou espelha itens em volta do ponto 0,0. O lugar para onde uma passagem leva e o que uma área abre continuam onde estavam no mapa
   function turnItems(items, turn, flip) {
     let out = flip ? items.map((it) => flipItem(it, 0)) : items;
     for (let i = 0; i < (turn || 0) % 4; i++) out = out.map((it) => turnItem(it, 0));
-    return out.map((it, i) => (it.k === 'area' && (it.to || it.open) ? Object.assign({}, it, items[i].to && { to: items[i].to }, items[i].open && { open: items[i].open }) : it));
+    return out.map((it, i) => (hasPlace(it) ? Object.assign({}, it, items[i].to && { to: items[i].to }, items[i].open && { open: items[i].open }) : it));
   }
   // Gira (quartos de volta no sentido do relógio) e espelha um pedaço de mapa: { rows, items }
   function turnPart(part, turn, flip) {
@@ -910,9 +918,9 @@
     for (let i = 0; i < (turn || 0) % 4; i++) { r = [H - r[1] - r[3], r[0], r[3], r[2]]; [W, H] = [H, W]; }
     return [r[0] + to.x, r[1] + to.y, r[2], r[3]];
   }
-  // Um bloco andou: o que as áreas guardam de lugares do mapa anda só se estava nele. was: as peças como eram; items: como ficaram
+  // Um bloco andou: o que as áreas e as escadas guardam de lugares do mapa anda só se estava nele. was: as peças como eram; items: como ficaram
   function relink(was, items, go) {
-    const old = new Map(was.filter((it) => it.k === 'area' && (it.to || it.open)).map((it) => [it.id, it]));
+    const old = new Map(was.filter(hasPlace).map((it) => [it.id, it]));
     const box = (r) => (inBox(go.from, Math.floor(r[0]), Math.floor(r[1])) ? movedBy(go, r) : r);
     return old.size ? items.map((it) => (old.has(it.id) ? Object.assign({}, it, linked(old.get(it.id), box)) : it)) : items;
   }
@@ -1205,15 +1213,17 @@
   function blockersOf(floor, items) {
     const { WALLS } = art();
     const doors = new Map();
+    const own = new Map(); // casa: a regra própria da parede que está nela
     const extra = [];
     const boxes = [];
     items.forEach((it) => {
       const b = blocksLight(it);
       if (it.k === 'door') doorCells(it).forEach(([x, y]) => doors.set(x + ',' + y, b));
-      else if (it.k === 'wall') { if (WALLS[it.mat] && WALLS[it.mat].block.light) for (let i = 0; i + 3 < it.pts.length; i += 2) extra.push([it.x + it.pts[i], it.y + it.pts[i + 1], it.x + it.pts[i + 2], it.y + it.pts[i + 3]]); } else if (b) { const q = boundsOf(it); boxes.push([q.x + INSET, q.y + INSET, q.x + q.w - INSET, q.y + q.h - INSET]); }
+      else if (it.k === 'area') cellsOf(it).rects.forEach(([x, y, w, hh]) => { for (let j = y; j < y + hh; j++) for (let i = x; i < x + w; i++) own.set(i + ',' + j, it.rule); });
+      else if (it.k === 'wall') { if (WALLS[it.mat] && shades(WALLS[it.mat].block.light, it.rule)) for (let i = 0; i + 3 < it.pts.length; i += 2) extra.push([it.x + it.pts[i], it.y + it.pts[i + 1], it.x + it.pts[i + 2], it.y + it.pts[i + 3]]); } else if (b) { const q = boundsOf(it); boxes.push([q.x + INSET, q.y + INSET, q.x + q.w - INSET, q.y + q.h - INSET]); }
     });
     const wall = (x, y) => isWall(cellAt(floor.rows, x, y));
-    const solid = (x, y) => { const c = cellAt(floor.rows, x, y); if (!isWall(c)) return false; const d = doors.get(x + ',' + y); return d === undefined ? Boolean(WALLS[c] && WALLS[c].block.light) : d; };
+    const solid = (x, y) => { const c = cellAt(floor.rows, x, y); if (!isWall(c)) return false; const d = doors.get(x + ',' + y); return d === undefined ? Boolean(WALLS[c]) && shades(WALLS[c].block.light, own.size ? own.get(x + ',' + y) : null) : d; };
     const sign = (x0, y0, x1, y1) => {
       let s = '';
       for (let y = Math.max(0, y0); y < Math.min(floor.rows.length, y1); y++) for (let x = Math.max(0, x0); x < Math.min(floor.rows[0].length, x1); x++) s += solid(x, y) ? '1' : wall(x, y) ? '2' : '0';
@@ -1222,6 +1232,8 @@
     return { solid, wall, extra, boxes, sign };
   }
   const BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
+  // Quanto uma luz clareia a uma distância q (de 0, no meio, a 1, na borda). full: até onde ela é toda clara
+  const brightAt = (q, full) => (q >= 1 ? 0 : (1 - Math.max(0, (q - Math.min(0.95, full)) / (1 - Math.min(0.95, full))) ** 2) ** 1.6);
   const halos = new Map();
   // Mancha de luz redonda, em degraus pontilhados como o resto da arte. core: até onde ela é toda clara, em casas · flat: uma cor só, sem clarear no meio
   function halo(r, color, power, core, flat) {
@@ -1233,11 +1245,11 @@
     const c = cv.getContext('2d');
     const img = c.createImageData(R * 2, R * 2);
     const rgb = [1, 3, 5].map((i) => parseInt(color.slice(i, i + 2), 16));
-    const full = core ? Math.min(0.95, core / r) : 0;
+    const full = core ? core / r : 0;
     for (let y = 0; y < R * 2; y++) for (let x = 0; x < R * 2; x++) {
       const d = Math.hypot(x + 0.5 - R, y + 0.5 - R) / R;
       if (d >= 1) continue;
-      const v = (1 - Math.max(0, (d - full) / (1 - full)) ** 2) ** 1.6 * power;
+      const v = brightAt(d, full) * power;
       const step = Math.floor(v * 9 + (BAYER[(y % 4) * 4 + (x % 4)] + 0.5) / 16) / 9;
       const white = flat ? 0 : Math.max(0, 1 - d * 2.4) * 0.5; // perto do meio a cor clareia
       const i = (y * R * 2 + x) * 4;
@@ -1250,7 +1262,7 @@
   }
 
   /* As luzes de um mapa. Uma luz solta (light) tem r, até onde ela chega, e core, o foco todo claro. angle abre um cone na direção
-     rot, anim é o jeito de ela se mexer (SHINE), wire é o circuito dela, auto só acende no escuro, on é o token que a carrega e
+     rot, anim é o jeito de ela se mexer (SHINE), wire é o circuito dela, auto só acende no escuro ou embaixo de um teto, on é o token que a carrega e
      gloom é uma fonte de escuridão. Uma luminária do acervo usa wire e auto. A peça com plug liga e desliga um circuito inteiro. */
   const SHINE = { // o que muda na luz no instante t: beat, a força, e spin, quantos graus ela girou
     fogo: (t, seed) => ({ beat: [1, 0.82, 0.92][Math.floor(art().hash(t, seed, 7) * 3)] }),
@@ -1262,18 +1274,24 @@
   };
   const rigs = new WeakMap(); // lista de itens: o que vale para as luzes do mapa todo
   const NO_CUTS = [];
-  function rigOf(scene) { // { cut: circuitos desligados, dark, on: luzes presas a um token, tokens: os que carregam alguma }
+  // A lanterna de uma arma: um cone de 9 m à frente de quem a leva, claro até o fim
+  function torchOf(it, grid) {
+    const far = 9 / ((grid && grid.unit) || 1.5);
+    return { k: 'light', id: 'lanterna ' + it.id, on: it.id, color: '#fff0c2', power: 1, angle: 53, r: far + 0.5, core: far - 0.5 };
+  }
+  function rigOf(scene) { // { cut: circuitos desligados, dark, on: luzes presas a um token, tokens: os que carregam alguma, inside(it): está embaixo de um teto }
     const cuts = (scene.fog && scene.fog.cut) || NO_CUTS;
     const old = rigs.get(scene.items);
-    if (old && old.dark === scene.dark && old.cuts === cuts) return old;
-    const on = scene.items.filter((it) => it.k === 'light' && it.on);
+    if (old && old.dark === scene.dark && old.cuts === cuts && old.scene.floors === scene.floors && old.scene.fog === scene.fog && old.scene.grid === scene.grid) return old;
+    const torches = scene.items.filter((it) => it.k === 'token' && it.torch).map((it) => torchOf(it, scene.grid));
+    const on = scene.items.filter((it) => it.k === 'light' && it.on).concat(torches);
     const ids = new Set(on.map((it) => it.on));
     const tokens = new Map(ids.size ? scene.items.filter((it) => it.k === 'token' && ids.has(it.id)).map((it) => [it.id, it]) : []);
-    const rig = { cuts, dark: scene.dark, cut: new Set(cuts.concat(scene.items.filter((it) => it.plug && it.off).map((it) => it.plug))), on: on.filter((it) => tokens.has(it.on)), tokens };
+    const rig = { cuts, dark: scene.dark, cut: new Set(cuts.concat(scene.items.filter((it) => it.plug && it.off).map((it) => it.plug))), on: on.filter((it) => tokens.has(it.on)), tokens, scene, inside: (it) => alt().isIndoors(scene, it) };
     rigs.set(scene.items, rig);
     return rig;
   }
-  const isLit = (it, rig) => !it.off && !(it.wire && rig.cut.has(it.wire)) && !(it.auto && rig.dark < 0.5);
+  const isLit = (it, rig) => !it.off && !(it.wire && rig.cut.has(it.wire)) && !(it.auto && rig.dark < 0.5 && !rig.inside(it));
   function lampFrom(it, x, y, rot, t) {
     const now = t !== undefined && it.anim && SHINE[it.anim] ? SHINE[it.anim](t, seedOf(it)) : {};
     return { id: it.id, x, y, r: it.r, c: it.color, p: it.power || 1, core: it.core, span: it.angle && it.angle < 360 ? (it.angle * Math.PI) / 180 : 0, turn: ((rot + (now.spin || 0) + 90) * Math.PI) / 180, gloom: it.gloom, beat: now.beat || 1, anim: it.anim };
@@ -1317,7 +1335,8 @@
     return n;
   }
   /* o: { gm, wall: cor da parede em volta da porta, t: instante da animação, fit: como a peça se encaixa nas vizinhas (fitAll, em
-     mapas-encaixe.js), who: de quem é o token, quando ele é de uma ficha: { img, color, cuts, down } (mapas-fichas.js) } */
+     mapas-encaixe.js), see: por dentro desta abertura aparece o andar de baixo, who: de quem é o token, quando ele é de uma ficha:
+     { img, color, cuts, down } (mapas-fichas.js) } */
   function drawItem(c, it, getImage, o) {
     if (it.k === 'light') return;
     if (it.k === 'area') { if (art().paintArea) art().paintArea(c, it, o || {}); return; } // mapas-areas.js
@@ -1341,7 +1360,7 @@
     if (def) {
       if (looksWall(it, o && o.gm) && !(o && o.gm)) return;
       const [w, h] = drawnOf(it);
-      put(art().sprite(def, { w, h, rot: it.rot, flip: it.flip, keep: it.keep, tint: it.k === 'door' ? (o && o.wall) || '#8d99a9' : it.tint, seed: seedOf(it), state: it.state, gm: o && o.gm, frame: frameOf(it, o && o.t), join: fit.join, skirt: fit.skirt }), it.scale || 1);
+      put(art().sprite(def, { w, h, rot: it.rot, flip: it.flip, keep: it.keep, tint: it.k === 'door' ? (o && o.wall) || '#8d99a9' : it.tint, seed: seedOf(it), state: it.state, gm: o && o.gm, see: o && o.see, frame: frameOf(it, o && o.t), join: fit.join, skirt: fit.skirt }), it.scale || 1);
       return;
     }
     const figure = figureOf(it);
@@ -1433,10 +1452,39 @@
     c.fillText(text, 0, 6);
     c.restore();
   }
+  /* Um vulto: a silhueta escura de um token, com um fio de luz em volta. Não diz quem é nem de que lado está */
+  const shapes = new WeakMap(); // desenho: a silhueta dele
+  function drawVeiled(c, it) {
+    const figure = figureOf(it);
+    const s = figure ? art().sprite(figure, { rot: it.rot, flip: it.flip, dye: it.dye }) : null;
+    c.save();
+    c.translate(it.x, it.y);
+    if (s) {
+      if (!shapes.has(s.cv)) {
+        const [w, hh] = [s.cv.width, s.cv.height];
+        const cv = art().canvas(w, hh);
+        const t = cv.getContext('2d', { willReadFrequently: true });
+        t.drawImage(s.cv, 0, 0);
+        const img = t.getImageData(0, 0, w, hh);
+        const px = new Uint32Array(img.data.buffer);
+        const solid = px.map((q) => ((q >>> 24) > 200 ? 1 : 0)); // a sombra no chão não entra
+        px.forEach((q, i) => { px[i] = !solid[i] ? 0 : solid[i - 1] && solid[i + 1] && solid[i - w] && solid[i + w] ? 0xf0190f0b : 0xf0a48e7c; });
+        t.putImageData(img, 0, 0);
+        shapes.set(s.cv, cv);
+      }
+      const zoom = (it.size || 1) / figure.w / CELL;
+      if (s.turn !== undefined) c.rotate((((it.rot || 0) - s.turn * 90) * Math.PI) / 180);
+      c.drawImage(shapes.get(s.cv), (-s.w * zoom) / 2, (-s.h * zoom) / 2, s.w * zoom, s.h * zoom);
+    } else {
+      c.fillStyle = '#0b0f19'; c.strokeStyle = '#7c8ea4'; c.lineWidth = 0.06;
+      c.beginPath(); c.arc(0, 0, tokenRadius(it), 0, 7); c.fill(); c.stroke();
+    }
+    c.restore();
+  }
   /* Nome, barras e condições ficam por cima da escuridão e com letra de tamanho fixo na tela. who: o que vem da ficha
      ({ name, bars, marks: siglas das condições, state: caído, turn: é a vez dele }); sem ele, vale o que está no token.
-     taken: os lugares dos nomes já escritos. Se dois vizinhos se cobririam, o segundo desce uma linha */
-  function drawTokenLabel(c, it, px, who, t, taken) {
+     taken: os lugares dos nomes já escritos. Se dois vizinhos se cobririam, o segundo desce uma linha. over: a quantos metros do chão ele está */
+  function drawTokenLabel(c, it, px, who, t, taken, over, gm) { // gm: lê o nome verdadeiro e, embaixo, o que os outros leem
     const r = tokenRadius(it);
     const bars = ((who && who.bars) || (it.bars || []).slice(0, 1)).filter((b) => b.max > 0);
     let y = it.y + r + 3 * px;
@@ -1449,7 +1497,7 @@
       y += tall + px;
     });
     const room = Math.max(64, (r * 2 + 1) / px); // nome comprido demais é cortado, para não cobrir o do vizinho
-    const name = (who && who.name) || it.name;
+    const name = (!gm && it.mask) || (who && who.name) || it.name;
     c.save();
     c.scale(px, px);
     c.font = '600 12px Figtree, system-ui, sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle';
@@ -1467,6 +1515,7 @@
       taken.push([at[0], at[1], half]);
       c.lineWidth = 3; c.lineJoin = 'round'; c.strokeStyle = 'rgba(0,0,0,0.85)'; c.strokeText(text, at[0], at[1]);
       c.fillStyle = '#ffffff'; c.fillText(text, at[0], at[1]);
+      if (gm && it.mask) { c.font = '500 11px Figtree, system-ui, sans-serif'; c.strokeText('“' + it.mask + '”', at[0], at[1] + 13); c.fillStyle = '#c3cad6'; c.fillText('“' + it.mask + '”', at[0], at[1] + 13); }
     }
     let top = (it.y - r) / px - 11;
     if (who && (who.state || (who.marks && who.marks.length))) { // em cima: caído, ou as condições pelas duas primeiras letras
@@ -1490,11 +1539,22 @@
       c.beginPath(); c.moveTo(x - 7, tip - 9); c.lineTo(x + 7, tip - 9); c.lineTo(x, tip); c.closePath();
       c.lineWidth = 3; c.lineJoin = 'round'; c.strokeStyle = 'rgba(0,0,0,0.85)'; c.stroke(); c.fillStyle = '#ffe08a'; c.fill();
     }
+    if (Math.abs(over) > 0.2) { // no alto à direita: uma seta e os metros
+      const text = alt().text(Math.abs(over));
+      const tip = over > 0 ? 3 : -3;
+      c.font = '700 10.5px Figtree, system-ui, sans-serif'; c.textAlign = 'left';
+      const [w, x, y0] = [Math.ceil(c.measureText(text).width) + 17, Math.round(it.x / px + (r / px) * 0.62), Math.round(it.y / px - (r / px) * 0.72)];
+      c.fillStyle = '#13303a'; c.strokeStyle = '#63d6e8'; c.lineWidth = 1;
+      c.beginPath(); c.rect(x + 0.5, y0 - 7.5, w, 15); c.fill(); c.stroke();
+      c.fillStyle = '#63d6e8'; c.beginPath(); c.moveTo(x + 4, y0 + tip); c.lineTo(x + 11, y0 + tip); c.lineTo(x + 7.5, y0 - tip); c.closePath(); c.fill();
+      c.fillStyle = '#ffffff'; c.fillText(text, x + 14, y0 + 1);
+    }
     c.restore();
   }
   /* A marca de um objeto que se usa, no canto dele e do mesmo tamanho em qualquer zoom: box, guarda itens; lock, trancado;
      take, dá para pegar */
-  const MARKS = { box: 'M-5-2h10v6h-10zM-5-2l1.5-3h7l1.5 3M-1.5 0.5h3', lock: 'M-4-1h8v6h-8zM-2.5-1v-2a2.5 2.5 0 0 1 5 0v2', take: 'M0-5v7M-3-1l3 3 3-3M-5 5h10', shop: 'M-5-1.5l1-3.5h8l1 3.5zM-4-1.5v6.5h8v-6.5M-1 5v-3.5h2v3.5' };
+  const MARKS = { box: 'M-5-2h10v6h-10zM-5-2l1.5-3h7l1.5 3M-1.5 0.5h3', lock: 'M-4-1h8v6h-8zM-2.5-1v-2a2.5 2.5 0 0 1 5 0v2', take: 'M0-5v7M-3-1l3 3 3-3M-5 5h10', shop: 'M-5-1.5l1-3.5h8l1 3.5zM-4-1.5v6.5h8v-6.5M-1 5v-3.5h2v3.5',
+    up: 'M0 5v-10M-3.5-1.5l3.5-3.5 3.5 3.5', down: 'M0-5v10M-3.5 1.5l3.5 3.5 3.5-3.5', lift: 'M-3.5-1.5l3.5-3.5 3.5 3.5M-3.5 1.5l3.5 3.5 3.5-3.5' };
   function drawMark(c, it, px, kind) {
     const b = boundsOf(it);
     const [x, y] = [b.x + b.w, b.y];
@@ -1567,7 +1627,7 @@
       const { rows } = last;
       const blank = blankOf(rows[0].length);
       const colors = {};
-      const code = (ch) => { if (!(ch in colors)) { const d = FLOORS[ch] || WALLS[ch]; const n = d ? parseInt(d.color.slice(1), 16) : 0; colors[ch] = d ? [n >> 16, (n >> 8) & 255, n & 255, 255] : null; } return colors[ch]; };
+      const code = (ch) => { if (!(ch in colors)) { const d = FLOORS[ch] || WALLS[ch]; const n = d ? parseInt(d.color.slice(1), 16) : 0; colors[ch] = d ? [n >> 16, (n >> 8) & 255, n & 255, d.see ? 70 : 255] : null; } return colors[ch]; };
       for (let ty = Math.floor(area.y0 / TILE) * TILE; ty < area.y1; ty += TILE) for (let tx = Math.floor(area.x0 / TILE) * TILE; tx < area.x1; tx += TILE) {
         const [w, hh] = [Math.min(TILE, rows[0].length - tx), Math.min(TILE, rows.length - ty)];
         const id = tx + ',' + ty;
@@ -1724,14 +1784,30 @@
 
   /* Os desenhos que formam a vista de uma altura, de baixo para cima. Andares da mesma altura viram um desenho só, e o piso de um
      emenda no do outro; andar com transparência ou com imagem de fundo fica num desenho próprio.
-     Desenho: { id, order, alpha, bg: o andar da imagem, floors: ids, rows, cover } */
+     Embaixo do mais baixo deles só entra o que aparece pelas aberturas dele (peek).
+     Desenho: { id, order, alpha, bg: o andar da imagem, floors: ids, rows, cover, open: as aberturas dos andares dele (opensOf, em
+     mapas-altura.js), holes: os buracos e as escotilhas delas, peek: { cells, path, blocks } ou null } */
   function createStack() {
     const kept = new Map();
-    function coverOf(rows, box) { // onde o desenho tapa o que está embaixo
+    let peeks = []; // a última resposta de cada altura vista por uma abertura
+    function peekOf(open, last, n) { // as casas por onde se vê o andar de baixo. last: as da abertura de cima, quando se olha por mais de uma
+      const old = peeks[n];
+      if (old && old.last === last && old.open.length === open.length && old.open.every((q, i) => q === open[i])) return old;
+      const cells = new Map();
+      open.forEach((q) => q.see.forEach((at, id) => { if (!last || last.cells.has(id)) cells.set(id, at); }));
+      const list = Array.from(cells.values());
+      const side = (i, fn) => list.reduce((v, q) => fn(v, q[i]), list[0][i]);
+      const text = list.length && areaFrom((x, y) => cells.has(alt().spot(x, y)), side(0, Math.min), side(1, Math.min), side(0, Math.max) + 1, side(1, Math.max) + 1);
+      const path = new Path2D();
+      if (text) areaOf(text).rects.forEach((q) => path.rect(...q));
+      peeks[n] = { open, last, cells, path, blocks: new Set(list.map((q) => q.map((v) => Math.floor(v / BLOCK) * BLOCK).join())) };
+      return peeks[n];
+    }
+    function coverOf(rows, box, open) { // onde o desenho tapa o que está embaixo
       const [cols, count] = [rows[0].length, rows.length];
       const reachBox = () => { const q = join(box ? { x0: box[0], y0: box[1], x1: box[0] + box[2], y1: box[1] + box[3] } : null, paintedIn(rows) || { x0: Infinity, y0: Infinity, x1: 0, y1: 0 }); return [Math.max(0, q.x0), Math.max(0, q.y0), Math.min(cols, q.x1), Math.min(count, q.y1)]; };
       const inBox = (x, y) => Boolean(box) && x >= box[0] && y >= box[1] && x < box[0] + box[2] && y < box[1] + box[3];
-      const has = (x, y) => { const ch = cellAt(rows, x, y); return ch !== '' && (ch !== EMPTY || inBox(x, y)); };
+      const has = (x, y) => { const ch = cellAt(rows, x, y); return ch !== '' && (ch !== EMPTY || inBox(x, y)) && !open.some((q) => q.see.has(alt().spot(x, y))); };
       const full = new Map();
       let shape = null;
       return {
@@ -1740,16 +1816,28 @@
           const id = bx + ',' + by;
           if (!full.has(id)) {
             let all = true;
-            for (let y = by; all && y < Math.min(count, by + BLOCK); y++) if (rows[y].slice(bx, bx + BLOCK).includes(EMPTY)) for (let x = bx; all && x < Math.min(cols, bx + BLOCK); x++) all = has(x, y);
+            for (let y = by; all && y < Math.min(count, by + BLOCK); y++) if (open.length || rows[y].slice(bx, bx + BLOCK).includes(EMPTY)) for (let x = bx; all && x < Math.min(cols, bx + BLOCK); x++) all = has(x, y);
             full.set(id, all);
           }
           return full.get(id);
         },
-        get shape() { // { path: as casas, edge: o risco em volta delas }
+        get shape() { // { path: as casas, edge: o risco em volta delas, lips: a beirada do piso onde ele acaba sem parede, em faixas [força da luz, casas] }
           if (!shape) {
             const path = new Path2D();
             areaOf(areaFrom(has, ...reachBox())).rects.forEach((r) => path.rect(...r));
-            shape = { path, edge: contour(has, ...reachBox()) };
+            const px = 1 / CELL;
+            const lips = [0.55, 0.28, -0.6].map((force) => [force, new Path2D()]);
+            const [bright, soft, dark] = lips.map((q) => q[1]);
+            const gone = (x, y) => { const ch = cellAt(rows, x, y); return (ch === '' || ch === EMPTY) && !inBox(x, y); };
+            const [x0, y0, x1, y1] = reachBox();
+            for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) { // a luz vem do alto à esquerda
+              if (gone(x, y) || isWall(cellAt(rows, x, y))) continue;
+              if (gone(x, y - 1)) { bright.rect(x, y, 1, px); soft.rect(x, y + px, 1, px); }
+              if (gone(x - 1, y)) { bright.rect(x, y, px, 1); soft.rect(x + px, y, px, 1); }
+              if (gone(x, y + 1)) { dark.rect(x, y + 1 - px, 1, px); soft.rect(x, y + 1 - 2 * px, 1, px); }
+              if (gone(x + 1, y)) { dark.rect(x + 1 - px, y, px, 1); soft.rect(x + 1 - 2 * px, y, px, 1); }
+            }
+            shape = { path, edge: contour(has, ...reachBox()), lips };
           }
           return shape;
         }
@@ -1757,18 +1845,28 @@
     }
     return function stack(scene, floor, only) {
       const out = [];
-      (only ? [floor] : stackOf(scene, floor.order)).forEach((f) => {
+      const opens = only ? new Map() : alt().opensOf(scene);
+      const list = (only ? [floor] : stackOf(scene, floor.order)).map((f) => [f, null]);
+      for (let low = Math.min(floor.order, 0), peek = null, n = 0; opens.size; low--, n++) { // pelas aberturas do mais baixo aparece o que está embaixo dele, e assim por diante
+        const open = scene.floors.filter((f) => f.order === low && opens.has(f.id) && !isHidden(scene, f)).map((f) => opens.get(f.id));
+        peek = open.length ? peekOf(open, peek, n) : null;
+        if (!peek || !peek.cells.size) break;
+        list.unshift(...stackOf(scene, low - 1).map((f) => [f, peek]));
+      }
+      list.forEach(([f, peek]) => {
         const alpha = f.alpha || 1;
         const last = out[out.length - 1];
-        if (last && last.order === f.order && last.alpha === 1 && alpha === 1 && !f.bg) { last.floors.push(f.id); last.parts.push(f.rows); } else out.push({ id: f.id, order: f.order, alpha, bg: f.bg ? f : null, floors: [f.id], parts: [f.rows] });
+        if (last && last.order === f.order && last.alpha === 1 && alpha === 1 && !f.bg) { last.floors.push(f.id); last.parts.push(f.rows); } else out.push({ id: f.id, order: f.order, alpha, bg: f.bg ? f : null, floors: [f.id], parts: [f.rows], peek });
       });
       out.forEach((p) => {
         const old = kept.get(p.id);
         const box = p.bg ? bgBox(scene, p.bg) : null;
         const same = old && old.parts.length === p.parts.length && old.parts.every((r, i) => r === p.parts[i]);
         p.box = box;
+        p.open = p.floors.map((id) => opens.get(id)).filter(Boolean);
+        p.holes = [].concat(...p.open.map((q) => q.holes));
         p.rows = same ? old.rows : overlay(p.parts);
-        p.cover = same && String(old.box) === String(box) ? old.cover : coverOf(p.rows, box);
+        p.cover = same && String(old.box) === String(box) && old.open.length === p.open.length && old.open.every((q, i) => q === p.open[i]) ? old.cover : coverOf(p.rows, box, p.open);
         kept.set(p.id, p);
       });
       if (kept.size > 60) kept.forEach((p, id) => { if (!out.includes(p)) kept.delete(id); });
@@ -1788,7 +1886,8 @@
      quem muda algo troca por outra, e é assim que o pintor sabe o que refazer.
      draw(ctx, cena, opções): view { x, y, s } em pixels; ratio da tela; floorId (a altura de quem olha é a desse andar);
      only (só esse andar, sem os de baixo); gm (vê o que está oculto); lift (itens fora do lugar enquanto são arrastados);
-     sees (se um token ou uma área está à vista), veil (cobre a cena já iluminada com a névoa) e over (o que fica por cima dela, [{ it, alpha }]), de
+     sees (se um token ou uma área está à vista), veil (cobre a cena já iluminada com a névoa), over (o que fica por cima dela,
+     [{ it, alpha, dim: só um vulto, rise: quantos metros acima de quem olha, para quem está noutro andar }]) e lids (os tetos que ela não deixa ver por baixo, [{ lid, look, alpha }], com lidOf, em mapas-altura.js), de
      mapas-nevoa.js; glow (claridade em volta de quem olha, no escuro)
      e recall ({ cv, box }: um ponto por casa lembrada, que continua dando para ler no escuro);
      dark (a escuridão agora, enquanto ela muda aos poucos; sem ela, a da cena);
@@ -1799,6 +1898,7 @@
     const ground = createGround(again);
     const ripples = createRipples();
     const stack = createStack();
+    const relief = alt().createRelief();
     let frames = 0;
     const lines = new Map(); // as linhas da grade: { as caixas em que elas aparecem: o traçado }
     const gapsOf = new Map(); // casas com porta em cada desenho
@@ -1842,10 +1942,12 @@
       const view = [area.x0, area.y0, area.x1 - area.x0, area.y1 - area.y0];
       plate(page, view, '#0b0e14');
       const passes = stack(scene, floor, o.only);
+      const first = Math.max(0, passes.findIndex((p) => !p.peek)); // antes dele, só o que aparece pelas aberturas
       passes.forEach((p, i) => {
         const above = passes.slice(i + 1).filter((q) => q.alpha === 1);
-        p.hides = above.length ? (x, y) => above.some((q) => q.cover.has(x, y)) : null; // a casa está tapada por um andar de cima
-        p.skip = above.length ? (x, y) => above.some((q) => q.cover.full(x, y)) : null;
+        const { peek } = p;
+        p.hides = peek ? (x, y) => !peek.cells.has(alt().spot(x, y)) || above.some((q) => q.cover.has(x, y)) : above.length ? (x, y) => above.some((q) => q.cover.has(x, y)) : null; // a casa está tapada por um andar de cima
+        p.skip = peek ? (x, y) => !peek.blocks.has(x + ',' + y) : above.length ? (x, y) => above.some((q) => q.cover.full(x, y)) : null;
       });
 
       const hiddenLayers = new Set(scene.layers.filter((l) => l.hidden).map((l) => l.id));
@@ -1893,8 +1995,9 @@
       const whoOf = (it) => (it.k === 'token' && o.who ? o.who(it) : null);
       const veil = (from, to) => { const a = 1 - seenFrom(floor.order - from) / seenFrom(floor.order - to); if (a > 0) plate(page, view, 'rgba(5, 8, 14, ' + a + ')'); }; // quanto mais embaixo, mais escuro
       passes.forEach((p, i) => {
-        const c = p.alpha < 1 ? sheet.getContext('2d') : page;
-        if (p.alpha < 1) { sheet.width = page.canvas.width; sheet.height = page.canvas.height; }
+        const apart = p.alpha < 1 || p.holes.length > 0; // o que é transparente ou tem um buraco sai numa folha separada
+        const c = apart ? sheet.getContext('2d') : page;
+        if (apart) { sheet.width = page.canvas.width; sheet.height = page.canvas.height; }
         if (i && p.order > passes[i - 1].order) {
           veil(passes[i - 1].order, p.order);
           page.setTransform(side, 0, 0, side, ox, oy); // sombra em volta de quem está mais alto, em degraus de pixel da arte
@@ -1905,6 +2008,7 @@
           [4, 9, 15].forEach((w) => { page.lineWidth = w / CELL; page.stroke(p.cover.shape.edge); });
           page.restore();
         }
+        if (p.peek) { c.save(); c.setTransform(side, 0, 0, side, ox, oy); c.clip(p.peek.path); }
         p.items = itemsOf(p);
         p.visible = p.items.filter((it) => o.gm || ((!secret(it) || (o.own && o.own(it))) && it.k !== 'entry' && ((it.k !== 'token' && it.k !== 'area') || !o.sees || o.sees(it))));
         const gaps = [];
@@ -1932,24 +2036,34 @@
           }
         }
         c.setTransform(1, 0, 0, 1, 0, 0);
-        ground.draw(c, { id: p.id, rows: p.rows, gaps: gapsOf.get(p.id).set, bare: Boolean(i || p.bg), stars: !i && scene.back === 'stars', skip: p.skip, edge: o.edge }, area, side, place, frame);
+        ground.draw(c, { id: p.id, rows: p.rows, gaps: gapsOf.get(p.id).set, bare: Boolean(i > first || p.bg), stars: i === first && scene.back === 'stars', skip: p.skip, edge: o.edge }, area, side, place, frame);
 
         c.setTransform(side, 0, 0, side, ox, oy);
         if (t !== undefined && ripples(c, p, area, t)) next = 2 - (t % 2);
         if (grid.show && !o.noGrid && step) {
-          if (i) { c.save(); c.clip(p.cover.shape.path); drawGrid(c, grid.alpha); c.restore(); } else if (!scene.blocks) drawGrid(c, grid.alpha);
+          if (i > first) { c.save(); c.clip(p.cover.shape.path); drawGrid(c, grid.alpha); c.restore(); } else if (!scene.blocks) drawGrid(c, grid.alpha);
           else { // no espaço em volta a grade é mais apagada; dentro dos blocos, o resto dela completa a força
             const faint = grid.alpha * FAINT;
             drawGrid(c, faint);
             drawGrid(c, 1 - (1 - grid.alpha) / (1 - faint), blocksOf(scene));
           }
         }
+        c.setTransform(1, 0, 0, 1, 0, 0);
+        c.imageSmoothingEnabled = side < CELL;
+        relief(c, scene, p, area, place);
+        c.setTransform(side, 0, 0, side, ox, oy);
+        if (i > first) p.cover.shape.lips.forEach(([force, path]) => { c.fillStyle = force > 0 ? 'rgba(255, 246, 224, ' + force + ')' : 'rgba(5, 8, 14, ' + -force + ')'; c.fill(path); });
+        if (p.holes.length) { // a boca de cada buraco fica aberta para o andar de baixo
+          c.globalCompositeOperation = 'destination-out';
+          p.holes.forEach((it) => { const [w, hh] = it.a === 'buraco' ? [it.w * 0.4, it.h * 0.4] : Array(2).fill(Math.min(it.w, it.h) / 2 - (2.5 / CELL) * (it.scale || 1)); c.beginPath(); c.ellipse(it.x, it.y, w, hh, ((it.rot || 0) * Math.PI) / 180, 0, 7); c.fill(); });
+          c.globalCompositeOperation = 'source-over';
+        }
         const show = (it) => {
           if (!near(it) || buried(p, it)) return;
           const now = (it.wire || it.auto) && !isLit(it, rig) ? undefined : t; // luminária sem energia não se mexe
           c.imageSmoothingEnabled = !(it.a || it.look) || scale < CELL;
-          c.globalAlpha = secret(it) ? 0.45 : 1;
-          drawItem(c, it, getImage, { gm: o.gm, plain: o.plain, wall: it.k === 'door' ? wallColor(p.rows, it) : '', t: now, fit: fits.get(it), who: whoOf(it) });
+          c.globalAlpha = secret(it) ? 0.45 : it.hide ? 0.6 : 1; // hide: um token que se esconde
+          drawItem(c, it, getImage, { gm: o.gm, plain: o.plain, wall: it.k === 'door' ? wallColor(p.rows, it) : '', t: now, fit: fits.get(it), who: whoOf(it), see: it.k === 'door' && p.holes.includes(it) });
           const rest = restOf(it, now);
           if (rest) next = Math.min(next || rest, rest);
         };
@@ -1959,7 +2073,8 @@
         p.visible.forEach((it) => { if (it.k !== 'area') show(it); });
         zones.forEach((it) => { if (onTop(it)) show(it); });
         c.globalAlpha = 1;
-        if (p.alpha < 1) { page.setTransform(1, 0, 0, 1, 0, 0); page.globalAlpha = p.alpha; page.drawImage(sheet, 0, 0); page.globalAlpha = 1; }
+        if (p.peek) c.restore();
+        if (apart) { page.setTransform(1, 0, 0, 1, 0, 0); page.globalAlpha = p.alpha; page.drawImage(sheet, 0, 0); page.globalAlpha = 1; }
       });
       if (passes.length && passes[passes.length - 1].order < floor.order) veil(passes[passes.length - 1].order, floor.order);
       ground.trim(side, frame);
@@ -1967,12 +2082,19 @@
       const shine = paintLight(page, scene, passes, area, side, place, o, t);
       if (shine) next = Math.min(next || shine, shine);
       if (o.veil) o.veil(page, area, side, place);
-      (o.over || []).forEach(({ it, alpha }) => {
+      (o.lids || []).forEach(({ lid, look, alpha }) => {
+        page.setTransform(side, 0, 0, side, ox, oy);
+        page.globalAlpha = alpha;
+        const night = o.dark === undefined ? scene.dark : o.dark;
+        alt().paintLid(page, lid, look, night > 0 ? shadeColor(Math.min(0.85, night)) : '');
+        page.globalAlpha = 1;
+      });
+      (o.over || []).forEach(({ it, alpha, dim }) => {
         if (!near(it)) return;
         page.setTransform(side, 0, 0, side, ox, oy);
         page.globalAlpha = alpha;
         page.imageSmoothingEnabled = !it.look || scale < CELL;
-        drawItem(page, it, getImage, { who: whoOf(it) });
+        if (dim) drawVeiled(page, it); else drawItem(page, it, getImage, { who: whoOf(it) });
         page.globalAlpha = 1;
       });
       if (shrink) {
@@ -1992,9 +2114,10 @@
         passes.forEach((p) => p.visible.filter((it) => it.k === 'token' && near(it) && !(p.hides && p.hides(Math.floor(it.x), Math.floor(it.y)))).forEach((it) => {
           const who = whoOf(it);
           ctx.globalAlpha = secret(it) ? 0.5 : 1;
-          drawTokenLabel(ctx, it, px, who, o.t, taken);
+          drawTokenLabel(ctx, it, px, who, o.t, taken, alt().overOf(scene, it), o.gm);
           if (who && who.turn && o.t !== undefined) next = Math.min(next || 4, 4 - (o.t % 4));
         }));
+        (o.over || []).forEach(({ it, dim, rise }) => { if (rise && near(it)) { ctx.globalAlpha = 1; drawTokenLabel(ctx, dim ? { k: 'token', x: it.x, y: it.y, size: it.size } : it, px, dim ? null : whoOf(it), o.t, taken, rise); } });
         ctx.globalAlpha = 1;
       }
       return next;
@@ -2046,7 +2169,8 @@
         const pools = glowed.list.filter(([x, y]) => inView(x, y, 2) && !(p.hides && p.hides(Math.floor(x), Math.floor(y))));
         return { p, lit, pools, glowed, gloom, night };
       });
-      const shaded = dark > 0 || plan.some((l) => l.gloom.length || l.night.length);
+      const indoor = dark < 1 ? alt().indoorOf(scene, passes) : []; // embaixo de um teto não entra a luz do dia
+      const shaded = dark > 0 || indoor.length > 0 || plan.some((l) => l.gloom.length || l.night.length);
       if (!shaded && plan.every((l) => !l.lit.length && !l.pools.length)) return next;
       const zone = scene.blocks ? zoneOf(scene, plan, area) : area;
       let q = scale >= CELL ? CELL : scale >= 8 ? 8 : 4; // resolução do mapa de luz, em pixels por casa
@@ -2054,8 +2178,8 @@
       const [w, hh] = [(zone.x1 - zone.x0) * q, (zone.y1 - zone.y0) * q];
       plan.forEach((l) => { const same = passes.filter((p) => p.order === l.p.order); l.beams = l.lit.length ? castAll(l.p.order, same, l.lit) : []; l.shadows = l.gloom.length ? castAll(l.p.order, same, l.gloom, shadeColor(dim)) : []; });
       const from = plan.findIndex((l) => l.lit.length || l.pools.length); // andares que só tapam a luz de quem tem luz embaixo
-      const now = [zone.x0, zone.y0, w, hh, q, dark, o.recall ? mark(o.recall) : 0].concat(plan.map((l, i) => [i > from && from >= 0 ? mark(l.p.cover) + '/' + l.p.alpha : '', l.pools.length ? mark(l.glowed) : 0].concat(l.beams.map((b, j) => b.n + '*' + (l.lit[j].beat || 1)), l.shadows.map((b) => b.n), l.night.map((it) => [it.x, it.y, it.cells])).join(' '))).join('|');
-      if (glow !== now) mixLight(plan, zone, q, w, hh, dark, dim, shaded, o.recall);
+      const now = [zone.x0, zone.y0, w, hh, q, dark, o.recall ? mark(o.recall) : 0, indoor.map((k) => k.n)].concat(plan.map((l, i) => [i > from && from >= 0 ? mark(l.p.cover) + '/' + l.p.alpha : '', l.pools.length ? mark(l.glowed) : 0].concat(l.beams.map((b, j) => b.n + '*' + (l.lit[j].beat || 1)), l.shadows.map((b) => b.n), l.night.map((it) => [it.x, it.y, it.cells])).join(' '))).join('|');
+      if (glow !== now) mixLight(plan, zone, q, w, hh, dark, dim, shaded, o.recall, indoor);
       glow = now;
       const [a, b] = place(zone.x0, zone.y0);
       const [c, d] = place(zone.x1, zone.y1);
@@ -2081,7 +2205,7 @@
 
     // O desenho de cada luz, já cortado pelas paredes. Só refaz a luz que mudou ou que teve algo mudado em volta
     function castAll(order, same, lit, black) { // same: os desenhos desta altura. black: a cor do escuro, para as fontes que apagam
-      const list = [].concat(...same.map((p) => p.items.filter((it) => it.k === 'door' || it.k === 'wall' || blocksLight(it))));
+      const list = [].concat(...same.map((p) => p.items.filter((it) => it.k === 'door' || it.k === 'wall' || (it.k === 'area' ? it.t === 'wall' : blocksLight(it)))));
       let barrier = barriers.get(order);
       if (!barrier || barrier.parts.length !== same.length || same.some((p, i) => p.rows !== barrier.parts[i]) || barrier.list.length !== list.length || list.some((it, i) => it !== barrier.list[i])) {
         barrier = { parts: same.map((p) => p.rows), list, n: ++marks, walls: blockersOf({ rows: same.length > 1 ? overlay(same.map((p) => p.rows)) : same[0].rows }, list) };
@@ -2119,7 +2243,7 @@
       return got;
     }
     // Soma as luzes no mapa de luz (glowMap), de baixo para cima, e, com o mapa escuro, monta a sombra que cobre a cena (shade)
-    function mixLight(plan, area, q, w, hh, dark, dim, shaded, recall) {
+    function mixLight(plan, area, q, w, hh, dark, dim, shaded, recall, indoor) {
       [glowMap, shade].forEach((cv) => { if (cv.width !== w || cv.height !== hh) { cv.width = w; cv.height = hh; } });
       const g = glowMap.getContext('2d');
       g.setTransform(1, 0, 0, 1, 0, 0);
@@ -2128,12 +2252,13 @@
       g.imageSmoothingEnabled = q < CELL;
       const stamp = (cv, x, y) => { const R = cv.width / CELL / 2; g.drawImage(cv, Math.round((x - R - area.x0) * q), Math.round((y - R - area.y0) * q), R * 2 * q, R * 2 * q); };
       let any = false;
-      plan.forEach((l) => {
+      plan.forEach((l, i) => {
+        const { peek } = i ? plan[i - 1].p : {}; // do que está embaixo do mais baixo, só passa a luz das aberturas
         if (any) {
-          g.globalCompositeOperation = 'destination-out';
+          g.globalCompositeOperation = peek && !l.p.peek ? 'destination-in' : 'destination-out';
           g.globalAlpha = l.p.alpha;
           g.setTransform(q, 0, 0, q, -area.x0 * q, -area.y0 * q);
-          g.fill(l.p.cover.shape.path);
+          g.fill(peek && !l.p.peek ? peek.path : l.p.cover.shape.path);
           g.setTransform(1, 0, 0, 1, 0, 0);
         }
         any = any || Boolean(l.lit.length || l.pools.length);
@@ -2148,6 +2273,12 @@
       s.globalCompositeOperation = 'source-over';
       s.fillStyle = shadeColor(dark);
       s.fillRect(0, 0, w, hh);
+      if (indoor.length) {
+        s.setTransform(q, 0, 0, q, -area.x0 * q, -area.y0 * q);
+        s.fillStyle = shadeColor(dim);
+        indoor.forEach((k) => s.fill(k.path));
+        s.setTransform(1, 0, 0, 1, 0, 0);
+      }
       s.imageSmoothingEnabled = q < CELL;
       plan.forEach((l) => { // áreas de escuridão e fontes que apagam
         s.fillStyle = shadeColor(dim);
@@ -2221,7 +2352,7 @@
   window.VORTEX_MAPAS_MOTOR = {
     EMPTY, MIN_SIDE, MAX_SIDE, SPACE, HOME, PATCH, MAX_FLOORS, LIMITS,
     clamp, isFloor, isWall, defOf, emptyRows, sizeOf, cellAt, paintedIn, filled, sameRows, fillRect, strokeRect, paintLine, outsideOf, wallAround, unwall, flood, dress, upgrade, fromEmoji,
-    BAYER, TOUCH, cellsOf, cellsFrom, heartOf, movedBy, relink, blocksLight, rigOf, lampsOf, carried,
+    BAYER, TOUCH, brightAt, cellsOf, cellsFrom, heartOf, movedBy, relink, blocksLight, rigOf, lampsOf, carried,
     looksWall, tokenRadius, cellsBetween, turns, figureOf, facing, spanOf, drawnOf, boundsOf, slide, hits, lineFrom, bandOf, sortedItems, structureFrom, doorCells, pieceItem, turnItems, turnPart, turnScene, alignStairs, reframe, contentBox,
     autoName, areaOf, areaFrom, shiftArea, contour, buildingAt, overlay, ground, heights, groupOf, inScope, isHidden, covers, bgBox, stackOf, floorAt, landing, shellOf, within, footprint, raise, tidy, gridFrom,
     framesOf, blocksOf, blockAt, inBox, shiftBox, overlaps, cropScene, clearBox, pasteBox, wipe, withoutHidden, extentOf, reachOf, viewOf, trim, floorInFrame, packRows, readRows,

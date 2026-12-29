@@ -13,6 +13,7 @@
   const M = window.VORTEX_MAPAS_MOTOR;
   const B = window.VORTEX_MAPAS_BANCO;
   const K = window.VORTEX_MAPAS.kit;
+  const A = window.VORTEX_MAPAS_ALTURA;
   const { ctx, h, fail, run, icon, button, primary, ghost, iconButton, field, numberInput, slider, select, check, row, segmented, group, swatches, ask, actButton: act } = K;
   const { clamp, EMPTY } = M;
 
@@ -97,6 +98,8 @@
     const room = (n) => { if (ed.scene().floors.length + n > M.MAX_FLOORS) throw fail('Um mapa vai até ' + M.MAX_FLOORS + ' andares, somando os das estruturas.'); };
     const copies = (items, f) => items.map((it) => Object.assign({}, it, { id: B.newId(), f, by: ed.me }));
 
+    // Uma construção que ganha um andar leva o teto para ele. low e high: o andar em que ele estava e o novo
+    const raised = (items, low, high, has) => items.flatMap((it) => { if (!A.isRoof(it) || it.f !== low) return [it]; const [up, stays] = K.partMark(it, has); return [up && Object.assign({}, up, { f: high }), stays].filter(Boolean); });
     // Andar novo em cima (dir 1) ou embaixo (dir -1) de todos os da pasta
     function add(gid, dir) {
       room(1);
@@ -104,21 +107,26 @@
       const list = floorsOf(gid);
       const edge = list.reduce((n, f) => (dir > 0 ? Math.max(n, f.order) : Math.min(n, f.order)), baseIn(st, gid));
       const near = list.find((f) => f.order === edge) || under(gid);
-      const made = born(near, areaFor(gid), dir);
+      const area = areaFor(gid);
+      const made = born(near, area, dir);
       const f = { id: B.newId(), name: M.autoName(edge + dir), order: edge + dir, bg: '', rows: made.rows, ox: near.ox || 0, oy: near.oy || 0 };
       if (gid) f.g = gid;
       pick('');
       closed.delete(gid);
-      ed.save({ floors: st.floors.concat(f), items: st.items.concat(copies(made.items, f.id)) });
+      const roofed = dir > 0 && opt.birth !== 'blank';
+      ed.save({ floors: st.floors.concat(f), items: (roofed ? raised(st.items, near.id, f.id, area.has) : st.items).concat(copies(made.items, f.id)) });
       ed.goFloor(f.id);
     }
     // Como um andar nasce: vazio, igual ao vizinho ou só com as paredes de fora dele
     function born(near, area, dir) {
       if (opt.birth === 'blank') return { rows: blank(), items: [] };
       const rows = M.within(blank(), near.rows, area.has);
-      const items = ed.scene().items.filter((it) => it.f === near.id && it.k !== 'token' && it.k !== 'entry' && area.has(...cellOf(it)));
+      const items = ed.scene().items.filter((it) => it.f === near.id && it.k !== 'token' && it.k !== 'entry' && !A.isRoof(it)).map((it) => within(it, area.has)).filter(Boolean);
       return opt.birth === 'copy' ? { rows, items } : M.shellOf(rows, items, area, dir > 0);
     }
+    // Uma peça que cabe em has(x, y), ou null. De uma marca, só as casas que estão ali
+    const within = (it, has) => (K.isMark(it) ? K.partMark(it, has)[0] : has(...cellOf(it)) ? it : null);
+    const solid = (items) => items.filter((it) => !K.isMark(it)).length;
     // Tira andares com tudo o que há neles. O que estava em cima desce para não ficar um vão
     function drop(st, ids) {
       const gone = st.floors.filter((f) => ids.has(f.id));
@@ -145,7 +153,7 @@
       const seq = seqOf(st, f.g || '');
       seq.splice(seq.indexOf(f.id), 0, id);
       const twin = Object.assign({}, f, { id, name: f.name === M.autoName(f.order) ? f.name : ('Cópia de ' + f.name).slice(0, 40) });
-      save(arrange(Object.assign({}, st, { floors: st.floors.concat(twin), items: st.items.concat(copies(st.items.filter((it) => it.f === f.id && it.k !== 'token'), id)) }), f.g || '', seq));
+      save(arrange(Object.assign({}, st, { floors: st.floors.concat(twin), items: raised(st.items, f.id, id, () => true).concat(copies(st.items.filter((it) => it.f === f.id && it.k !== 'token' && !A.isRoof(it)), id)) }), f.g || '', seq));
       ed.goFloor(id);
     }
     // O andar logo abaixo na pasta. O mais baixo de uma estrutura fica em cima do chão em que ela se apoia
@@ -158,11 +166,11 @@
     function merge(f) {
       const st = state();
       const low = belowOf(f);
-      const has = (it) => { const c = M.cellAt(f.rows, ...cellOf(it)); return c !== '' && c !== EMPTY; };
+      const bare = (x, y) => { const c = M.cellAt(f.rows, x, y); return c === '' || c === EMPTY; }; // onde o de baixo continua à vista
       const picture = f.bg && !low.bg ? { bg: f.bg, bgAt: M.bgBox(ed.scene(), f), bgTurn: f.bgTurn || 0, bgFlip: Boolean(f.bgFlip) } : {};
       const now = Object.assign({}, st, {
         floors: put(st.floors.filter((x) => x !== f), low.id, Object.assign({ rows: M.overlay([low.rows, f.rows]) }, picture)),
-        items: st.items.filter((it) => it.f !== low.id || it.k === 'token' || !has(it)).map((it) => (it.f === f.id ? Object.assign({}, it, { f: low.id }) : it)),
+        items: st.items.map((it) => (it.f === f.id ? Object.assign({}, it, { f: low.id }) : it.f !== low.id || it.k === 'token' ? it : within(it, bare))).filter(Boolean),
         shown: st.shown === f.id ? low.id : st.shown
       });
       ed.goFloor(low.id);
@@ -179,10 +187,9 @@
     function trim(st, id, has) {
       const f = st.floors.find((x) => x.id === id);
       const rows = M.within(blank(), f.rows, has);
-      const out = new Set(st.items.filter((it) => it.f === id && !has(...cellOf(it))));
       const fall = (it) => Object.assign({}, it, { f: M.ground(st).id, x: clamp(it.x, 0.5, rows[0].length - 0.5), y: clamp(it.y, 0.5, rows.length - 0.5) });
-      const items = st.items.filter((it) => !out.has(it) || it.k === 'token').map((it) => (out.has(it) ? fall(it) : it));
-      return { st: Object.assign({}, st, { floors: put(st.floors, id, { rows }), items }), cells: M.filled(f.rows) - M.filled(rows), pieces: st.items.length - items.length };
+      const items = st.items.map((it) => (it.f !== id ? it : within(it, has) || (it.k === 'token' ? fall(it) : null))).filter(Boolean);
+      return { st: Object.assign({}, st, { floors: put(st.floors, id, { rows }), items }), cells: M.filled(f.rows) - M.filled(rows), pieces: solid(st.items) - solid(items) };
     }
     // Uma mudança que pode deixar algo de fora. make() devolve { st, cells, pieces }: perder peças pede confirmação, e casas pintadas, só um aviso
     async function attempt(title, make) {
@@ -324,12 +331,18 @@
       const hole = around(low.rows, area);
       const cleared = area.rects.reduce((out, [x, y, w, hh]) => M.fillRect(out, x, y, x + w - 1, y + hh - 1, hole), low.rows);
       const own = new Set(floorsOf(g.id).map((f) => f.id));
-      const covered = (it) => { const c = M.cellAt(part, ...cellOf(it)); return c !== '' && c !== EMPTY; };
-      const goes = (it) => own.has(it.f) || (it.f === low.id && area.has(...cellOf(it)));
+      const bare = (x, y) => { const c = M.cellAt(part, x, y); return c === '' || c === EMPTY; }; // onde ela não chega, no lugar novo
+      const go = (it) => Object.assign({}, it, { x: it.x + dx, y: it.y + dy });
+      const moved = (it) => { // o que é dela anda, e o que estava no lugar novo sai
+        if (own.has(it.f)) return [go(it)];
+        if (it.f !== low.id) return [it];
+        const [mine, stays] = K.isMark(it) ? K.partMark(it, area.has) : area.has(...cellOf(it)) ? [it, null] : [null, it];
+        return [mine && go(mine), stays && (stays.k === 'token' ? stays : within(stays, bare))].filter(Boolean);
+      };
       save(Object.assign({}, st, {
         groups: put(st.groups, g.id, { area: M.shiftArea(g.area, dx, dy, cols, rows) }),
         floors: st.floors.map((f) => (own.has(f.id) ? Object.assign({}, f, { rows: slide(f.rows) }, f.bgAt && { bgAt: [f.bgAt[0] + dx, f.bgAt[1] + dy, f.bgAt[2], f.bgAt[3]] }) : f === low ? Object.assign({}, f, { rows: M.overlay([cleared, part]) }) : f)),
-        items: st.items.filter((it) => goes(it) || it.f !== low.id || it.k === 'token' || !covered(it)).map((it) => (goes(it) ? Object.assign({}, it, { x: it.x + dx, y: it.y + dy }) : it)) // o que estava no lugar novo sai
+        items: st.items.flatMap(moved)
       }));
     }
 
@@ -486,7 +499,7 @@
       const shown = ed.kind === 'table' && ed.scene().shown === f.id;
       const li = K.floorRow({
         name: f.name, plan: ed.planOf(f, g && M.areaOf(g.area).box), on: !chosen() && f.id === ed.floor().id, off: M.isHidden(ed.scene(), f),
-        note: [f.name !== M.autoName(f.order) && M.autoName(f.order), shown && 'na mesa', f.alpha < 1 && Math.round(f.alpha * 100) + '%'].filter(Boolean).join(' · '),
+        note: [f.name !== M.autoName(f.order) && M.autoName(f.order), ed.scene().floors.length > 1 && A.rangeText(ed.scene(), f), shown && 'na mesa', f.alpha < 1 && Math.round(f.alpha * 100) + '%'].filter(Boolean).join(' · '),
         pick() { pick(''); if (f.id === ed.floor().id) ed.refresh(); else ed.goFloor(f.id); },
         before: [eye(f.name, f.hidden, () => edit(f.id, { hidden: !f.hidden || undefined }))],
         after: [lock(f.name, f.locked, () => edit(f.id, { locked: !f.locked || undefined })), f.g || f.order ? grip(f) : h('span', 'mp-flr__grip')] // o Térreo não sai do lugar
@@ -608,6 +621,7 @@
           act('clear', 'Limpar', 'Tirar tudo o que há neste andar', () => clear(now())),
           act('trash', 'Apagar', fixed ? 'O Térreo é o chão do mapa e não sai' : 'Apagar o andar', () => erase(f.id), fixed)),
         field('Opacidade: ' + Math.round((f.alpha || 1) * 100) + '%', slider(f.alpha || 1, 0.1, 1, 0.05, (v) => ed.preview(f.id, { alpha: v }), (v) => edit(f.id, { alpha: v < 1 ? v : undefined }))),
+        ...K.storeyForm(ed.scene(), f, (p) => edit(f.id, p)),
         !fixed && groups.length > 0 && field('Vale para', select([['', WHOLE]].concat(groups.map((g) => [g.id, g.name])), f.g || '', (gid) => assign(now(), gid))),
         check('Ver só este andar', opt.solo, (v) => { opt.solo = v; ed.redraw(); }),
         !fixed && group('Mover o que há neste andar', h('div', 'mp-nudge', ...[['left', 'Para a esquerda', -1, 0], ['up', 'Para cima', 0, -1], ['down', 'Para baixo', 0, 1], ['right', 'Para a direita', 1, 0]].map(([look2, text, dx, dy]) => iconButton(look2, text, () => shift(now(), dx, dy))), ghost('Alinhar pelas escadas', () => align(now())))),

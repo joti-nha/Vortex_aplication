@@ -237,6 +237,7 @@
   const WHITE = pack('#ffffff');
   const GRASS = 'n'.charCodeAt(0);
   const GRATE = 'g'.charCodeAt(0);
+  const GLASS = 'u'.charCodeAt(0);
   const rims = {}; // piso natural: a cor da beirada na luz e na sombra
   Object.keys(FLOORS).forEach((ch) => { const f = FLOORS[ch]; if (f.spill) rims[ch.charCodeAt(0)] = f.spill.map((q) => pack(q)); });
   const curbs = {};
@@ -276,6 +277,7 @@
         const v = (y + y0) * SIDE + j;
         const spot = j * SIDE + i;
         let q = look(me)[spot];
+        if (me === GLASS) { to[(y * SIDE + j) * cv.width + x * SIDE + i] = q; continue; } // o vidro já vem com a moldura dele, e continua transparente
         if (KIND[me] === WET) {
           const s = SHORE[String.fromCharCode(me)];
           const bank = has & DRY ? near(at, 4, dry) : 0;

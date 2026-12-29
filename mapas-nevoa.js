@@ -7,8 +7,9 @@
    Quem olha (v) é { key, ids: as fichas da pessoa } ou { key, group: o grupo todo } ou { key, all: vê o mapa inteiro }.
    O que se sabe de uma casa é 0 (nunca vista), 1 (lembrada) ou 2 (à vista), sempre na altura do chão que está ali: quem olha
    de cima por uma abertura vê, e passa a lembrar, a casa do andar de baixo.
+   De um token se vê nada, um vulto (V.HAZY, na pouca luz) ou tudo (V.CLEAR).
    Índice: 1 Ajustes · 2 O véu · 3 Memória · 4 Quem enxerga · 5 O que se sabe de cada casa · 6 Gravar o que foi visto
-           7 Última posição · 8 Andar na névoa · 9 Para a tela
+           7 Tetos · 8 Última posição · 9 Andar na névoa · 10 Para a tela
    ===================================================================== */
 (function () {
   'use strict';
@@ -16,6 +17,7 @@
   const M = window.VORTEX_MAPAS_MOTOR;
   const B = window.VORTEX_MAPAS_BANCO;
   const V = window.VORTEX_MAPAS_VISAO;
+  const A = window.VORTEX_MAPAS_ALTURA;
   const ART = window.VORTEX_MAPAS_ARTE;
   const K = window.VORTEX_MAPAS.kit;
 
@@ -25,8 +27,10 @@
      quem vai aparecer · color, back e image: a cor, a textura e a imagem do que nunca foi visto · tint e keep: a cor e a força do que é
      lembrado · edge: 'dots' | 'straight' · veil: a névoa na tela do mestre, em % · ghosts: marca da última posição · age: em quantas
      rodadas a memória some (0 nunca) · fade: segundos para a luz geral mudar · walls: false deixa quem joga atravessar parede ·
-     cut: os circuitos de luz desligados */
-  const PLAIN = { mode: 'off', memory: 'group', absent: 'group', guest: 'group', live: false, warn: true, color: '#080b12', back: 'lines', image: '', tint: '#8a8f98', keep: 35, edge: 'dots', veil: 45, ghosts: true, age: 0, fade: 3, walls: true, cut: [] };
+     cut: os circuitos de luz desligados · clear: quanta luz é preciso para ver alguém com nitidez, em % · sky: 'roof' (o dia não entra embaixo de
+     um teto) | 'all' · test: o radar pede teste · stay: até quando um sinal fica, 'turn' (o próximo turno de quem achou), um número de rodadas ou
+     'gm' (quem mestra apaga) · noise: a que distância se ouve um disparo, em metros */
+  const PLAIN = { mode: 'off', memory: 'group', absent: 'group', guest: 'group', live: false, warn: true, color: '#080b12', back: 'lines', image: '', tint: '#8a8f98', keep: 35, edge: 'dots', veil: 45, ghosts: true, age: 0, fade: 3, walls: true, cut: [], clear: 25, sky: 'roof', test: true, stay: 'turn', noise: 30 };
   const fogOf = (scene) => (scene.fog ? Object.assign({}, PLAIN, scene.fog) : PLAIN);
   const GROUP = 'grupo'; // quem enxerga pelos aliados que não são ficha de ninguém
   const BLIND = ['Cego', 'Inconsciente'];
@@ -249,7 +253,7 @@
         const [x, y] = [Math.floor(e.x / 8) * 8, Math.floor(e.y / 8) * 8]; // de oito em oito, para não recomeçar a cada casa pintada na beira
         const [X, Y] = [Math.ceil((e.x + e.w) / 8) * 8, Math.ceil((e.y + e.h) / 8) * 8];
         const hidden = new Set(sc.layers.filter((l) => l.hidden).map((l) => l.id));
-        now = { key, n: now.n + 1, scene: sc, set: fogOf(sc), box: { x, y, w: X - x, h: Y - y }, secret: (it) => it.hidden || hidden.has(it.l), states: new Map(), masks: new Map(), sight: new Map(), viewers: new Map(), tops: new Map(), levels: null };
+        now = { key, n: now.n + 1, scene: sc, set: fogOf(sc), box: { x, y, w: X - x, h: Y - y }, secret: (it) => it.hidden || hidden.has(it.l), states: new Map(), masks: new Map(), sight: new Map(), viewers: new Map(), looks: new Map(), lids: new Map(), feet: new Map(), levels: null };
         now.items = lifted ? K.ride(sc.items.map((it) => lifted.get(it.id) || it)) : sc.items;
       }
       return now;
@@ -270,7 +274,7 @@
         if (it.k === 'door') { l.bars.push(it); return; } // porta escondida é parede para quem joga
         if (q.secret(it) && !hero(it)) return;
         const d = M.defOf(it);
-        if (it.k === 'wall' || it.k === 'area' || (d && d.tall)) l.bars.push(it);
+        if (it.k === 'wall' || (it.k === 'area' ? ['wall', 'smoke', 'dark'].includes(it.t) : it.k === 'obj' && A.isTall(it))) l.bars.push(it);
         if (it.k === 'light' || (d && d.light)) l.lights.push(it);
         if (it.k === 'token' || it.eye) l.eyes.push(it);
       });
@@ -278,6 +282,8 @@
       return levels;
     }
     const orderOf = (it) => { const f = s.scene().floors.find((q) => q.id === it.f); return f ? f.order : 0; };
+    const cellIn = (it) => V.spotIn(fresh().box, Math.floor(it.x), Math.floor(it.y));
+    const feetOf = (it) => { const { feet, scene } = fresh(); if (!feet.has(it)) feet.set(it, A.feetOf(scene, it).feet); return feet.get(it); }; // em metros, a contar do Térreo
     // O token da ficha de um jogador: escondido, ele some para os outros, mas o dono continua vendo por ele
     const hero = (it) => it.k === 'token' && Boolean(it.char) && !(s.gm && links.mine(it));
     /* O olho de uma peça, ou null se ela não enxerga. it.eye: { on, near: casas no escuro, span: ângulo em graus, dir: para onde olha, quando
@@ -292,7 +298,9 @@
       if (!sighted(it) || blinded(it)) return null;
       const { near, span } = it.eye || {};
       const open = span && span < 360 ? (span * Math.PI) / 180 : 0;
-      return { x: it.x, y: it.y, size: it.k === 'token' ? it.size || 1 : 1, near: near === undefined ? 1 : near, span: open, turn: open ? ((headingOf(it) + 90) * Math.PI) / 180 : 0 };
+      const { scene } = fresh();
+      const z = (it.k === 'token' ? feetOf(it) : A.groundAt(scene, A.floorOf(scene, it.f), it.x, it.y)) - landAt(orderOf(it)).base;
+      return { x: it.x, y: it.y, z, size: it.k === 'token' ? it.size || 1 : 1, near: near === undefined ? 1 : near, span: open, turn: open ? ((headingOf(it) + 90) * Math.PI) / 180 : 0 };
     }
     const teamOf = (it) => (links.who(it) || {}).color || it.color;
     // Quem recebe o que uma peça enxerga: ids de fichas e, para todos, 'grupo'
@@ -322,64 +330,120 @@
     // As fichas que têm token no mapa: [{ id, name, it }]
     const seers = () => { const seen = new Set(); return allEyes().filter((it) => it.char && !seen.has(it.char) && seen.add(it.char)).map((it) => ({ id: it.char, name: (links.who(it) || {}).name || it.name, it })); };
 
-    /* ---------- 5. O QUE SE SABE DE CADA CASA ---------- */
-    const fields = new Map(); // altura: o campo dela, a luz e o que cada olho já viu nele
+    /* ---------- 5. O QUE SE SABE DE CADA CASA ----------
+       Cada altura guarda o que já foi contado nela enquanto as partes de que a conta depende são as mesmas */
     const sameList = (a, b) => a.length === b.length && a.every((x, i) => x === b[i]);
+    const [lands, fields, slabs, tops, scopes] = Array.from({ length: 5 }, () => new Map());
+    function keep(store, order, parts, make) {
+      const { box } = fresh();
+      const old = store.get(order);
+      if (!old || !sameList(old.parts, parts) || !K.same(old.box, box)) store.set(order, { parts, box, got: make(box) });
+      return store.get(order).got;
+    }
+    const tags = new WeakMap(); // um número para cada peça, para pôr numa chave
+    let tagged = 0;
+    const tagOf = (it) => { if (!tags.has(it)) tags.set(it, ++tagged); return tags.get(it); };
+    // As alturas do chão de um nível do mapa: veja A.landOf
+    function landAt(order) {
+      const { scene } = fresh();
+      const parts = levelsNow().get(order).floors.flatMap((f) => [f.rows, A.baseOf(scene, f), A.tallness(f), (M.groupOf(scene, f) || {}).area].concat(A.risesOf(scene, f.id)));
+      return keep(lands, order, parts, (box) => A.landOf(scene, order, box));
+    }
+    // { parts: as linhas de cada andar dele, rows: todas juntas, bars, f: o campo, lit: a luz de cada casa }
     function fieldAt(order) {
       const q = fresh();
       const l = levelsNow().get(order);
       const parts = l.floors.map((f) => f.rows);
+      const land = landAt(order);
       let got = fields.get(order);
       if (!got || got.turn !== q.n) {
-        if (!got || !sameList(got.parts, parts) || !sameList(got.bars, l.bars) || !K.same(got.box, q.box)) {
-          got = { parts, bars: l.bars, box: q.box, f: V.fieldOf(parts.length ? (parts.length > 1 ? M.overlay(parts) : parts[0]) : [], l.bars, q.box), eyes: new Map(), key: null, lit: null };
+        if (!got || got.land !== land || !sameList(got.parts, parts) || !sameList(got.bars, l.bars) || !K.same(got.box, q.box)) {
+          const rows = parts.length > 1 ? M.overlay(parts) : parts[0] || [];
+          got = { parts, rows, bars: l.bars, land, box: q.box, f: V.fieldOf(rows, l.bars, q.box, land), key: null, lit: null };
           fields.set(order, got);
         }
         const rig = M.rigOf(q.scene);
-        const day = q.scene.dark < 0.999;
+        const [ambient, clear] = [q.scene.dark < 0.999 ? 1 - q.scene.dark : 0, q.set.clear / 100];
         const { gloom } = got.f;
         const dimmed = (p) => gloom && gloom[V.spotIn(q.box, Math.floor(p.x), Math.floor(p.y))] === 1; // luz dentro de uma área de escuridão não acende
         const lamps = M.lampsOf(l.lights, rig).filter((p) => p.gloom || !dimmed(p)).concat(M.carried(rig, l.floors.map((f) => f.id), undefined, lifted).filter((p) => !q.secret(p.by) || hero(p.by)));
-        const key = [day].concat(lamps.map((p) => [p.x, p.y, p.r, p.span, p.span ? p.turn : '', p.anim, p.gloom].join())).join('|');
+        const key = [ambient, clear].concat(A.shadesOf(q.scene, order).map(tagOf)).concat(lamps.map((p) => [p.x, p.y, p.r, p.p, p.core, p.span, p.span ? p.turn : '', p.anim, p.gloom].join())).join('|');
         if (got.key !== key) {
           // a luz que gira conta como acesa em volta toda, e o holofote, no que ele varre: ninguém some e aparece com a animação
-          const steady = lamps.map((p) => ({ x: p.x, y: p.y, r: p.r, dark: p.gloom, turn: p.turn, span: p.anim === 'giro' ? 0 : p.span && p.anim === 'holofote' ? p.span + Math.PI / 2 : p.span }));
-          Object.assign(got, { key, lit: V.lightOf(got.f, day, steady), eyes: new Map() });
+          const steady = lamps.map((p) => ({ x: p.x, y: p.y, r: p.r, p: p.p, core: p.core, dark: p.gloom, turn: p.turn, span: p.anim === 'giro' ? 0 : p.span && p.anim === 'holofote' ? p.span + Math.PI / 2 : p.span }));
+          Object.assign(got, { key, lit: V.lightOf(got.f, { ambient, clear, shade: A.shadeOf(q.scene, order, q.box) }, steady) });
         }
         got.turn = q.n;
       }
       return got;
     }
-    // A altura do chão que aparece em cada casa para quem olha daqui, ou null quando é sempre a mesma
-    function topOf(order) {
-      const q = fresh();
-      if (q.tops.has(order)) return q.tops.get(order);
-      const stack = order > 0 ? M.stackOf(q.scene, order).filter((f) => f.order > 0) : [];
-      let top = null;
-      if (stack.length) {
-        const { x: x0, y: y0, w, h } = q.box;
-        top = new Int8Array(w * h);
-        stack.forEach((f) => {
+    const [SOLID, PANE] = [1, 2];
+    // O que cada casa de uma altura tem: 0 nada, SOLID chão que tapa o andar de baixo ou PANE uma abertura. null onde o chão nunca falta: no Térreo e num subsolo sem aberturas
+    function slabAt(order) {
+      const { scene } = fresh();
+      const { floors } = levelsNow().get(order);
+      const opens = A.opensOf(scene);
+      const holes = floors.map((f) => opens.get(f.id)).filter(Boolean);
+      if (order <= 0 && !holes.length) return null;
+      return keep(slabs, order, floors.flatMap((f) => [f.rows, f.bg, String(f.bgAt), (M.groupOf(scene, f) || {}).area]).concat(holes), (box) => {
+        const { x: x0, y: y0, w, h } = box;
+        const set = V.emptySet(box);
+        const put = (a, b, c, d, has) => { for (let y = Math.max(b, y0); y < Math.min(d, y0 + h); y++) for (let x = Math.max(a, x0); x < Math.min(c, x0 + w); x++) if (has(x, y)) set[(y - y0) * w + x - x0] = SOLID; };
+        if (order <= 0) set.fill(SOLID);
+        else floors.forEach((f) => {
           const b = M.paintedIn(f.rows);
-          if (b) for (let y = Math.max(b.y0, y0); y < Math.min(b.y1, y0 + h); y++) for (let x = Math.max(b.x0, x0), line = f.rows[y]; x < Math.min(b.x1, x0 + w); x++) if (line[x] !== M.EMPTY) top[(y - y0) * w + x - x0] = f.order;
-          if (!f.bg) return;
-          const [a, c, d, e] = M.bgBox(q.scene, f).map(Math.round);
-          for (let y = Math.max(c, y0); y < Math.min(c + e, y0 + h); y++) for (let x = Math.max(a, x0); x < Math.min(a + d, x0 + w); x++) if (M.inScope(q.scene, f, x, y)) top[(y - y0) * w + x - x0] = f.order;
+          if (b) put(b.x0, b.y0, b.x1, b.y1, (x, y) => f.rows[y][x] !== M.EMPTY);
+          if (f.bg) { const [a, c, d, e] = M.bgBox(scene, f).map(Math.round); put(a, c, a + d, c + e, (x, y) => M.inScope(scene, f, x, y)); }
         });
-      }
-      q.tops.set(order, top);
-      return top;
+        holes.forEach((o) => o.see.forEach(([x, y]) => { const i = V.spotIn(box, x, y); if (i >= 0) set[i] = PANE; }));
+        return set;
+      });
     }
-    // O que um olho vê, repartido pela altura do chão de cada casa: { altura: conjunto }
+    /* A altura do chão que aparece em cada casa para quem olha daqui: { map, orders: as que aparecem, pane(i): é uma abertura deste andar }, ou
+       null quando é sempre a mesma */
+    function topOf(order) {
+      const orders = Array.from(levelsNow().keys()).filter((o) => o <= order).sort((a, b) => a - b);
+      const sets = orders.map(slabAt);
+      const own = sets[orders.length - 1];
+      if (!own) return null;
+      return keep(tops, order, sets, (box) => {
+        const low = Math.min(order, 0); // embaixo do Térreo só se vê pelas aberturas dele
+        const map = new Int8Array(box.w * box.h).fill(low);
+        orders.forEach((o, n) => { if (o > 0) sets[n].forEach((v, i) => { if (v === SOLID) map[i] = o; }); });
+        for (let n = orders.indexOf(low); n > 0 && sets[n]; n--) sets[n].forEach((v, i) => { if (v === PANE && map[i] === orders[n]) map[i] = orders[n - 1]; });
+        return { map, orders: Array.from(new Set(map)), pane: (i) => own[i] === PANE };
+      });
+    }
+    // Quem olha de uma altura: { lit: a luz do chão que aparece em cada casa, top, eyes: o que cada olho já viu dali }
+    function scopeAt(order) {
+      const top = topOf(order);
+      const { f, lit } = fieldAt(order);
+      const lits = top ? top.orders.map((o) => fieldAt(o).lit) : [];
+      return keep(scopes, order, [f, lit, top].concat(lits), (box) => {
+        if (!lits.some(Boolean)) return { lit: top ? null : lit, top, eyes: new Map() };
+        const by = Object.fromEntries(top.orders.map((o, n) => [o, lits[n]]));
+        const mixed = V.emptySet(box);
+        for (let i = 0; i < mixed.length; i++) { const l = by[top.map[i]]; mixed[i] = l ? l[i] : V.LIT; }
+        return { lit: mixed, top, eyes: new Map() };
+      });
+    }
+    // O que um olho vê, repartido pela altura do chão de cada casa: { altura: conjunto }, com V.HAZY ou V.CLEAR em cada casa
     function sightOf(eye, order) {
-      const at = fieldAt(order);
-      const key = [eye.x, eye.y, eye.size, eye.near, eye.span, eye.turn].join();
+      const { scene, box } = fresh();
+      const at = scopeAt(order);
+      const { top } = at;
+      const roofs = A.lidsFor(scene, order).filter((r) => landAt(order).base + eye.z >= A.crownOf(scene, r) - 0.01); // de cima, um teto não deixa ver o que está embaixo dele
+      const lowOf = (r) => Math.min(order, orderOf(r)); // a altura que aparece embaixo dele
+      const key = [eye.x, eye.y, eye.z, eye.size, eye.near, eye.span, eye.turn].concat(roofs.flatMap((r) => A.matesOf(scene, r, lowOf(r)).map(tagOf))).join();
       if (!at.eyes.has(key)) {
         if (at.eyes.size > 80) at.eyes.clear();
-        const all = V.see(at.f, eye, at.lit, V.emptySet(at.box));
-        const top = topOf(order);
+        const all = V.see(fieldAt(order).f, eye, at.lit, V.emptySet(box));
+        roofs.forEach((r) => {
+          const [n, rim] = [orderOf(r), A.rimOf(scene, r, lowOf(r), fieldAt(lowOf(r)).rows)];
+          M.cellsOf(r).rects.forEach(([x, y, w, h]) => { for (let b = y; b < y + h; b++) for (let a = x; a < x + w; a++) { const i = V.spotIn(box, a, b); if (i >= 0 && all[i] && (top ? top.map[i] : order) <= n && !rim(a, b)) all[i] = 0; } });
+        });
         const parts = { [order]: all };
-        if (top) all.forEach((v, i) => { if (!v || top[i] === order) return; (parts[top[i]] = parts[top[i]] || V.emptySet(at.box))[i] = 1; all[i] = 0; });
+        if (top) all.forEach((v, i) => { const o = top.map[i]; if (!v || o === order) return; (parts[o] = parts[o] || V.emptySet(box))[i] = v; if (!top.pane(i)) all[i] = 0; });
         at.eyes.set(key, parts);
       }
       return at.eyes.get(key);
@@ -420,27 +484,30 @@
       return out;
     }
     const remembers = (set) => set.mode === 'explore' && set.memory !== 'none';
-    function stateOf(v, order) {
+    const looking = (set) => set.mode === 'tokens' || set.mode === 'explore'; // o que se vê depende dos olhos de cada token
+    // O que alguém sabe de cada casa de uma altura, state, de 0 a 2, e com que nitidez vê quem está nela agora, sight
+    function viewOf(v, order) {
       const q = fresh();
       const key = v.key + '~' + order;
       if (q.states.has(key)) return q.states.get(key);
-      const out = V.emptySet(q.box);
-      if (v.all) out.fill(2);
-      else {
-        if (q.set.mode === 'tokens' || q.set.mode === 'explore') {
+      const [state, sight] = [V.emptySet(q.box), V.emptySet(q.box)];
+      if (v.all) { state.fill(2); sight.fill(V.CLEAR); } else {
+        if (looking(q.set)) {
           const known = remembers(q.set) && v.key !== 'none' ? knownBy(v, order) : null;
-          const seen = seenBy(v, order);
-          for (let i = 0; i < out.length; i++) out[i] = seen[i] ? 2 : known && known[i] ? 1 : 0;
+          sight.set(seenBy(v, order));
+          for (let i = 0; i < state.length; i++) state[i] = sight[i] ? 2 : known && known[i] ? 1 : 0;
         }
-        const marks = (levelsNow().get(order) || { marks: [] }).marks.filter((it) => !it.to || v.group || v.ids.includes(it.to));
-        const put = (t, fn) => marks.filter((it) => it.t === t && !(t === 'hide' && it.to && v.group)).forEach((it) => M.cellsOf(it).rects.forEach(([x, y, w, h]) => { for (let b = y; b < y + h; b++) for (let a = x; a < x + w; a++) { const i = V.spotIn(q.box, a, b); if (i >= 0) out[i] = fn(out[i]); } }));
-        if (v.key !== 'none') put('open', (was) => (q.set.mode === 'manual' ? 2 : Math.max(was, 1)));
-        put('show', () => 2);
-        put('hide', () => 0);
+        const put = (t, fn) => marksFor(v, order, t).forEach((it) => M.cellsOf(it).rects.forEach(([x, y, w, h]) => { for (let b = y; b < y + h; b++) for (let a = x; a < x + w; a++) { const i = V.spotIn(q.box, a, b); if (i >= 0) fn(i); } }));
+        const show = (i) => { state[i] = 2; sight[i] = V.CLEAR; };
+        if (v.key !== 'none') put('open', q.set.mode === 'manual' ? show : (i) => { state[i] = Math.max(state[i], 1); });
+        put('show', show);
+        put('hide', (i) => { state[i] = sight[i] = 0; });
       }
-      q.states.set(key, out);
-      return out;
+      q.states.set(key, { state, sight });
+      return q.states.get(key);
     }
+    const marksFor = (v, order, t) => (levelsNow().get(order) || { marks: [] }).marks.filter((it) => it.t === t && (!it.to || (v.group ? t !== 'hide' : v.ids.includes(it.to))));
+    const stateOf = (v, order) => viewOf(v, order).state;
     // O mesmo para quem olha de uma altura: cada casa pela do chão que aparece nela. only: só esta altura
     function maskOf(v, order, only) {
       const q = fresh();
@@ -450,7 +517,8 @@
       if (!q.masks.has(key)) {
         const out = V.emptySet(q.box);
         const parts = {};
-        for (let i = 0; i < out.length; i++) out[i] = (parts[top[i]] || (parts[top[i]] = stateOf(v, top[i])))[i];
+        top.orders.forEach((o) => { parts[o] = stateOf(v, o); });
+        for (let i = 0; i < out.length; i++) out[i] = parts[top.map[i]][i];
         q.masks.set(key, out);
       }
       return q.masks.get(key);
@@ -468,7 +536,95 @@
     const isOn = () => setNow().mode !== 'off';
     const belongs = (v, it) => hero(it) && v.ids.includes(it.char);
     const own = (v, it) => it.k === 'token' && (belongs(v, it) || (!v.all && !it.foe && forWhom(v, it)) || (v === viewer('me') && !s.gm && it.by === s.me));
-    const spotted = (v, it, min) => (it.k === 'area' ? K.areaSeen(it, v.group || v.all ? null : v.ids) : it.k === 'token' && fresh().secret(it) ? belongs(v, it) : !isOn() || v.all || own(v, it) || V.shows(stateOf(v, orderOf(it)), fresh().box, it, min || 2));
+    const ally = (it) => Boolean(it.char) || (it.cat === 'Aliado' && !it.foe);
+    const found = (v, it) => !it.hide || ally(it) || (it.hide.found || []).some((id) => v.group || id === GROUP || v.ids.includes(id)); // quem se esconde só aparece para quem passou no teste
+    // Quanto alguém vê de um token agora: 0, V.HAZY (um vulto) ou V.CLEAR
+    function sightOn(v, it) {
+      const q = fresh();
+      if (q.secret(it)) return belongs(v, it) ? V.CLEAR : 0;
+      if (v.all || own(v, it)) return V.CLEAR;
+      if (!found(v, it)) return 0;
+      if (!q.looks.has(v.key)) q.looks.set(v.key, new Map());
+      const looks = q.looks.get(v.key);
+      if (!looks.has(it)) looks.set(it, lookAt(v, it));
+      return looks.get(it);
+    }
+    function lookAt(v, it) {
+      if (!isOn()) return lidded(v, it) ? 0 : V.CLEAR;
+      const { box } = fresh();
+      const { sight } = viewOf(v, orderOf(it));
+      const plain = aboveRoof(it) ? 0 : V.shows(sight, box, it, V.CLEAR) ? V.CLEAR : V.shows(sight, box, it, V.HAZY) ? V.HAZY : 0;
+      return plain === V.CLEAR ? plain : Math.max(plain, sightAcross(v, it));
+    }
+    /* Um token que não está no chão da casa dele, ou que está noutro andar, pode ser visto mesmo quando a casa não é: o olhar vai até ele em
+       linha reta, por cima do que é baixo e pela beirada das aberturas. from: só o que se vê de uma altura */
+    function sightAcross(v, it, from) {
+      const q = fresh();
+      const order = orderOf(it);
+      const i = cellIn(it);
+      if (!looking(q.set) || i < 0 || marksFor(v, order, 'hide').some((k) => M.cellsOf(k).has(Math.floor(it.x), Math.floor(it.y)))) return 0;
+      const { ground, base } = landAt(order);
+      const p = { x: it.x, y: it.y, z: feetOf(it) };
+      const lofty = p.z - base - (ground ? ground[i] : 0) > 0.2;
+      const { lit } = fieldAt(order);
+      const outside = aboveRoof(it); // em cima de um teto vale a luz do dia
+      const light = outside ? (1 - q.scene.dark >= q.set.clear / 100 ? V.CLEAR : q.scene.dark < 0.999 ? V.HAZY : 0) : !lit || lit[i] === V.LIT ? V.CLEAR : lit[i] ? V.HAZY : 0;
+      let best = 0;
+      levelsNow().forEach((l) => (from === undefined || l.order === from ? l.eyes : []).forEach((e) => {
+        if (best === V.CLEAR || (l.order === order && !lofty) || !forWhom(v, e)) return;
+        const eye = eyeOf(e);
+        if (!eye) return;
+        const at = Object.assign({}, eye, { z: eye.z + landAt(l.order).base });
+        const near = Math.max(Math.hypot(at.x - p.x, at.y - p.y), Math.abs(at.z - p.z) / (q.scene.grid.unit || A.CASE)) <= eye.near + eye.size * 0.7 - 0.2;
+        const got = near ? V.CLEAR : light;
+        if (got <= best || A.roofCuts(q.scene, Object.assign({}, at, { z: at.z + A.EYE }), Object.assign({}, p, { z: p.z + A.BODY }))) return;
+        if (l.order === order ? V.clearTo(fieldAt(order).f, eye, Object.assign({}, p, { z: p.z - base })) : V.between(levelsFrom(l.order, order), at, p)) best = got;
+      }));
+      return best;
+    }
+    // As alturas do mapa entre duas, da mais baixa à mais alta, como V.between pede. sense: veja feltAt
+    const levelsFrom = (a, b, sense) => Array.from(levelsNow().keys()).filter((o) => o >= Math.min(a, b) && o <= Math.max(a, b)).sort((m, n) => m - n)
+      .map((o) => { const slab = slabAt(o); return { f: feltAt(o, sense), base: landAt(o).base, floor: (i) => !slab || slab[i] === SOLID }; });
+    /* Os sentidos que não são a vista: o calor e o eco do sonar passam pela fumaça e pela cortina de luz, o calor passa também pela lona, e o eco
+       volta no vidro. De cada um, as paredes que são diferentes para ele e no que elas viram */
+    const SENSES = { heat: { J: M.EMPTY }, echo: { J: M.EMPTY, G: 'A' } };
+    const felt = { heat: new Map(), echo: new Map() };
+    function feltAt(order, sense) { // o campo de uma altura para um deles ou, sem sense, para a vista
+      const { rows, bars, land, f } = fieldAt(order);
+      if (!sense) return f;
+      return keep(felt[sense], order, [rows, land].concat(bars), (box) => {
+        const turns = SENSES[sense];
+        const list = bars.filter((it) => (it.k !== 'area' || it.t === 'wall') && !(it.k === 'wall' && turns[it.mat] === M.EMPTY)).map((it) => {
+          if (it.k === 'wall' && turns[it.mat]) return Object.assign({}, it, { mat: turns[it.mat] });
+          return sense === 'echo' && it.k === 'door' && (M.defOf(it) || {}).see ? Object.assign({}, it, { rule: Object.assign({}, it.rule, { sight: true }) }) : it;
+        });
+        const other = new RegExp('[' + Object.keys(turns).join('') + ']', 'g');
+        return V.fieldOf(rows.map((line) => (line ? line.replace(other, (ch) => turns[ch]) : line)), list, box, land);
+      });
+    }
+    // Se nada corta a linha reta de uma peça até a outra, sem contar a luz
+    function clear(a, b, sense) {
+      const { scene } = fresh();
+      const [from, to] = [a, b].map((it) => ({ x: it.x, y: it.y, z: feetOf(it) }));
+      const [m, n] = [a, b].map(orderOf);
+      if (A.roofCuts(scene, Object.assign({}, from, { z: from.z + A.EYE }), Object.assign({}, to, { z: to.z + A.BODY }), sense === 'heat' ? (it) => it.look === 'cloth' : null)) return false;
+      if (m !== n) return V.between(levelsFrom(m, n, sense), from, to);
+      const { base } = landAt(m);
+      return V.clearTo(feltAt(m, sense), Object.assign(from, { z: from.z - base }), Object.assign(to, { z: to.z - base }));
+    }
+    // O sonar mostra o formato do lugar mesmo sem luz: as casas que o eco alcança passam a ser lembradas. far: até quantas casas; ids: quem recebe
+    function learn(it, far, ids) {
+      const q = fresh();
+      if (!remembers(q.set) || !memory.ready()) return;
+      const [order, at] = [orderOf(it), memory.at()];
+      const got = V.see(feltAt(order, 'echo'), { x: it.x, y: it.y, z: feetOf(it) - landAt(order).base, size: it.size, near: 0, span: 0 }, null, V.emptySet(q.box));
+      (q.set.memory === 'group' ? [GROUP] : ids).forEach((id) => {
+        const known = knownBy({ ids: [id] }, order);
+        const set = got.map((v, i) => (v && !known[i] && Math.hypot(q.box.x + (i % q.box.w) + 0.5 - it.x, q.box.y + Math.floor(i / q.box.w) + 0.5 - it.y) <= far ? 1 : 0));
+        if (set.some(Boolean)) memory.add(docId(id, order), id, V.packSet(set, q.box, -at[0], -at[1]), q.set.age > 0).catch(K.report);
+      });
+    }
+    const spotted = (v, it, min) => (it.k === 'area' ? K.areaSeen(it, v.group || v.all ? null : v.ids) : it.k === 'token' ? sightOn(v, it) >= (min || V.CLEAR) : v.all || ((!isOn() || V.shows(stateOf(v, orderOf(it)), fresh().box, it, min || 2)) && !lidded(v, it)));
 
     /* ---------- 6. GRAVAR O QUE FOI VISTO ----------
        Quem mexeu em algo grava o que a mudança mostrou a cada um; os outros aparelhos só ouvem. trail: por onde os tokens passaram,
@@ -492,11 +648,17 @@
           if (!eye) return;
           const [dx, dy] = [it.x - Math.floor(it.x), it.y - Math.floor(it.y)];
           const step = Math.ceil(path.length / 40);
-          for (let i = 0; i < path.length - 1; i += step) { const got = sightOf(Object.assign({}, eye, { x: path[i][0] + dx, y: path[i][1] + dy }), orderOf(it))[l.order]; if (got) V.addSet(out, got); }
+          const { ground } = landAt(orderOf(it));
+          const rise = (x, y) => (ground ? ground[V.spotIn(q.box, x, y)] || 0 : 0);
+          for (let i = 0; i < path.length - 1; i += step) {
+            const [x, y] = path[i];
+            const got = sightOf(Object.assign({}, eye, { x: x + dx, y: y + dy, z: eye.z + rise(x, y) - rise(Math.floor(it.x), Math.floor(it.y)) }), orderOf(it))[l.order];
+            if (got) V.addSet(out, got);
+          }
         });
         const known = q.set.age ? freshOf(v.ids[0] || GROUP, l.order) : knownBy(v, l.order);
         let news = false;
-        for (let i = 0; i < out.length; i++) if (out[i] && known[i]) out[i] = 0; else if (out[i]) news = true;
+        for (let i = 0; i < out.length; i++) if (out[i] && known[i]) out[i] = 0; else if (out[i]) { out[i] = 1; news = true; }
         if (news) { const by = whole ? GROUP : v.ids[0]; memory.add(docId(by, l.order), by, V.packSet(out, q.box, -at[0], -at[1]), q.set.age > 0).catch(K.report); }
       }));
       return true;
@@ -572,9 +734,58 @@
     const snapshot = () => Array.from(memory.docs.values()).map((d) => ({ id: d.id, by: d.by, cells: d.cells }));
     const restore = (list) => memory.put(Array.from(memory.docs.keys()).filter((id) => !list.some((d) => d.id === id)).map((id) => ({ id, data: null })).concat(list.map((d) => ({ id: d.id, data: Object.assign({ by: d.by, cells: d.cells }, setNow().age > 0 && { fresh: d.cells }) }))));
 
-    /* ---------- 7. ÚLTIMA POSIÇÃO ----------
-       Onde cada um viu por último quem saiu da vista. A marca some quando o lugar volta a ser visto. Fica só neste aparelho */
-    const last = new Map(); // quem olha: Map(id do token: { it, order, n })
+    /* ---------- 7. TETOS ----------
+       De fora, um teto tapa o prédio inteiro, menos o que se vê por uma janela ou uma porta. Ele some para quem tem alguém lá dentro */
+    const shown = (r) => { const { scene } = fresh(); return !M.isHidden(scene, A.floorOf(scene, r.f)); };
+    function within(v, r) { // alguém que essa pessoa vê como seu está embaixo dele, ou de outro da mesma construção
+      const q = fresh();
+      const key = 'em ' + v.key + '~' + tagOf(r);
+      if (!q.lids.has(key)) q.lids.set(key, q.items.some((it) => own(v, it) && A.under(q.scene, it).some((o) => A.sameHouse(o, r))));
+      return q.lids.get(key);
+    }
+    const roofsOn = (it) => { const { scene } = fresh(); return A.roofsOf(scene).length ? A.roofsAt(scene, orderOf(it), it.x, it.y).filter(shown) : []; }; // os que cobrem a casa de uma peça
+    const isAtop = (it, r) => feetOf(it) >= A.crownOf(fresh().scene, r) - 0.01; // quem está em cima dele
+    const aboveRoof = (it) => roofsOn(it).some((r) => isAtop(it, r));
+    // Uma peça que alguém não vê porque está embaixo de um teto
+    function lidded(v, it) {
+      const r = !v.all && roofsOn(it).find((q) => !(it.k === 'token' && isAtop(it, q)) && !within(v, q));
+      if (!r || A.rimOf(fresh().scene, r, orderOf(it), fieldAt(orderOf(it)).rows)(Math.floor(it.x), Math.floor(it.y))) return false;
+      return !isOn() || stateOf(v, orderOf(it))[cellIn(it)] !== 2;
+    }
+    // Os que tapam o que alguém vê de uma altura: [{ lid, look, alpha }]. Na névoa, só os dos prédios que ele já viu
+    const covers = new WeakMap(); // teto: a última tampa dele para cada um
+    function lidsOf(v, order) {
+      const q = fresh();
+      const roofs = v.all ? [] : A.lidsFor(q.scene, order);
+      const key = v.key + '~' + order;
+      if (!q.lids.has(key)) q.lids.set(key, roofs.filter((r) => !within(v, r)).map((r) => ({ lid: lidOf(v, r, order), look: r.look, alpha: 1 })).filter((k) => k.lid));
+      return q.lids.get(key);
+    }
+    function lidOf(v, r, order) {
+      const { box, scene } = fresh();
+      const n = orderOf(r);
+      const low = Math.min(order, n);
+      const { rows } = fieldAt(low);
+      const top = topOf(order);
+      const level = (i) => (top ? top.map[i] : order);
+      const states = isOn() ? Object.fromEntries((top ? top.orders : [order]).map((o) => [o, stateOf(v, o)])) : null;
+      const open = new Set(); // as casas que ele vê, ou onde um andar mais alto passa por cima
+      let known = !states;
+      M.cellsOf(r).rects.forEach(([x, y, w, h]) => { for (let b = y; b < y + h; b++) for (let a = x; a < x + w; a++) { const i = V.spotIn(box, a, b); if (i < 0) continue; const now = states ? states[level(i)][i] : 0; if (now) known = true; if (now === 2 || level(i) > n) open.add(A.spot(a, b)); } });
+      if (!known) return null;
+      if (!covers.has(r)) covers.set(r, new Map());
+      const id = v.key + '~' + order;
+      const key = Array.from(open).join() + '|' + A.matesOf(scene, r, low).map((q) => [q.x, q.y, q.cells]).join();
+      const old = covers.get(r).get(id);
+      if (!old || old.key !== key || old.rows !== rows) covers.get(r).set(id, { key, rows, lid: A.lidOf(scene, r, low, rows, (a, b) => open.has(A.spot(a, b))) });
+      const { lid } = covers.get(r).get(id);
+      return lid.size ? lid : null;
+    }
+
+    /* ---------- 8. ÚLTIMA POSIÇÃO ----------
+       Onde cada um viu por último quem saiu da vista, com nitidez ou só como um vulto (dim). A marca some quando o lugar volta a ser visto. Fica
+       só neste aparelho */
+    const last = new Map(); // quem olha: Map(id do token: { it, order, dim, on })
     function follow(v) {
       if (!last.has(v.key)) last.set(v.key, new Map());
       const seen = last.get(v.key);
@@ -582,21 +793,32 @@
       if (seen.n === q.n) return seen;
       seen.n = q.n;
       const here = new Map(q.items.filter((it) => it.k === 'token').map((it) => [it.id, it]));
-      here.forEach((it, id) => { if (own(v, it) || q.secret(it)) seen.delete(id); else if (spotted(v, it)) seen.set(id, { it, order: orderOf(it), on: false }); else if (seen.has(id)) seen.get(id).on = true; });
+      here.forEach((it, id) => { if (own(v, it) || q.secret(it)) { seen.delete(id); return; } const got = sightOn(v, it); if (got) seen.set(id, { it, order: orderOf(it), dim: got === V.HAZY, on: false }); else if (seen.has(id)) seen.get(id).on = true; });
       seen.forEach((g, id) => { if (!here.has(id) || (g.on && V.shows(stateOf(v, g.order), q.box, g.it, 2))) seen.delete(id); });
       return seen;
     }
-    // O que fica por cima da névoa, visto de uma altura: as marcas e o token da própria pessoa quando nem ele enxerga onde está
+    /* O que fica por cima da névoa, visto de uma altura: as marcas, os vultos, quem está em cima de um teto, quem está à vista noutro andar e o
+       token da própria pessoa quando nem ele enxerga onde está */
     function above(v, order, lift) {
       if (v.all) return [];
       const { box, items } = fresh();
       const top = topOf(order);
-      const shows = (o, it) => o === order || Boolean(top && top[V.spotIn(box, Math.floor(it.x), Math.floor(it.y))] === o);
-      const marks = setNow().ghosts ? Array.from(follow(v).values()).filter((g) => g.on && shows(g.order, g.it)).map((g) => ({ it: g.it, alpha: 0.45 })) : [];
-      return marks.concat(items.filter((it) => own(v, it) && spotted(v, it)).map((it) => (lift && lift.get(it.id)) || it).filter((it) => shows(orderOf(it), it) && !V.shows(stateOf(v, orderOf(it)), box, it, 2)).map((it) => ({ it, alpha: 1 })));
+      const here = (o, it) => o === order || Boolean(top && top.map[cellIn(it)] === o); // quem se vê daqui no próprio lugar
+      const marks = isOn() && setNow().ghosts ? Array.from(follow(v).values()).filter((g) => g.on && here(g.order, g.it)).map((g) => ({ it: g.it, alpha: 0.45, dim: g.dim })) : [];
+      return marks.concat(items.flatMap((raw) => {
+        const got = raw.k === 'token' ? sightOn(v, raw) : 0;
+        if (!got) return [];
+        const it = (lift && lift.get(raw.id)) || raw;
+        const o = orderOf(it);
+        if (!here(o, it)) { // quem está noutro andar só aparece se alguém deste enxerga até lá
+          const far = sightAcross(v, raw, order);
+          return far ? [{ it, alpha: 1, dim: far === V.HAZY && !own(v, raw), rise: feetOf(it) - landAt(order).base }] : [];
+        }
+        return got === V.HAZY ? [{ it, alpha: 1, dim: true }] : aboveRoof(it) || (isOn() && !V.shows(stateOf(v, o), box, it, 2)) ? [{ it, alpha: 1 }] : [];
+      }));
     }
 
-    /* ---------- 8. ANDAR E PINTAR NA NÉVOA ----------
+    /* ---------- 9. ANDAR E PINTAR NA NÉVOA ----------
        Até onde quem joga leva um token: o lugar pedido, se há caminho pelo que ele conhece; no desconhecido ele anda em linha reta e para
        antes da parede. Devolve { x, y }, ou null se nem sai do lugar */
     function reach(it, to) {
@@ -609,15 +831,24 @@
       const known = stateOf(viewer('me'), order);
       const e = M.extentOf(s.scene());
       const inside = (i) => V.spotIn(e, (i % box.w) + box.x, Math.floor(i / box.w) + box.y) >= 0; // ninguém dá a volta numa parede por fora do mapa
-      if (known[spot(to)] && V.walk(f, it, to, (i) => known[i] > 0 && inside(i))) return to;
+      const climb = climbOf(it, order);
+      if (known[spot(to)] && V.walk(f, it, to, (i) => known[i] > 0 && inside(i), climb)) return to;
       const n = Math.max(Math.abs(to.x - it.x), Math.abs(to.y - it.y));
       let at = { x: it.x, y: it.y };
       for (let i = 1; i <= Math.round(n); i++) {
         const next = { x: it.x + Math.round(((to.x - it.x) * i) / n), y: it.y + Math.round(((to.y - it.y) * i) / n) };
-        if (spot(next) !== spot(at) && !V.steps(f, spot(at), spot(next))) break;
+        if (spot(next) !== spot(at) && !V.steps(f, spot(at), spot(next), climb)) break;
         at = next;
       }
       return at.x === it.x && at.y === it.y ? null : at;
+    }
+    // O que um token sobe de uma casa para a outra: o salto alto dele. Num chão liso, sem voar, nada disso conta
+    function climbOf(it, order) {
+      const { scene, box } = fresh();
+      const land = landAt(order);
+      const { flies, feet } = A.feetOf(scene, it);
+      if (!land.ground && !flies) return undefined;
+      return { from: A.standsOf(scene, order, box, land), to: land.ground || new Float32Array(box.w * box.h), max: A.jumpOf(links.body(it), links.gear(it).leap).high, z: flies ? feet - land.base : null };
     }
 
     // As casas de um texto repartidas pela altura do chão que aparece em cada uma, para quem olha daqui: { altura: texto }
@@ -626,7 +857,8 @@
       if (!top) return { [order]: text };
       const { box } = fresh();
       const sets = {};
-      V.fillSet(V.emptySet(box), box, V.rectsIn(text), 1).forEach((v, i) => { if (v) (sets[top[i]] = sets[top[i]] || V.emptySet(box))[i] = 1; });
+      const put = (o, i) => { (sets[o] = sets[o] || V.emptySet(box))[i] = 1; };
+      V.fillSet(V.emptySet(box), box, V.rectsIn(text), 1).forEach((v, i) => { if (!v) return; put(top.map[i], i); if (top.pane(i)) put(order, i); }); // a abertura é dos dois andares
       return Object.fromEntries(Object.entries(sets).map(([o, set]) => [o, V.packSet(set, box)]));
     }
     /* A sala em volta de uma casa, com as paredes e as portas dela, como texto. Porta aberta e janela também são o fim da sala, e quem começa
@@ -656,13 +888,11 @@
       return V.packSet(out, box);
     }
 
-    /* ---------- 9. PARA A TELA ---------- */
-    // De que andar alguém olha: o do token dele ou, para quem não tem, o da maior parte do grupo. '' deixa valer o que o mestre mostra. now: onde está
+    /* ---------- 10. PARA A TELA ---------- */
+    // De que andar alguém olha: o do token dele ou, na névoa, para quem não tem, o da maior parte do grupo. '' deixa valer o que o mestre mostra. now: onde está
     function homeOf(who, now) {
-      if (!isOn()) return '';
       const v = viewer(who);
-      const party = seers().map((q) => q.it.f);
-      const mine = v.ids.length ? allEyes().filter((it) => v.ids.includes(it.char)).map((it) => it.f) : v.group ? party : [];
+      const mine = v.ids.length ? allEyes().filter((it) => v.ids.includes(it.char)).map((it) => it.f) : v.group && isOn() ? seers().map((q) => q.it.f) : [];
       if (v.ids.length && mine.includes(now)) return now;
       return mine.slice().sort((a, b) => mine.filter((f) => f === b).length - mine.filter((f) => f === a).length || (b === now) - (a === now))[0] || '';
     }
@@ -708,43 +938,56 @@
       touch() { touched++; },
       level: fieldAt, orderOf, stateOf, maskOf, record, moved, cutOp, goOp, turnOver, snapshot, restore, reach, split, roomAt, remembers: () => remembers(setNow()),
       box: () => fresh().box, version: () => fresh().n,
-      // Quem está vendo um token agora, pelas fichas
-      watchers: (it) => seers().filter((q) => q.id !== it.char && spotted(viewer(q.id), it)),
+      landAt, feetOf, clear, learn,
+      // Quem está vendo um token agora, pelas fichas. dim: só um vulto
+      watchers: (it) => seers().filter((q) => q.id !== it.char).map((q) => Object.assign({ sight: sightOn(viewer(q.id), it) }, q)).filter((q) => q.sight).map((q) => Object.assign(q, { dim: q.sight === V.HAZY })),
+      // Se alguém vê uma peça: um token, com nitidez; das outras, min 1 aceita as que só são lembradas
       sees: (it, who, min) => spotted(viewer(who || 'me'), it, min),
+      sight: (it, who) => sightOn(viewer(who || 'me'), it), // e quanto vê de um token: 0, 1 um vulto, 2 tudo
+      // Quem está à vista de alguém, mas não aparece no andar de onde ele olha
+      across: (who, order) => above(viewer(who || 'me'), order).filter((q) => q.rise !== undefined).map((q) => q.it),
       // O que o pintor precisa. o: { who: 'me' ou por quem se olha, order, only, gm: a tela de quem mestra, com a névoa do grupo por cima, lift, slot: qual das telas }
       frame(o) {
         const set = setNow();
         lifted = o.lift && o.lift.size && set.live ? o.lift : null;
         const v = o.gm ? TEAM : viewer(o.who);
         const look = o.gm ? {} : { sees: (it) => spotted(v, it), own: (it) => belongs(v, it) };
-        if (set.mode === 'off') return look;
+        const lids = o.gm ? [] : lidsOf(v, o.order);
+        if (lids.length) look.lids = lids;
+        if (set.mode === 'off') return lids.length ? Object.assign(look, { over: above(v, o.order, o.lift) }) : look;
         if (remembers(set)) memory.listen();
         const view = { box: fresh().box, state: o.gm ? maskForGM(o.order, o.only) : maskOf(v, o.order, o.only), gm: o.gm, set };
         const veil = veilOf(o.slot || (o.gm ? 'gm' : 'main'));
         const cover = (c, area, side, place) => veil(c, view, area, side, place);
         if (o.gm) return { veil: set.veil ? cover : undefined };
         if (v.all) return look;
+        const sc = s.scene();
         const night = levelsNow().get(o.order).bars.some((it) => it.t === 'dark');
-        const glow = s.scene().dark < 0.6 && !night ? [] : allEyes().filter((it) => it.k === 'token' && forWhom(v, it) && eyeOf(it))
+        const indoors = A.shadesOf(sc, o.order).length > 0;
+        const glow = sc.dark < 0.6 && !night && !indoors ? [] : allEyes().filter((it) => it.k === 'token' && forWhom(v, it) && (sc.dark >= 0.6 || night || A.isIndoors(sc, it)) && eyeOf(it))
           .map((it) => { const { near, size } = eyeOf(it); const at = (o.lift && o.lift.get(it.id)) || it; return { id: 'olho ' + it.id, f: it.f, x: at.x, y: at.y, r: near + size / 2 + 1, c: '#7f95b8', p: 0.42, core: near + size / 2 }; }); // no escuro, dá para ver o que está ao lado
-        return Object.assign(look, { veil: cover, glow, recall: s.scene().dark > 0 || night ? recallOf(view) : undefined, over: above(v, o.order, o.lift) });
+        return Object.assign(look, { veil: cover, glow, recall: sc.dark > 0 || night || indoors ? recallOf(view) : undefined, over: above(v, o.order, o.lift) });
       },
       destroy() { memory.quiet(); }
     };
   }
   const MARKS = ['open', 'show', 'hide']; // áreas que são só o que quem mestra abriu ou fechou à mão
-  // Uma marca dessas, ou uma regra de parede, vale para o andar todo numa peça só. Antes de mexer num bloco, o pedaço dela que está nele vira outra peça
+  /* Uma marca dessas, uma regra de parede, uma altura ou um teto vale para o andar todo numa peça só. Para mexer num pedaço do mapa, ela se reparte:
+     [a parte que está nas casas de has(x, y), a que fica de fora]. A que não tem casa nenhuma vem null */
+  function partMark(it, has) {
+    const { rects, has: own, box } = M.cellsOf(it);
+    if (!box) return [null, null];
+    const inside = M.areaFrom((x, y) => own(x, y) && has(x, y), box.x, box.y, box.x + box.w, box.y + box.h);
+    if (!inside) return [null, it];
+    const out = V.cutText(V.textOf(rects), inside);
+    return out ? [Object.assign({}, it, M.cellsFrom(inside)), Object.assign({}, it, { id: B.newId() }, M.cellsFrom(out))] : [it, null];
+  }
+  // Antes de mexer num bloco, o pedaço delas que está nele vira outra peça
   function splitMarks(scene, b) {
-    const box = V.textOf([[b.x, b.y, b.w, b.h]]);
-    const items = scene.items.flatMap((it) => {
-      if (!K.isMark(it)) return [it];
-      const all = V.textOf(M.cellsOf(it).rects);
-      const out = V.cutText(all, box);
-      const inside = out && V.cutText(all, out);
-      return inside ? [Object.assign({}, it, M.cellsFrom(inside)), Object.assign({}, it, { id: B.newId() }, M.cellsFrom(out))] : [it];
-    });
+    const inside = (x, y) => x >= b.x && y >= b.y && x < b.x + b.w && y < b.y + b.h;
+    const items = scene.items.flatMap((it) => (K.isMark(it) ? partMark(it, inside).filter(Boolean) : [it]));
     return items.length === scene.items.length ? scene : Object.assign({}, scene, { items });
   }
 
-  Object.assign(K, { createFog, fogOf, FOG: PLAIN, GROUP, MARKS, splitMarks });
+  Object.assign(K, { createFog, fogOf, FOG: PLAIN, GROUP, MARKS, partMark, splitMarks });
 })();

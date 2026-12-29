@@ -99,6 +99,7 @@
     const picture = (ref) => ref && ref.indexOf('char:') !== 0 && ref.indexOf('item:') !== 0;
     function token(it) {
       if (it.char || it.foe || it.cat === 'Aliado') return null; // personagem
+      if (it.mask) return token(Object.assign({}, it, { name: it.mask, mask: undefined })); // o nome verdadeiro é segredo
       const known = it.creature && ctx.search.official().find((e) => e.id === it.creature);
       if (known) return Object.assign(F.creatureItem(known), some(it, PLACE), { size: it.size }); // a criatura do site vai como ela é lá
       if (picture(it.img)) left.push({ name: it.name || 'Token', ref: it.img, f: it.f, id: it.id });
@@ -109,7 +110,7 @@
       if (it.item || (it.bag && it.bag.loose)) return null; // item no chão
       if (DRAWN.includes(it.k) && (it.hidden || unseen.has(it.l))) return null; // lembrete de quem mestra
       // do que o pincel fez, só ficam as paredes com regra própria; das áreas, as que os jogadores veriam
-      if (it.k === 'area' && (K.isMark(it) ? it.t !== 'wall' : K.areaHides(it) || (it.to && it.to.map))) return null;
+      if (it.k === 'area' && (K.isMark(it) ? !['wall', 'rise', 'roof'].includes(it.t) : K.areaHides(it) || (it.to && it.to.map))) return null;
       if (picture(it.img)) left.push({ name: it.name || 'Objeto', ref: it.img, f: it.f, id: it.id });
       if (it.img) return null;
       const o = Object.assign({}, it);
