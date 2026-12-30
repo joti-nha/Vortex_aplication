@@ -1139,7 +1139,11 @@
   }
 
   /* ---------- 9. IMAGENS ----------
-     Os itens guardam uma referência ("img:ID" ou um endereço). load(ref) busca o conteúdo. */
+     Os itens guardam uma referência ("img:ID" ou um endereço). load(ref) busca o conteúdo.
+     Uma imagem tem a resolução que tiver. Num item, crisp diz se os pixels dela continuam nítidos quando ela é ampliada (pixel art) e frames, em quantos
+     quadros lado a lado ela se divide, que passam a fps por segundo. */
+  // Uma imagem grande chega já pronta para desenhar, sem travar o mapa. Numa aba escondida o navegador pode nem responder, e ninguém fica esperando
+  const decoded = (img) => Promise.race([img.decode ? img.decode().catch(() => {}) : null, new Promise((next) => setTimeout(next, 1000))]);
   function imageCache(load, onReady) {
     const cache = new Map();
     return function get(ref) {
@@ -1150,12 +1154,67 @@
         Promise.resolve(load(ref)).then((src) => {
           if (!src) return;
           const img = new Image();
-          img.onload = () => { entry.img = img; onReady(); };
+          img.onload = async () => { await decoded(img); entry.img = img; onReady(); };
           img.src = src;
         }).catch((e) => { cache.delete(ref); console.warn(e); });
       }
       return cache.get(ref).img;
     };
+  }
+  const isCrisp = (it, img) => (it.crisp === undefined ? Math.max(img.width, img.height) <= 64 : it.crisp); // sem dizer nada, figura pequena é pixel art
+  const shotsOf = (it) => (it.img && it.frames > 1 ? Math.min(16, Math.round(it.frames)) : 1);
+  // n quadros a fps por segundo, no relógio do mapa, que conta de quarto em quarto de segundo: every é quanto dura cada um
+  const reel = (n, fps) => ({ n, every: 4 / fps, pick: (t) => Math.floor((t * fps) / 4 + 1e-6) % n });
+
+  /* Copiar é caro, e a mesma cópia serve por muito tempo: cached(img, chave, fazer) guarda as últimas de cada imagem */
+  const copies = new WeakMap();
+  function cached(img, key, make) {
+    if (!copies.has(img)) copies.set(img, new Map());
+    const all = copies.get(img);
+    const got = all.get(key) || make(all);
+    all.delete(key);
+    all.set(key, got);
+    if (all.size > 4) all.delete(all.keys().next().value);
+    return got;
+  }
+  function copyOf(img, w, h, soft) {
+    const cv = art().canvas(Math.max(1, Math.round(w)), Math.max(1, Math.round(h)));
+    const c = cv.getContext('2d');
+    c.imageSmoothingEnabled = soft;
+    c.drawImage(img, 0, 0, cv.width, cv.height);
+    return cv;
+  }
+  function shotOf(it, img, n) { // o quadro n, separado dos outros, para um não vazar no vizinho
+    const all = shotsOf(it);
+    if (all < 2) return img;
+    const w = Math.max(1, Math.floor(img.width / all));
+    return cached(img, 'q' + all, () => Array.from({ length: all }, (_, i) => { const cv = art().canvas(w, img.height); cv.getContext('2d').drawImage(img, -i * w, 0); return cv; }))[n];
+  }
+  /* O que desenhar para a imagem sair com k pixels da tela em cada um dela, e se é para suavizar. Muito encolhida, ela vem de uma cópia pela metade, ou pela
+     metade da metade: o navegador pularia pixels, e uma imagem grande pesaria a cada quadro. Pixel art ampliada por um número quebrado, ou virada, vem de uma
+     cópia inteira maior: assim todo pixel dela sai do mesmo tamanho */
+  function sized(img, k, crisp, spin) {
+    if (k <= 0.5) {
+      const halves = Math.floor(Math.log2(1 / k) + 1e-6);
+      return [cached(img, halves, (all) => {
+        let [cv, n] = [img, 0];
+        all.forEach((q, m) => { if (m > n && m < halves) [cv, n] = [q, m]; }); // parte da menor cópia que já existe
+        while (n < halves) { n++; cv = copyOf(cv, img.width / 2 ** n, img.height / 2 ** n, true); }
+        return cv;
+      }), true];
+    }
+    if (!crisp || k < 0.99) return [img, true];
+    const even = !spin && Math.abs(k - Math.round(k)) < 0.01;
+    const n = Math.max(2, Math.ceil(k - 0.01));
+    if (even || img.width * img.height * n * n > 4e6) return [img, spin];
+    return [cached(img, 'x' + n, () => copyOf(img, img.width * n, img.height * n, false)), true];
+  }
+  // A imagem no meio do que o canvas tem em 0, 0, com w por h casas
+  function drawImageAt(c, img, w, h, crisp) {
+    const m = c.getTransform();
+    const [from, soft] = sized(img, (Math.hypot(m.a, m.b) * w) / img.width, crisp, Math.abs(m.a * m.b) > 1e-6);
+    c.imageSmoothingEnabled = soft;
+    c.drawImage(from, -w / 2, -h / 2, w, h);
   }
 
   /* ---------- 10. LUZ ----------
@@ -1334,7 +1393,12 @@
   const CUTS = { NPC: 2, Inimigo: 4, Criatura: 8 }; // cortes no anel embaixo do boneco; o de um aliado é inteiro
   // Qual desenho de uma peça animada mostrar no instante t (sem t, a peça fica parada). Luz apagada não se mexe. O que é do acervo só troca nos instantes
   // inteiros; o do Editor de sprites (motion) troca a cada every instantes, que podem ser quebrados
-  const motionOf = (it, t) => { const d = t === undefined || it.off ? null : defOf(it) || figureOf(it); return (d && (d.motion || art().MOTION[d.anim])) || null; };
+  function motionOf(it, t) {
+    if (t === undefined || it.off) return null;
+    const d = defOf(it) || figureOf(it);
+    if (d) return d.motion || art().MOTION[d.anim] || null;
+    return shotsOf(it) > 1 ? reel(shotsOf(it), clamp(it.fps || 4, 1, 12)) : null;
+  }
   const frameOf = (it, t) => { const m = motionOf(it, t); return m ? m.pick(m.every ? t : Math.floor(t), seedOf(it)) : 0; };
   const leftOf = ({ every }, t) => { const left = every - (t % every); return left < 1e-6 ? left + every : left; }; // quanto falta para o próximo quadro dele
   // Daqui a quantos instantes ela troca de desenho (no máximo 4: depois disso é hora de olhar de novo)
@@ -1349,8 +1413,8 @@
   }
   const figureZoom = (it, figure) => (it.size || 1) / Math.max(figure.w, figure.h); // o maior lado do boneco ocupa o tamanho do token
   /* o: { gm, wall: cor da parede em volta da porta, t: instante da animação, fit: como a peça se encaixa nas vizinhas (fitAll, em
-     mapas-encaixe.js), see: por dentro desta abertura aparece o andar de baixo, who: de quem é o token, quando ele é de uma ficha:
-     { img, color, cuts, down } (mapas-fichas.js) } */
+     mapas-encaixe.js), see: por dentro desta abertura aparece o andar de baixo, alone: só a figura de um token, sem o anel e sem a moldura,
+     who: de quem é o token, quando ele é de uma ficha: { img, color, cuts, down } (mapas-fichas.js) } */
   function drawItem(c, it, getImage, o) {
     if (it.k === 'light') return;
     if (it.k === 'area') { if (art().paintArea) art().paintArea(c, it, o || {}); return; } // mapas-areas.js
@@ -1382,9 +1446,10 @@
     const face = who.img || it.img;
     const color = who.color || it.color || '#2b7896';
     const cuts = who.cuts === undefined ? CUTS[it.cat] || 0 : who.cuts;
-    const bare = !figure && it.k === 'token' && it.bare && face; // a imagem inteira, sem moldura
+    const alone = Boolean(o && o.alone);
+    const bare = !figure && it.k === 'token' && (it.bare || alone) && face; // a imagem inteira, sem moldura
     const size = it.size || 1;
-    if (figure || bare) {
+    if ((figure || bare) && !alone) {
       const soft = c.imageSmoothingEnabled; // o anel é pixel art, mesmo embaixo de uma foto
       if (bare && c.getTransform().a >= CELL) c.imageSmoothingEnabled = false;
       put(art().ring(size, color, cuts), 1);
@@ -1393,12 +1458,12 @@
     if (figure) { put(art().sprite(figure, { rot: it.rot, flip: it.flip, dye: it.dye, frame: frameOf(it, o && o.t) }), figureZoom(it, figure)); if (who.down) drawFallen(c, it); return; }
     c.save();
     c.translate(it.x, it.y);
+    const shot = (ref) => { const img = getImage(ref); return img && (ref === it.img ? shotOf(it, img, frameOf(it, o && o.t)) : img); };
     const picture = (img, w, hh) => { // cabe inteira na caixa e gira com o item
       const s = Math.min(w / img.width, hh / img.height);
       c.rotate(((it.rot || 0) * Math.PI) / 180);
       if (it.flip) c.scale(-1, 1);
-      if (Math.max(img.width, img.height) <= 64) c.imageSmoothingEnabled = false; // figura pequena é pixel art
-      c.drawImage(img, (-img.width * s) / 2, (-img.height * s) / 2, img.width * s, img.height * s);
+      drawImageAt(c, img, img.width * s, img.height * s, isCrisp(it, img));
     };
     if (it.k === 'line') {
       c.globalAlpha *= it.alpha || 1;
@@ -1421,20 +1486,20 @@
       c.beginPath(); c.arc(0, 0, 0.4, 0, 7); c.fill(); c.setLineDash([0.2, 0.12]); c.stroke();
       c.fillStyle = '#ffffff'; c.beginPath(); c.moveTo(-0.17, -0.12); c.lineTo(0.17, -0.12); c.lineTo(0, 0.18); c.fill();
     } else if (it.k === 'obj') {
-      const img = getImage(it.img);
+      const img = shot(it.img);
       if (img) picture(img, it.w, it.h);
       else if (!it.img) { c.rotate(((it.rot || 0) * Math.PI) / 180); if (it.flip) c.scale(-1, 1); glyph(c, it.emoji || '📦', Math.min(it.w, it.h) * 0.8); }
     } else if (bare) {
-      const img = getImage(face);
+      const img = shot(face);
       if (img) picture(img, size, size);
     } else if (it.k === 'token') {
       const r = tokenRadius(it);
       c.fillStyle = 'rgba(0,0,0,0.45)'; c.beginPath(); c.arc(0, r * 0.1, r, 0, 7); c.fill();
       c.fillStyle = color; c.beginPath(); c.arc(0, 0, r, 0, 7); c.fill();
-      const img = getImage(face);
+      const img = shot(face);
       if (img) {
         const fit = (r * 2) / Math.min(img.width, img.height);
-        c.save(); c.clip(); c.imageSmoothingEnabled = true; c.drawImage(img, (-img.width * fit) / 2, (-img.height * fit) / 2, img.width * fit, img.height * fit); c.restore();
+        c.save(); c.clip(); drawImageAt(c, img, img.width * fit, img.height * fit, face === it.img && it.crisp); c.restore();
       } else glyph(c, (who.name || it.name || '?').trim().slice(0, 2).toUpperCase(), r * 0.8, '#ffffff');
       c.strokeStyle = '#ffffff'; c.lineWidth = r * 0.09; c.beginPath(); c.arc(0, 0, r, 0, 7); c.stroke();
       if (who.color) { // a moldura leva a cor do time, com os mesmos cortes do anel do boneco
@@ -2422,6 +2487,6 @@
     looksWall, tokenRadius, cellsBetween, turns, figureOf, facing, spanOf, drawnOf, boundsOf, slide, hits, lineFrom, bandOf, sortedItems, structureFrom, doorCells, pieceItem, turnItems, turnPart, turnScene, alignStairs, reframe, contentBox,
     autoName, areaOf, areaFrom, shiftArea, contour, buildingAt, overlay, ground, heights, groupOf, inScope, isHidden, covers, bgBox, stackOf, floorAt, landing, shellOf, within, footprint, raise, tidy, gridFrom,
     framesOf, blocksOf, blockAt, inBox, shiftBox, overlaps, cropScene, clearBox, pasteBox, wipe, withoutHidden, extentOf, reachOf, viewOf, trim, floorInFrame, packRows, readRows,
-    fitSide, slimItem, fullItem, packScene, openScene, sourcesOf, snap, imageCache, createPainter, snapshot, drawItem, readVtt, rollDice
+    fitSide, slimItem, fullItem, packScene, openScene, sourcesOf, snap, imageCache, isCrisp, shotOf, reel, motionOf, drawImageAt, createPainter, snapshot, drawItem, readVtt, rollDice
   };
 })();

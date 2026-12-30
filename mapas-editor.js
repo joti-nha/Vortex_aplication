@@ -1827,6 +1827,10 @@
     }
     const ruleItem = (does) => { const name = F.ruleIn(does); return name && menuItem('Regra: ' + name, () => { ctx.openTerm(name); }); }; // a regra do livro do que está ali
     const menuItem = (text, fn, red) => button(text, 'mp-menu__item' + (red ? ' mp-menu__item--danger' : ''), () => { closeMenu(); return fn(); });
+    function asSeen(it) { // o token de uma ficha ou de alguém da arena, com o retrato e a cor que ele mostra no mapa
+      const { img, color } = links.who(it) || {};
+      return Object.assign({}, it, img && { img }, color && { color });
+    }
     function quickActs(id) { // id: a peça em que a pessoa abriu o menu
       const hit = scene.items.find((it) => it.id === id);
       const items = chosen();
@@ -1857,7 +1861,7 @@
         one && ['obj', 'token'].includes(hit.k) && M.isSprite(hit) && menuItem('Editar desenho', () => redrawPiece(hit)),
         menuItem('Guardar na biblioteca', saveToLibrary),
         one && hit.k === 'obj' && ruleItem(F.effectsOf(hit)),
-        !items.every((it) => ['light', 'entry', 'wall', 'area'].includes(it.k)) && menuItem('Baixar imagem', () => K.savePieces(chosen(), one ? nameOf(hit) : scene.name)),
+        !items.every((it) => ['light', 'entry', 'wall', 'area'].includes(it.k)) && menuItem('Baixar imagem', () => K.takePieces(chosen().map(asSeen), one ? nameOf(hit) : scene.name)),
         menuItem('Apagar', removeSelected, true)
       ].filter(Boolean);
     }
@@ -1911,7 +1915,7 @@
     const bringButton = (kind) => { const b = button(icon('image'), 'btn btn--ghost btn--sm mp-bringb', () => bring(kind)); b.append('Trazer imagem do aparelho'); return b; };
     const drawButton = (kind) => { const b = button(icon('sprite'), 'btn btn--ghost btn--sm mp-bringb', () => sketch({ kind, ask: true })); b.append('Desenhar'); return b; };
     const entryPoint = () => ({ k: 'entry', name: 'Entrada' });
-    const OWN = [F.record('outro', 'outro:imagem', 'Trazer imagem do aparelho', { icon: 'image', tags: ['foto figura arquivo token objeto importar exportar enviar upload'], says: 'Vira token ou objeto', act: () => bring('token') }),
+    const OWN = [F.record('outro', 'outro:imagem', 'Trazer imagem do aparelho', { icon: 'image', tags: ['foto figura arquivo token objeto sprite png resolução importar exportar enviar upload'], says: 'Vira token ou objeto', act: () => bring('token') }),
       F.record('outro', 'outro:desenho', 'Desenhar', { icon: 'sprite', tags: ['editor de sprites pixel art desenho criar novo token objeto peça piso chão parede boneco png'], says: 'Abre o Editor de sprites', act: () => sketch({ kind: 'obj', ask: true }) })]
       .concat(s.gm ? F.record('outro', 'outro:entrada', 'Ponto de entrada', { tags: ['marca chegada grupo'], says: 'Só quem mestra vê', item: entryPoint }) : []);
     const ready = () => allowed(F.acervo()); // o que não precisa ser buscado
@@ -2001,7 +2005,7 @@
        parede, já escolhidos; a peça e o token, no ponteiro. from: a letra que o desenho pode trocar no mapa */
     function sketch(o) {
       K.openSprites(Object.assign({
-        kinds: s.gm ? ['obj', 'token', 'floor', 'wall'] : ['obj', 'token'],
+        kinds: s.gm ? ['obj', 'token', 'floor', 'wall'] : ['obj', 'token'], whole: 'Pôr no mapa',
         done(made, picks) {
           relist();
           if (!box.isConnected) return; // o mapa fechou enquanto a pessoa desenhava
@@ -2068,7 +2072,7 @@
             if (now.char || now.foe || now.name !== title) next.name = now.name;
             return { t: 'item', id: now.id, before: now, after: Object.assign(next, fitted(now, now.k === 'token' ? { size: next.size } : { w: next.w, h: next.h })) };
           }));
-          if (it.char && ctx.profile().chars.includes(it.char)) K.keepFigure(it.char, { look: '', dye: {}, art: made.art }); // vale também nos próximos mapas
+          if (it.char && ctx.profile().chars.includes(it.char)) K.keepFigure(it.char, K.keptLook(itemNow(it))); // vale também nos próximos mapas
         }
       });
     }
@@ -2532,7 +2536,7 @@
         if (!v) return;
         const data = single ? Object.assign(M.structureFrom([single]).items[0], { name: v.name }) : M.structureFrom(items);
         if (single) { delete data.x; delete data.y; delete data.z; delete data.by; }
-        await bank.saveAsset({ kind: single ? single.k : 'set', name: v.name, folder: v.folder, data });
+        await bank.saveAsset(await K.withThumb({ kind: single ? single.k : 'set', name: v.name, folder: v.folder, data }));
         relist();
         ctx.toast(v.name + ' está na sua biblioteca.');
       });

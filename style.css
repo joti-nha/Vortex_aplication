@@ -4931,6 +4931,7 @@ button.mp-flr__main, .mp-flr__base { cursor: pointer; }
 .mp-spthumb { width: 100%; height: 100%; object-fit: contain; }
 .mp-spbring { display: grid; place-items: center; min-height: 12rem; padding: 0.75rem; border: 1px solid var(--linha-forte); border-radius: 10px; background: repeating-conic-gradient(#1a212b 0 25%, #232c38 0 50%) 0 0 / 16px 16px; }
 .mp-spbring__img { width: min(100%, var(--ratio) * 18rem); aspect-ratio: var(--ratio); image-rendering: pixelated; }
+.mp-spbring__img.is-soft { image-rendering: auto; }
 @media (min-width: 1024px) {
   .mp-sprites, .is-bare .is-cheio .mp-sprites { left: var(--side-w); grid-template: "head head head" auto "mains stage side" minmax(0, 1fr) "mains frames side" auto / auto minmax(0, 1fr) 22rem; padding: 0; }
   .mp-spslim, .mp-spmakers.mp-spslim, .mp-inkrow { display: none; }

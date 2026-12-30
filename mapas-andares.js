@@ -634,7 +634,7 @@
       const from = [home.x, home.y, 0, 0];
       const side = (i, min) => numberInput(box[i] - from[i], min, 1200, 1, (v) => { const b = M.bgBox(ed.scene(), floorBy(f.id)).slice(); b[i] = Math.round(v) + from[i]; edit(f.id, { bgAt: b }); });
       return [
-        group('Imagem de fundo', h('div', 'mp-two', ghost(f.bg ? 'Trocar imagem' : 'Escolher imagem', async () => { const img = await K.pickImage(2600, false); if (img) edit(f.id, { bg: img.ref, bgTurn: 0, bgFlip: false }); }), f.bg && ghost('Tirar imagem', () => edit(f.id, { bg: '', bgAt: undefined }))), 'Ela aparece onde não há chão pintado.'),
+        group('Imagem de fundo', h('div', 'mp-two', ghost(f.bg ? 'Trocar imagem' : 'Escolher imagem', async () => { const img = await K.pickImage(2600); if (img) edit(f.id, { bg: img.ref, bgTurn: 0, bgFlip: false }); }), f.bg && ghost('Tirar imagem', () => edit(f.id, { bg: '', bgAt: undefined }))), 'Ela aparece onde não há chão pintado.'),
         box && row(field('Casas de largura', side(2, 1)), field('De altura', side(3, 1))),
         box && row(field('A partir da esquerda', side(0, -1100)), field('A partir de cima', side(1, -1100))),
         box && f.bgAt && ghost(f.g ? 'Encher o contorno' : 'Encher ' + (M.framesOf(ed.scene()).length > 1 ? M.blocksOf(ed.scene())[0].name : 'o mapa'), () => edit(f.id, { bgAt: undefined }))
