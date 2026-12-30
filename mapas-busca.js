@@ -17,6 +17,7 @@
   const K = window.VORTEX_MAPAS.kit;
   const { ctx, h, button, icon, iconButton, run, report } = K;
   const S = ctx.search;
+  const OWN = ART.own;
 
   /* ---------- 1. TIPOS E FILTROS ----------
      name: plural, nos botões · one: um só · line: o filtro que fica em botões, fora da caixa · facets: [chave, nome, ordem dos valores].
@@ -39,8 +40,8 @@
     objeto: { name: 'Objetos', one: 'Objeto', line: 'ambiente', facets: [['ambiente', 'Ambiente'], ['casas', 'Tamanho', CELLS], ['cobertura', 'Cobertura', COVER], ['visao', 'Barra a visão', YES], ['passo', 'Barra o passo', YES], ['luz', 'Emite luz', YES], ['itens', 'Guarda itens', YES], FOLDER] },
     luz: { name: 'Luzes', one: 'Luz', facets: [['cor', 'Cor'], ['alcance', 'Alcance', REACH], ['animacao', 'Animação', YES]] },
     porta: { name: 'Portas e escadas', one: 'Passagem', facets: [['lugar', 'Onde fica', ['Na parede', 'No chão']], ['material', 'Material'], ['barra', 'Fechada, barra', BLOCKS], ['tranca', 'Tranca', YES]] },
-    piso: { name: 'Pisos', one: 'Piso', facets: [['material', 'Material'], ['dificil', 'Terreno difícil', YES], ['perigo', 'Perigo']] },
-    parede: { name: 'Paredes', one: 'Parede', facets: [['material', 'Material'], ['barra', 'Barra', BLOCKS]] },
+    piso: { name: 'Pisos', one: 'Piso', facets: [['material', 'Material'], ['dificil', 'Terreno difícil', YES], ['perigo', 'Perigo'], FOLDER] },
+    parede: { name: 'Paredes', one: 'Parede', facets: [['material', 'Material'], ['barra', 'Barra', BLOCKS], FOLDER] },
     token: { name: 'Tokens e criaturas', one: 'Token', line: 'grupo', facets: [['grupo', 'Tipo'], ['especime', 'Espécime'], ['casas', 'Tamanho', CELLS], FOLDER], site: () => ['npc'] },
     personagem: { name: 'Personagens', one: 'Personagem', facets: [['especime', 'Espécime'], ['origem', 'Origem']] },
     item: { name: 'Itens da Oficina', one: 'Item', line: 'categoria', facets: [['categoria', 'Categoria']], site: (title) => S.itemKinds().filter((k) => !title || kindName(k) === title) },
@@ -84,9 +85,11 @@
   function objectFacts(it) { // o que uma peça do acervo faz; objeto com imagem ou emoji só tem o tamanho
     const d = M.defOf(it);
     const facts = { casas: cellsOf(it.w, it.h) };
-    return d ? Object.assign(facts, { ambiente: groupName(d.grp), cobertura: COVER[d.cover], visao: yes(d.tall), passo: yes(d.block), luz: yes(d.light), itens: yes(d.holds) }) : facts;
+    return d ? Object.assign(facts, { ambiente: d.own ? d.grp : groupName(d.grp), cobertura: COVER[d.cover], visao: yes(d.tall), passo: yes(d.block), luz: yes(d.light), itens: yes(d.holds) }) : facts;
   }
   const groupName = (id) => (ART.GROUPS.find((g) => g.id === id) || {}).name || '';
+  const floorFacts = (f) => ({ material: f.kind, dificil: yes(f.hard), perigo: f.harm || 'Nenhum' });
+  const wallFacts = (w) => ({ material: w.kind, barra: blocksOf(w.block) });
 
   let pieces = null;
   function acervo() { // pisos, paredes, portas, objetos, luzes e tokens que vêm no código: não gastam leitura
@@ -110,19 +113,21 @@
       door: d.id, item: () => M.pieceItem(d.id, true), tags: [d.wall ? 'porta' : 'subir descer andar', d.kind],
       facts: { lugar: d.wall ? 'Na parede' : 'No chão', material: d.kind, barra: d.block ? blocksOf(d.block) : '', tranca: d.wall ? yes(d.states && d.states.locked) : '' }
     })));
-    Object.entries(ART.FLOORS).forEach(([ch, f]) => pieces.push(record('piso', 'piso:' + f.id, f.name, { mat: ch, tags: ['chão', f.kind, f.hard && 'terreno difícil', f.harm && 'perigo'], facts: { material: f.kind, dificil: yes(f.hard), perigo: f.harm || 'Nenhum' } })));
-    Object.entries(ART.WALLS).forEach(([ch, w]) => pieces.push(record('parede', 'parede:' + w.id, w.name, { mat: ch, tags: ['muro', w.kind], facts: { material: w.kind, barra: blocksOf(w.block) } })));
+    Object.entries(ART.FLOORS).forEach(([ch, f]) => pieces.push(record('piso', 'piso:' + f.id, f.name, { mat: ch, tags: ['chão', f.kind, f.hard && 'terreno difícil', f.harm && 'perigo'], facts: floorFacts(f) })));
+    Object.entries(ART.WALLS).forEach(([ch, w]) => pieces.push(record('parede', 'parede:' + w.id, w.name, { mat: ch, tags: ['muro', w.kind], facts: wallFacts(w) })));
     return pieces;
   }
 
-  // Token, objeto, conjunto ou construção guardados na biblioteca ou num pack
-  const ASSET = { token: 'token', obj: 'objeto', set: 'conjunto', build: 'construcao' };
-  function ofAsset(a, pack) {
+  // Token, objeto, piso, parede, conjunto ou construção guardados na biblioteca ou num pack
+  const ASSET = { token: 'token', obj: 'objeto', floor: 'piso', wall: 'parede', set: 'conjunto', build: 'construcao' };
+  function ofAsset(found, pack) {
+    const a = pack && !pack.mine && !pack.seed ? OWN.assetFrom(found, 'pack/' + pack.id) : found; // o desenho de outra pessoa continua anotado como dela
     const d = a.data;
+    const mat = a.kind === 'floor' || a.kind === 'wall' ? OWN.letterOfAsset(a) : undefined;
     const [floor] = a.kind === 'build' ? d.floors : [];
-    const facts = Object.assign({ pasta: a.folder }, a.kind === 'obj' ? objectFacts(d) : a.kind === 'token' ? { grupo: d.cat, casas: cellsOf(d.size, d.size) } : floor ? { tamanho: sizeOf(floor.rows[0].length, floor.rows.length), andares: ctx.plural(d.floors.length, 'andar', 'andares') } : {});
+    const facts = Object.assign({ pasta: a.folder }, a.kind === 'obj' ? objectFacts(d) : a.kind === 'token' ? { grupo: d.cat, casas: cellsOf(d.size, d.size) } : a.kind === 'floor' ? floorFacts(ART.FLOORS[mat]) : a.kind === 'wall' ? wallFacts(ART.WALLS[mat]) : floor ? { tamanho: sizeOf(floor.rows[0].length, floor.rows.length), andares: ctx.plural(d.floors.length, 'andar', 'andares') } : {});
     return record(ASSET[a.kind], pack ? 'pack:' + pack.id + '/' + a.id : 'meu:' + a.id, a.name, {
-      src: pack ? 'De packs' : 'Meus', asset: a, pack, facts, tags: [a.folder, d.cat, pack && pack.name], text: d.note || ''
+      src: pack ? 'De packs' : 'Meus', asset: a, mat, pack, facts, tags: [a.folder, d.cat, d.art && 'desenho', pack && pack.name], text: d.note || ''
     });
   }
   // A biblioteca e os packs em uso. Os packs iniciais, de fantasia, só entram se a pessoa escolheu usar
@@ -185,8 +190,8 @@
   function sheetItem(c) { // o token de uma ficha: o retrato dela ou o boneco que a pessoa escolheu
     const picture = c.image || c.thumb;
     const cat = c.type === 'criatura' ? 'Criatura' : 'Aliado';
-    const { look, dye } = (c.sheet && c.sheet.figure) || { look: picture ? '' : lookOf(c.species) };
-    return { k: 'token', name: c.name, cat, size: 1, color: B.TEAM[cat], img: picture ? 'char:' + c.id : '', char: c.id, species: c.species, look, dye: dye || {}, rot: 0 };
+    const { look, dye, art } = (c.sheet && c.sheet.figure) || { look: picture ? '' : lookOf(c.species) };
+    return Object.assign({ k: 'token', name: c.name, cat, size: 1, color: B.TEAM[cat], img: picture ? 'char:' + c.id : '', char: c.id, species: c.species, look: look || '', dye: dye || {}, rot: 0 }, art && { art: OWN.clean('token', art) });
   }
   const ofSheet = (c) => record('personagem', 'personagem:' + c.id, c.name, { src: 'Meus', char: c, tags: [c.species, c.origin], facts: { especime: c.species, origem: c.origin }, item: () => sheetItem(c) });
   const characters = async () => (await ctx.loadChars(ctx.profile().chars)).map(ofSheet);
@@ -224,7 +229,7 @@
 
   /* ---------- 3. RESULTADO ---------- */
   function thumbOf(x, room) {
-    if (x.asset) return K.assetThumb(x.asset);
+    if (x.asset) return K.assetThumb(x.asset, room);
     if (x.card) return K.assetThumb(x.card);
     if (x.post) return K.assetThumb({ kind: 'map', thumb: x.post.thumb });
     if (x.mat) return K.materialThumb(x.mat, room);
@@ -266,11 +271,12 @@
   function says(x) {
     const f = x.facts;
     const list = (v) => [].concat(v || []).join(', ').toLowerCase();
+    const folder = f.pasta && f.pasta !== f.material && f.pasta; // a pasta Desenhos já diz tudo
     if (x.says !== undefined) return x.says;
     if (x.type === 'objeto') return [f.casas].concat(effects(f), f.pasta || []).join(' · ');
     if (x.type === 'luz') return 'Luz ' + list(f.cor) + ' · alcance ' + f.alcance.toLowerCase();
-    if (x.type === 'piso') return [f.material, f.dificil === 'Sim' && 'terreno difícil', f.perigo !== 'Nenhum' && 'perigo: ' + f.perigo.toLowerCase()].filter(Boolean).join(' · ');
-    if (x.type === 'parede') return f.material + ' · barra ' + list(f.barra);
+    if (x.type === 'piso') return [f.material, f.dificil === 'Sim' && 'terreno difícil', f.perigo !== 'Nenhum' && 'perigo: ' + f.perigo.toLowerCase(), folder].filter(Boolean).join(' · ');
+    if (x.type === 'parede') return [f.material, f.barra.length ? 'barra ' + list(f.barra) : 'não barra nada', folder].filter(Boolean).join(' · ');
     if (x.type === 'porta') return [f.lugar, f.material, f.tranca === 'Sim' && 'tem tranca'].filter(Boolean).join(' · ');
     if (x.type === 'item' || (x.entry && x.type === 'token')) return S.meta(x.entry);
     if (x.type === 'exemplo' || x.type === 'gerador' || x.type === 'construcao') return [f.ambiente, f.tamanho, f.andares, list(f.cena)].filter(Boolean).join(' · ');
@@ -454,23 +460,25 @@
     };
   }
 
-  // Janela para trocar o boneco de um token. Devolve a id do escolhido, ou nada
+  // Janela para trocar o boneco de um token, com os do acervo e os que a pessoa desenhou. Devolve { look }, { art } ou nada
   function pickFigure(it) {
     return new Promise((resolve) => {
       let close = null;
       // boneco secreto só aparece para quem procura por ele ou já é daquele espécime
       const mine = [it.species, (M.figureOf(it) || {}).species];
       const list = acervo().filter((x) => x.figure).map((x) => Object.assign({}, x, { entry: null, secret: x.secret && !mine.includes(x.facts.especime) }));
+      const drawn = async () => (await library()).filter((x) => x.type === 'token' && x.asset.data.art).map((x) => Object.assign({}, x, { facts: Object.assign({}, x.facts, { grupo: OWN.SHELF }) }));
       const box = panel({
-        hint: 'Buscar boneco', empty: 'Nada aqui ainda.', types: ['token'], sources: [{ when: 'now', get: () => list }], enter: true,
-        act: (x) => { K.bank.use(x.id); close(x.figure); },
+        hint: 'Buscar boneco', empty: 'Nada aqui ainda.', types: ['token'], sources: [{ when: 'now', get: () => list }, { when: 'now', get: drawn }], enter: true,
+        order: (all) => all.slice().sort((a, b) => Boolean(b.asset) - Boolean(a.asset)), // os da pessoa vêm primeiro
+        act: (x) => { K.bank.use(x.id); close(x.asset ? { art: x.asset.data.art } : { look: x.figure }); },
         draw(x, act) {
           const b = button('', 'mp-asset', () => act(x));
           b.append(thumbOf(x), h('span', '', x.name));
           return h('li', 'mp-cell', b, starOf(x));
         }
       });
-      const made = K.modal('Trocar boneco', [box.node], (done) => [K.ghost('Fechar', () => done(''))], resolve);
+      const made = K.modal('Trocar boneco', [box.node], (done) => [K.ghost('Fechar', () => done(null))], resolve);
       close = made.close;
       made.dlg.classList.add('mp-dialog--pick');
     });

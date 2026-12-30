@@ -126,7 +126,7 @@
           put(i, !shut ? { sight: 0, light: 0, move: 0, sound: 0, shot: d && d.see ? HALF : 0 } : rulesOf({ block: M.looksWall(it, false) ? FULL : (d && d.block) || FULL }, it.rule));
         });
       } else if (it.k === 'wall') {
-        const r = rulesOf(WALLS[it.mat], it.rule);
+        const r = rulesOf(M.wallOf(it), it.rule);
         if (r.sight || r.light || r.move || r.sound || r.shot) for (let i = 0; i + 3 < it.pts.length; i += 2) trace(it.x + it.pts[i] - box.x, it.y + it.pts[i + 1] - box.y, it.x + it.pts[i + 2] - box.x, it.y + it.pts[i + 3] - box.y, r);
       } else if (it.k === 'area') {
         if (it.t === 'smoke') cellsOf(it).rects.forEach(([x, y, a, b]) => { for (let j = y; j < y + b; j++) for (let k = x; k < x + a; k++) { const i = at(k, j); if (i < 0 || f.sight[i] === STOP) continue; f.sight[i] = SMOKE; (f.cloud = f.cloud || emptySet(box))[i] = 1; if (measured(it)) { f.tops.set(i, spanOf(i, it)); f.uneven = true; } } });

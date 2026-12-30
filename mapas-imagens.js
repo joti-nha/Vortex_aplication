@@ -224,7 +224,7 @@
     cv.height = hh * s;
     const c = cv.getContext('2d');
     c.setTransform(s, 0, 0, s, cv.width / 2, cv.height / 2);
-    set.items.forEach((it) => { c.imageSmoothingEnabled = !(it.a || it.look); M.drawItem(c, it, K.getImage, { gm: true }); });
+    set.items.forEach((it) => { c.imageSmoothingEnabled = !M.isSprite(it); M.drawItem(c, it, K.getImage, { gm: true }); });
     saveFile(await new Promise((resolve) => cv.toBlob(resolve, 'image/png')), name + ' ' + w + 'x' + hh + '.png');
   }
 

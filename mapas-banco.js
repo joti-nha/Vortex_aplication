@@ -133,20 +133,32 @@
 
   /* ---------- 2. CONTA, BIBLIOTECA E IMAGENS ---------- */
   /* Um item da biblioteca: { id, kind, name, folder, thumb, body, updatedAt }
-     kind: 'token' | 'obj' | 'set' (conjunto de peças) | 'build' (construção). body é o conteúdo em JSON:
-     assim o Firestore não cria um índice para cada casa e cada traço.
+     kind: 'token' | 'obj' | 'set' (conjunto de peças) | 'build' (construção) | 'floor' e 'wall' (piso e parede do Editor de
+     sprites). body é o conteúdo em JSON: assim o Firestore não cria um índice para cada casa e cada traço.
      De um mapa (kind 'map') fica aqui só o cartão, com size "largura x altura x andares" e body vazio. by é quem fez o mapa,
      se ele veio dos publicados; no banco fica em tags.
      Os mapas salvos antes disso ainda têm o conteúdo no cartão, até alguém salvar de novo. */
   const MAX_BODY = 900000;
-  const LIBRARY = ['token', 'obj', 'set', 'build'];
+  const LIBRARY = ['token', 'obj', 'floor', 'wall', 'set', 'build'];
   const tooBig = () => Object.assign(new Error('Este mapa ficou grande demais para salvar. Divida em dois ou apague alguns desenhos.'), { shown: true });
+  // Num conjunto e numa construção, o desenho do Editor de sprites que se repete é gravado uma vez só, e a construção leva junto os pisos e as paredes que ela usa
+  function packData({ kind, data }) {
+    if (kind !== 'set' && kind !== 'build') return data;
+    const { share, matsOf } = window.VORTEX_MAPAS_ARTE.own;
+    return Object.assign({}, data, kind === 'set' ? { items: share(data.items) } : { floors: data.floors.map((f) => Object.assign({}, f, { items: share(f.items) })), mats: matsOf(...data.floors.map((f) => f.rows)) });
+  }
+  function openData({ kind, body }) {
+    const data = JSON.parse(body);
+    if (kind !== 'set' && kind !== 'build') return data;
+    const { unshare, adopt } = window.VORTEX_MAPAS_ARTE.own;
+    return Object.assign({}, data, kind === 'set' ? { items: unshare(data.items) } : { floors: data.floors.map((f) => Object.assign({}, f, { rows: adopt(f.rows, data.mats), items: unshare(f.items) })), mats: undefined });
+  }
   const packAsset = (a) => {
-    const body = JSON.stringify(a.data);
+    const body = JSON.stringify(packData(a));
     if (body.length > MAX_BODY) throw tooBig();
     return { kind: a.kind, name: a.name, folder: a.folder || '', thumb: a.thumb || '', body, updatedAt: Date.now() };
   };
-  const openAsset = (d) => ({ id: d.id, kind: d.kind, name: d.name, folder: d.folder || '', thumb: d.thumb || '', size: d.size || '', by: (d.kind === 'map' && d.tags) || '', updatedAt: d.updatedAt || 0, data: d.body ? JSON.parse(d.body) : null });
+  const openAsset = (d) => ({ id: d.id, kind: d.kind, name: d.name, folder: d.folder || '', thumb: d.thumb || '', size: d.size || '', by: (d.kind === 'map' && d.tags) || '', updatedAt: d.updatedAt || 0, data: d.body ? openData(d) : null });
 
   /* Um mapa publicado: { id, name, desc, tags, place (tipo de lugar), size, thumb, author, owner, postedAt, updatedAt, uses }.
      Foi outra pessoa que gravou: a imagem só vale se vier dentro do documento, nunca de um endereço de fora. */

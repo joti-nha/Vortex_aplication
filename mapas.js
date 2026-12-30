@@ -7,6 +7,7 @@
    Junto com a página vêm mapas-motor.js (contas e desenho) e mapas-banco.js (dados).
    O resto, que é pesado, este arquivo só baixa quando alguém abre a aba (PARTS):
      mapas-arte.js, mapas-pecas.js, mapas-tokens.js   pixel art
+     mapas-sprites.js                o que é feito no Editor de sprites: do desenho à peça, ao boneco, ao piso e à parede
      mapas-terreno.js                chão e paredes que mudam de forma conforme os vizinhos
      mapas-encaixe.js                peças que se ligam às vizinhas, à parede e ao terreno
      mapas-altura.js                 as medidas de andares, casas, peças e tokens, e o desenho do relevo e do teto
@@ -21,6 +22,7 @@
      mapas-alcas.js                  aumentar e girar uma peça sem trocar o desenho dela, e as alças que fazem isso
      mapas-flutuantes.js             o menu em cima da peça escolhida e a janela presa a uma peça
      mapas-imagens.js                imagem do aparelho que vira peça, e peça que vira imagem
+     mapas-editor-sprites.js         o Editor de sprites
      mapas-novo.js                   página Novo mapa e a lista de lugares do editor
      mapas-publicados.js             publicar um mapa e a página de cada mapa publicado
      mapas-mesa.js                   a mesa ao vivo
@@ -49,7 +51,7 @@
   const M = window.VORTEX_MAPAS_MOTOR;
   const B = window.VORTEX_MAPAS_BANCO;
   const { clamp } = M;
-  const PARTS = ['mapas-arte.js', 'mapas-terreno.js', 'mapas-pecas.js', 'mapas-encaixe.js', 'mapas-tokens.js', 'mapas-altura.js', 'mapas-prancheta.js', 'mapas-geradores.js', 'mapas-prontos.js', 'mapas-construcoes.js', 'mapas-busca.js', 'mapas-medidas.js', 'mapas-andares.js', 'mapas-blocos.js', 'mapas-camadas.js', 'mapas-alcas.js', 'mapas-flutuantes.js', 'mapas-imagens.js', 'mapas-novo.js', 'mapas-publicados.js', 'mapas-mesa.js', 'mapas-campanha.js', 'mapas-fichas.js', 'mapas-inventarios.js', 'mapas-recipientes.js', 'mapas-rastreio.js', 'mapas-sinais.js', 'mapas-visao.js', 'mapas-nevoa.js', 'mapas-areas.js', 'mapas-pinceis.js', 'mapas-visibilidade.js', 'mapas-relevo.js', 'mapas-escadas.js', 'mapas-sentidos.js', 'mapas-assistente.js', 'mapas-editor.js'];
+  const PARTS = ['mapas-arte.js', 'mapas-terreno.js', 'mapas-pecas.js', 'mapas-encaixe.js', 'mapas-tokens.js', 'mapas-sprites.js', 'mapas-altura.js', 'mapas-prancheta.js', 'mapas-geradores.js', 'mapas-prontos.js', 'mapas-construcoes.js', 'mapas-busca.js', 'mapas-medidas.js', 'mapas-andares.js', 'mapas-blocos.js', 'mapas-camadas.js', 'mapas-alcas.js', 'mapas-flutuantes.js', 'mapas-imagens.js', 'mapas-editor-sprites.js', 'mapas-novo.js', 'mapas-publicados.js', 'mapas-mesa.js', 'mapas-campanha.js', 'mapas-fichas.js', 'mapas-inventarios.js', 'mapas-recipientes.js', 'mapas-rastreio.js', 'mapas-sinais.js', 'mapas-visao.js', 'mapas-nevoa.js', 'mapas-areas.js', 'mapas-pinceis.js', 'mapas-visibilidade.js', 'mapas-relevo.js', 'mapas-escadas.js', 'mapas-sentidos.js', 'mapas-assistente.js', 'mapas-editor.js'];
   const VERSION = document.currentScript.src.split('?')[1] || ''; // o mesmo ?v= da página
   let ctx = null; // utilitários do site
   let h = null;
@@ -101,6 +103,7 @@
     zone: 'M4 8V4h4M16 4h4v4M20 16v4h-4M8 20H4v-4M12 8a4 4 0 1 0 .01 0z', cone: 'M4 12L18 5a8.5 8.5 0 0 1 0 14z', lasso: 'M12 4.5c5 0 8.5 2.2 8.5 5s-3.5 5-8.5 5-8.5-2.2-8.5-5 3.5-5 8.5-5zM8 14.1c-1.5.9-1.5 2.9.2 3.4 1.6.4 2.6 1.4 1.8 3.4', bell: 'M6 16.5V11a6 6 0 0 1 12 0v5.5l1.5 2h-15zM10 21.5h4',
     flame: 'M12 3c.6 3.2 5 5.2 5 10a5 5 0 0 1-10 0c0-2 1-3.2 2-4.2.3 1.4 1 2 1.6 2.2C10.2 8 10.6 5 12 3z', rough: 'M3 17l3.5-5 3 3L13 8l3.5 6 2-2.5L21 17zM3 20.5h18', exit: 'M13 4h6v16h-6M3 12h11M10.5 8.5L14 12l-3.5 3.5', text: 'M5 5h14v11h-9l-4 4v-4H5zM8.5 9h7M8.5 12h5', camera: 'M3 8h11v8H3zM14 11l6-3v8l-6-3', key: 'M8 10.5a4 4 0 1 0 .01 0zM11.5 14.5L20 14.5M17 14.5v3.5M20 14.5v2.5', split: 'M4 5h16v14H4zM12 5v14',
     height: 'M4 20.5h16M9 20.5v-8h11v8M5 16V4.5M2.8 6.8L5 4.5l2.2 2.3', roof: 'M2.5 12L12 4.5 21.5 12M5.5 10v9.5h13V10', jump: 'M4 19c0-8 4-12 8-12s6 3 7 8M15.5 12l3.5 3.5 2.5-4M3 19h3',
+    marquee: 'M4 7V4h3M10.5 4h3M17 4h3v3M20 10.5v3M20 17v3h-3M13.5 20h-3M7 20H4v-3M4 13.5v-3', play: 'M8 5l11 7-11 7z', stop: 'M6.5 6.5h11v11h-11z', cut: 'M7 4.5a2.5 2.5 0 1 0 .01 0zM7 14.5a2.5 2.5 0 1 0 .01 0zM9.2 8.4L20 18M9.2 15.6L20 6', paste: 'M9 3.5h6v3.5H9zM15 5h4v15.5H5V5h4', center: 'M12 3v18M3 12h18M7.5 7.5h9v9h-9z', flipv: 'M3 12h18M7 9l10-6v6zM7 15l10 6v-6z', sprite: 'M4 4h16v16H4zM4 9.3h16M4 14.7h16M9.3 4v16M14.7 4v16',
     steps: 'M5 17a2 2 0 1 0 .01 0zM5 17v-3a3.5 3.5 0 0 1 3.5-3.5h5A3.5 3.5 0 0 0 17 7V3.5M13.7 6.8L17 3.5l3.3 3.3', range: 'M3 12h18M3 7.5v9M21 7.5v9M7.5 10v4M12 9v6M16.5 10v4', shield: 'M12 3l7.5 2.8v5.4c0 4.7-3 8-7.5 9.8-4.5-1.8-7.5-5.1-7.5-9.8V5.8z',
     blast: 'M12 2.5l1.9 4.9 4.8-2.1-2.1 4.8 4.9 1.9-4.9 1.9 2.1 4.8-4.8-2.1L12 21.5l-1.9-4.9-4.8 2.1 2.1-4.8L2.5 12l4.9-1.9-2.1-4.8 4.8 2.1z', flank: 'M12 9a3 3 0 1 0 .01 0zM2 12h5.5M5 9.5L7.5 12 5 14.5M22 12h-5.5M19 9.5L16.5 12l2.5 2.5', react: 'M13 2.5L5.5 13H11l-1.5 8.5L18 10.5h-5.5z',
     cover0: 'M12 3a3 3 0 1 0 .01 0zM6.5 21v-4.5a5.5 5.5 0 0 1 11 0V21', cover1: 'M12 3a3 3 0 1 0 .01 0zM6.5 15.5a5.5 5.5 0 0 1 11 0M3 16.5h18V21H3zM10 16.5V21', cover2: 'M12 3a3 3 0 1 0 .01 0zM3 11.5h18V21H3zM3 16.2h18M9 11.5v4.7M15 16.2V21', cover3: 'M3 3h18v18H3zM3 9h18M3 15h18M9 3v6M15 9v6M9 15v6',
@@ -318,8 +321,10 @@
     return t;
   }
   const materialThumb = (ch, room) => crisp(window.VORTEX_MAPAS_ARTE.material(ch), room || 32);
+  const drawings = () => window.VORTEX_MAPAS_ARTE.own; // o que é feito no Editor de sprites
   function assetThumb(a, room) { // room: o lado do quadro, em pixels, para a peça e o boneco caberem nele
     if (a.thumb) { const img = h('img', 'mp-thumb'); img.src = a.thumb; img.alt = ''; img.draggable = false; return img; }
+    if (a.kind === 'floor' || a.kind === 'wall') return materialThumb(drawings().letterOfAsset(a), room || 64);
     if (a.kind === 'map' || a.kind === 'build') return h('span', 'mp-thumb', icon(a.kind === 'map' ? 'room' : 'build'));
     if (a.kind !== 'set' && M.defOf(a.data)) return pieceThumb(a.data, room);
     if (a.kind !== 'set' && M.figureOf(a.data)) return figureThumb(a.data, room);
@@ -333,7 +338,7 @@
       c.clearRect(0, 0, side, side);
       const s = (side * 0.9) / size;
       c.setTransform(s, 0, 0, s, side / 2, side / 2);
-      items.forEach((it) => { c.imageSmoothingEnabled = !(it.a || it.look); M.drawItem(c, it, getImage, { gm: true }); });
+      items.forEach((it) => { c.imageSmoothingEnabled = !M.isSprite(it); M.drawItem(c, it, getImage, { gm: true }); });
     };
     paint();
     thumbs.add({ canvas, paint });
@@ -412,8 +417,8 @@
      Só no editor: links, a ligação dos tokens com as fichas (mapas-fichas.js), link(token, mudança), que liga um deles,
      bags, os inventários (mapas-recipientes.js),
      camp: o que a campanha põe no painel de um token (mapas-campanha.js), fit e unit, para mudar o tamanho (mapas-alcas.js), heights, a altura
-     dela (mapas-relevo.js), stairs, as escadas e o que um token faz com elas (mapas-escadas.js), e senses, os radares e o resto da percepção
-     (mapas-sentidos.js) */
+     dela (mapas-relevo.js), stairs, as escadas e o que um token faz com elas (mapas-escadas.js), senses, os radares e o resto da percepção
+     (mapas-sentidos.js), e walls, as letras das paredes que a pessoa fez. sprite(): leva a peça ou o boneco para o Editor de sprites */
   function itemForm(it, o) {
     // Item ou criatura que veio da Oficina: a janela de detalhes de lá abre aqui mesmo
     const source = (id, label) => row(ghost(label, async () => { const e = await ctx.search.entry(id); if (!e) throw fail('Não está mais na Oficina.'); ctx.search.open(e); }));
@@ -422,6 +427,7 @@
       ghost(it.img ? 'Trocar imagem' : 'Pôr imagem', async () => { const img = await pickImage(side, true); if (img) o.change({ img: img.ref }); }),
       it.img && ghost('Tirar imagem', () => o.change({ img: '' }))
     );
+    const redraw = () => o.sprite && ghost('Editar desenho', o.sprite);
     if (it.k === 'token') {
       const attrs = Object.assign({ corpo: 0, precisao: 0, essencia: 0 }, it.attrs);
       const skills = it.skills || [];
@@ -434,13 +440,17 @@
       const test = { attr: 'corpo', skill: '' };
       // Retrato numa moldura ou boneco em pixel art. A escolha de uma ficha da pessoa vale também nos próximos mapas
       const figure = M.figureOf(it);
-      const wear = (look, dye) => { const next = M.figureOf({ look }); o.change((now) => Object.assign({ look, dye }, next && figure && now.name === figure.name && { name: next.name })); if (it.char && ctx.profile().chars.includes(it.char)) keepFigure(it.char, { look, dye }); };
-      const pick = figure && button('', 'mp-mat', async () => { const look = await kit.search.pickFigure(it); if (look && look !== it.look) wear(look, {}); });
+      function wear(choice) { // { look, dye } de um boneco do acervo, { art } de um desenho da pessoa ou nada, que volta ao retrato
+        const next = M.figureOf(Object.assign({ k: 'token' }, choice));
+        o.change((now) => Object.assign({ look: '', dye: {}, art: undefined }, choice, next && figure && now.name === figure.name && { name: next.name }));
+        if (it.char && ctx.profile().chars.includes(it.char)) keepFigure(it.char, Object.assign({ look: '', dye: {} }, choice));
+      }
+      const pick = figure && button('', 'mp-mat', async () => { const got = await kit.search.pickFigure(it); if (got && (got.art || got.look !== it.look)) wear(got); });
       if (pick) { pick.append(figureThumb(it, 40), h('span', '', figure.name), icon('down')); pick.setAttribute('aria-label', 'Boneco: ' + figure.name + '. Trocar'); }
       const face = [
-        segmented('Aparência', [[false, 'Retrato'], [true, 'Boneco']], Boolean(figure), (v) => wear(v ? kit.search.lookOf(it.species) : '', {})),
-        figure && row(pick),
-        figure && h('div', 'mp-dyes', ...Object.entries(figure.dyes).map(([part, list]) => group(window.VORTEX_MAPAS_ARTE.DYES[part], swatches(list, (it.dye || {})[part], (i) => wear(it.look, Object.assign({}, it.dye, { [part]: i })))))),
+        segmented('Aparência', [[false, 'Retrato'], [true, 'Boneco']], Boolean(figure), (v) => wear(v ? { look: kit.search.lookOf(it.species) } : {})),
+        figure && row(pick, redraw()),
+        figure && !it.art && h('div', 'mp-dyes', ...Object.entries(figure.dyes).map(([part, list]) => group(window.VORTEX_MAPAS_ARTE.DYES[part], swatches(list, (it.dye || {})[part], (i) => wear({ look: it.look, dye: Object.assign({}, it.dye, { [part]: i }) }))))),
         !figure && !it.char && imageRow(512),
         !figure && it.img && segmented('Moldura', [[false, 'Redonda'], [true, 'Sem moldura']], Boolean(it.bare), (v) => o.change({ bare: v || undefined })),
         ...(M.turns(it) ? kit.turnForm(it, o) : [])
@@ -514,6 +524,7 @@
         ...kit.sizeForm(it, o),
         ...(o.heights ? o.heights.form(it, o) : []),
         h('p', 'field__hint', ...kit.search.ruled(kit.search.tells(it))),
+        o.sprite && row(redraw()),
         ...kit.turnForm(it, o),
         def.light && check('Aceso', !it.off, (v) => o.change({ off: !v })),
         window.VORTEX_MAPAS_ARTE.fitting.adapts(it) && check('Encaixe automático', !it.solo, (v) => o.change({ solo: v ? undefined : true })),
@@ -544,12 +555,17 @@
       field('Força', live('power', it.power || 1, 0.1, 1, 0.1)),
       ...(o.vis ? o.vis.lampForm(it, o) : [])
     ];
-    if (it.k === 'wall') return [
-      field('Material', select(Object.entries(window.VORTEX_MAPAS_ARTE.WALLS).filter(([, w]) => !w.leaves).map(([ch, w]) => [ch, w.name]), it.mat, (v) => o.change({ mat: v }))),
-      check('Aparece no mapa', it.show, (v) => o.change({ show: v })),
-      h('p', 'field__hint', 'Barra a luz, a visão e o passo mesmo sem aparecer. Serve para acompanhar as paredes de uma imagem de fundo.'),
-      ...(o.vis ? o.vis.wallForm(it, o) : [])
-    ];
+    if (it.k === 'wall') {
+      const { WALLS } = window.VORTEX_MAPAS_ARTE;
+      const now = it.art ? drawings().letterOf(it.art) : it.mat;
+      const letters = Object.keys(WALLS).filter((ch) => !WALLS[ch].leaves).concat(Array.from(new Set((it.art ? [now] : []).concat(o.walls || []))));
+      return [
+        field('Material', select(letters.map((ch) => [ch, WALLS[ch].name]), now, (ch) => o.change(drawings().traced(ch)))),
+        check('Aparece no mapa', it.show, (v) => o.change({ show: v })),
+        h('p', 'field__hint', 'Barra a luz, a visão e o passo mesmo sem aparecer. Serve para acompanhar as paredes de uma imagem de fundo.'),
+        ...(o.vis ? o.vis.wallForm(it, o) : [])
+      ];
+    }
     if (it.k === 'entry') return [name, h('p', 'field__hint', 'Marca por onde o grupo entra. Só quem mestra vê.')];
     return [ // traço, retângulo e círculo
       row(field('Cor', colorInput(it.color, (v) => o.change({ color: v }))), field('Espessura', live('width', it.width || 0.1, 0.05, 3, 0.05))),
@@ -681,6 +697,8 @@
       const a = x.asset;
       return withStar(card(a, [F.TYPES[x.type].one, a.kind === 'token' ? a.data.cat : '', x.pack ? 'do pack ' + x.pack.name : a.folder].filter(Boolean).join(' · '), open, x.pack ? [ghost('Copiar', () => copyAsset(a, x.pack))] : [
         a.kind === 'build' && ghost('Usar', () => kit.openPlace(kit.ownBuilding(a))),
+        a.data.art && !x.mat && ghost('Editar desenho', () => { kit.openSprites({ asset: a, done: again }); }),
+        x.mat && ghost('Pasta', () => moveAsset(a, again)),
         ghost('Pôr num pack', () => sendToPack(a)),
         danger('Excluir', async () => { if (await ctx.askConfirm({ title: 'Excluir ' + a.name + '?', text: 'Some da sua biblioteca. O que já está nos mapas continua lá.', ok: 'Excluir' })) { await bank.removeAsset(a.id); return again(); } })
       ].filter(Boolean)));
@@ -693,7 +711,7 @@
     if (x.type === 'exemplo') return kit.openPlace(x.def);
     if (x.type === 'publicado') return ctx.go('mapas', 'publicado/' + x.post.id);
     if (x.asset && x.pack) return copyAsset(x.asset, x.pack);
-    if (x.asset) return editAsset(x.asset).then(async (v) => { if (v) { await bank.saveAsset(v); again(); } });
+    if (x.asset) return changeAsset(x.asset, again);
     return ctx.go('mapas', 'novo/prontos/' + x.def.id);
   }
   // Resultado misturado sai em blocos, um por tipo; o do melhor resultado vem primeiro
@@ -708,7 +726,7 @@
     const sources = [['', F.myMaps], ['mesas', F.tables], ['biblioteca', F.library], ['packs', known]];
     const panel = F.panel({
       memory: memories[tab] = memories[tab] || {}, hint: o.hint || 'Buscar em mapas, mesas, biblioteca e packs', empty: o.empty,
-      types: ['meu', 'publicado', 'mesa', 'token', 'objeto', 'conjunto', 'construcao', 'pack', 'gerador', 'exemplo'], rest: o.rest, order: o.order, more: o.more, folded: o.kind === 'publicado',
+      types: ['meu', 'publicado', 'mesa', 'token', 'objeto', 'piso', 'parede', 'conjunto', 'construcao', 'pack', 'gerador', 'exemplo'], rest: o.rest, order: o.order, more: o.more, folded: o.kind === 'publicado',
       sources: [{ when: 'now', get: o.get }].concat(sources.filter(([id]) => id !== tab).map(([, get]) => ({ when: 'use', get })), { when: 'use', get: F.generators }, { when: 'use', get: F.examples },
         { when: 'text', get: F.askPosts }, { when: 'marks', get: F.markedPosts }),
       draw: (x, act) => homeCard(x, act, again), act: (x) => openResult(x, again),
@@ -796,17 +814,17 @@
   /* =====================================================================
      4. BIBLIOTECA E PACKS
      ===================================================================== */
-  const KIND = { token: 'Token', obj: 'Objeto', set: 'Conjunto', build: 'Construção' };
+  const KIND = { set: 'conjunto', build: 'construção' };
   const BLANK = {
     token: () => ({ k: 'token', name: 'Novo token', cat: 'Aliado', size: 1, color: B.TEAM.Aliado, look: kit.search.lookOf(''), bars: [{ name: 'Vida', now: 10, max: 10 }] }),
     obj: () => ({ k: 'obj', name: 'Novo objeto', emoji: '📦', w: 1, h: 1 })
   };
 
-  // Edita um token ou objeto da biblioteca. Devolve o item pronto para salvar, ou null.
-  function editAsset(a) {
+  // Edita um token ou objeto da biblioteca. Devolve { asset: ele pronto para salvar, draw: se a pessoa pediu Editar desenho }, ou null
+  async function editAsset(a) {
     if (a.kind === 'set' || a.kind === 'build') {
-      return ask('Editar ' + KIND[a.kind].toLowerCase(), [{ key: 'name', label: 'Nome', value: a.name, required: true }, { key: 'folder', label: 'Pasta', value: a.folder }])
-        .then((v) => v && Object.assign({}, a, v));
+      const v = await ask('Editar ' + KIND[a.kind], [{ key: 'name', label: 'Nome', value: a.name, required: true }, { key: 'folder', label: 'Pasta', value: a.folder }]);
+      return v && { asset: Object.assign({}, a, v) };
     }
     return new Promise((resolve) => {
       let data = B.clone(a.data);
@@ -814,24 +832,42 @@
       const box = h('div', 'mp-form');
       const thumb = h('div', 'mp-editthumb');
       const show = () => thumb.replaceChildren(assetThumb({ kind: a.kind, data }));
+      const finish = (draw) => close({ asset: Object.assign({}, a, { name: data.name || 'Sem nome', folder, data }), draw });
       const build = () => {
         show();
         refill(box, itemForm(data, {
           change: (p) => { data = Object.assign({}, data, typeof p === 'function' ? p(data) : p); soon(build); },
-          preview: (p) => { data = Object.assign({}, data, p); show(); }
+          preview: (p) => { data = Object.assign({}, data, p); show(); },
+          sprite: () => finish(true)
         }).concat(field('Pasta', textInput(folder, (v) => { folder = v; }), 'Agrupa os itens na biblioteca.')));
       };
       build();
-      modal(a.id ? 'Editar ' + a.name : data.name, [thumb, box], (done) => [ghost('Cancelar', () => done(null)), primary('Salvar', () => done(Object.assign({}, a, { name: data.name || 'Sem nome', folder, data })))], resolve);
+      const { close } = modal(a.id ? 'Editar ' + a.name : data.name, [thumb, box], () => [ghost('Cancelar', () => close(null)), primary('Salvar', () => finish(false))], resolve);
     });
+  }
+  /* Abre algo da biblioteca, ou de um pack da pessoa, para ela mudar: um piso ou uma parede vai direto para o Editor de sprites. again: redesenha
+     a tela depois da mudança */
+  async function changeAsset(a, again, pack) {
+    if (a.kind === 'floor' || a.kind === 'wall') { kit.openSprites({ asset: a, pack, done: again }); return; }
+    const got = await editAsset(a);
+    if (!got) return;
+    const id = await bank.saveAsset(got.asset, pack && pack.id);
+    if (got.draw) kit.openSprites({ asset: Object.assign({}, got.asset, { id }), pack, done: again });
+    await again();
+  }
+  async function moveAsset(a, again) { // para outra pasta da biblioteca
+    const folders = Array.from(new Set((await bank.assets()).map((x) => x.folder).filter(Boolean)));
+    const v = await ask('Pasta de ' + a.name, [{ key: 'folder', label: 'Pasta', value: a.folder, list: folders, hint: 'Agrupa os itens na biblioteca. Vazio tira da pasta.' }]);
+    if (v) { await bank.saveAsset(Object.assign({}, a, v)); return again(); }
   }
 
   function homeLibrary() {
-    const make = (kind) => async () => { const a = await editAsset({ kind, folder: '', data: BLANK[kind]() }); if (a) { await bank.saveAsset(a); return homeLibrary(); } };
+    const make = (kind) => () => changeAsset({ kind, folder: '', data: BLANK[kind]() }, homeLibrary);
     home('biblioteca', {
       get: kit.search.library, rest: (x) => Boolean(x.asset) && !x.pack, sections: byFolder,
-      actions: [primary('Novo token', make('token')), ghost('Novo objeto', make('obj')), ghost('Trazer imagens', async () => { if (await kit.bringImages({ kind: 'token', ok: 'Guardar', home: true })) return homeLibrary(); })],
-      empty: 'Sua biblioteca está vazia. Crie tokens e objetos aqui, ou guarde peças e partes de um mapa pelo editor.'
+      actions: [primary('Novo token', make('token')), ghost('Novo objeto', make('obj')), ghost('Desenhar', () => { kit.openSprites({ ask: true, kind: 'obj', done: (it) => { if (it.kind !== 'item') homeLibrary(); } }); }),
+        ghost('Trazer imagens', async () => { if (await kit.bringImages({ kind: 'token', ok: 'Guardar', home: true })) return homeLibrary(); })],
+      empty: 'Sua biblioteca está vazia. Crie tokens e objetos aqui, desenhe as suas peças, ou guarde partes de um mapa pelo editor.'
     });
   }
   async function sendToPack(a) {
@@ -903,9 +939,9 @@
     }
     const F = kit.search;
     const panel = F.panel({
-      hint: 'Buscar em ' + p.name, empty: 'Este pack ainda está vazio.', types: ['token', 'objeto', 'conjunto', 'construcao'],
-      sources: [{ when: 'now', get: () => assets.map((a) => F.ofAsset(a, p)) }], sections: (list, calm) => (calm ? byFolder(list) : [['', list]]),
-      act: async (x) => { if (!own) return copyAsset(x.asset, p); const v = await editAsset(x.asset); if (v) { await bank.saveAsset(v, id); return again(); } },
+      hint: 'Buscar em ' + p.name, empty: 'Este pack ainda está vazio.', types: ['token', 'objeto', 'piso', 'parede', 'conjunto', 'construcao'],
+      sources: [{ when: 'now', get: () => assets.map((a) => F.ofAsset(a, Object.assign({}, p, { mine: own }))) }], sections: (list, calm) => (calm ? byFolder(list) : [['', list]]),
+      act: (x) => (own ? changeAsset(x.asset, again, { id, name: p.name }) : copyAsset(x.asset, p)),
       draw(x, act) {
         const a = x.asset;
         const li = card(a, [F.TYPES[x.type].one, a.kind === 'token' ? a.data.cat : '', a.folder].filter(Boolean).join(' · '), () => act(x), [own ? danger('Tirar', async () => { await bank.removeAsset(a.id, id); return again(); }) : ghost('Copiar', () => copyAsset(a, p))]);
@@ -1087,7 +1123,7 @@
     get ctx() { return ctx; }, get h() { return h; }, get root() { return root; }, get bank() { return bank; },
     pending: null, // construção que espera um mapa abrir: { map, build }
     motion, freeMove, keepArt, bagNews, num, same, plain, fail, report, run, icon, drawIcon, button, primary, ghost, danger, iconButton, field, textInput, numberInput, slider, colorInput, select, check, row, refill, segmented, group, swatches, tiles,
-    pickFiles, pickImage, getImage, pieceThumb, figureThumb, itemThumb, materialThumb, assetThumb, metres, sizeText, sizeOfCard, friendly, modal, ask, soon, pressed: () => pressing, itemForm, loading, newScene, mainFloor, sceneThumb, sceneSize, saveNewMap, storeScene, fetchScene, card, editors
+    pickFiles, pickImage, getImage, pieceThumb, figureThumb, itemThumb, materialThumb, assetThumb, metres, sizeText, sizeOfCard, friendly, modal, ask, soon, pressed: () => pressing, itemForm, keepFigure, loading, newScene, mainFloor, sceneThumb, sceneSize, saveNewMap, storeScene, fetchScene, card, editors
   };
   window.VORTEX_MAPAS = { init, show, leave, ready, removeTables, tokenOn, kit };
 })();

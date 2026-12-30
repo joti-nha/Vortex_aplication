@@ -178,13 +178,14 @@
   }
 
   /* ---------- 5. ABERTURAS ----------
-     Por onde se vê o andar de baixo: o buraco, a escotilha aberta e o piso de vidro. Só o buraco não tem onde pisar */
-  const GLASS = 'u';
+     Por onde se vê o andar de baixo: o buraco, a escotilha aberta, o piso de vidro e os do Editor de sprites que têm partes vazias. Só o buraco
+     não tem onde pisar */
   const panes = new WeakMap(); // linhas de um andar: as casas de vidro
   function panesOf(rows) {
     if (!panes.has(rows)) {
       const [out, b] = [[], M.paintedIn(rows)];
-      if (b) for (let y = b.y0; y < b.y1; y++) for (let x = rows[y].indexOf(GLASS); x >= 0; x = rows[y].indexOf(GLASS, x + 1)) out.push([x, y]);
+      const clear = ['u'].concat(Array.from(ART.own.lettersIn(rows)).filter((ch) => M.isFloor(ch) && ART.FLOORS[ch].see));
+      if (b) for (let y = b.y0; y < b.y1; y++) clear.forEach((ch) => { for (let x = rows[y].indexOf(ch); x >= 0; x = rows[y].indexOf(ch, x + 1)) out.push([x, y]); });
       panes.set(rows, out);
     }
     return panes.get(rows);
@@ -429,7 +430,7 @@
   }
 
   window.VORTEX_MAPAS_ALTURA = {
-    CASE, STOREY, EYE, BODY, PEAK, FALL, GLASS, half, text, lets, tallness, baseOf, rangeText, floorOf, isRise, isRoof, isHole, risesOf, riseAt, groundAt, landOf, standsOf,
+    CASE, STOREY, EYE, BODY, PEAK, FALL, half, text, lets, tallness, baseOf, rangeText, floorOf, isRise, isRoof, isHole, risesOf, riseAt, groundAt, landOf, standsOf,
     highOf, stands, isTall, coverOf, underOf, feetOf, overOf, riseTo, metresTo, riseText, perch, spot, mouthOf, opensOf, seesDown, gapAt,
     roofsOf, shelters, roofsAt, sameHouse, matesOf, regroup, lidsFor, crownOf, under, roofCuts, rimOf, shadesOf, isIndoors, indoorOf, shadeOf,
     jumpOf, fallDice, costOf, createRelief, LOOKS, sheetOf, lidOf, paintLid

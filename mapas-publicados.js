@@ -4,9 +4,10 @@
    copiar. A busca está em mapas-busca.js e a gravação em mapas-banco.js. Aqui fica o que decide se um
    mapa pode ir ao ar e o que vai com ele, a janela de publicar e a página de cada mapa.
    Só vale o que foi feito aqui: exemplo do site, cópia do mapa de outra pessoa e arquivo importado não
-   podem. E nunca vão junto: imagem do aparelho, ficha, token de personagem, o que está guardado em
-   recipientes, itens no chão, anotações, desenhos e áreas que só o mestre vê. Criatura escondida e porta
-   secreta vão, porque são parte do mapa, e a janela de publicar diz quais.
+   podem. E nunca vão junto: imagem do aparelho, desenho que partiu de um PNG ou do desenho de outra
+   pessoa, ficha, token de personagem, o que está guardado em recipientes, itens no chão, anotações,
+   desenhos e áreas que só o mestre vê. O que a pessoa desenhou no Editor de sprites vai, e também a
+   criatura escondida e a porta secreta, que são parte do mapa: a janela de publicar diz quais.
    Índice: 1 O que pode e o que vai · 2 Planta · 3 Publicar · 4 Página de um mapa
    ===================================================================== */
 (function () {
@@ -15,6 +16,8 @@
   const M = window.VORTEX_MAPAS_MOTOR;
   const B = window.VORTEX_MAPAS_BANCO;
   const R = window.VORTEX_MAPAS_PRONTOS;
+  const ART = window.VORTEX_MAPAS_ARTE;
+  const OWN = ART.own;
   const K = window.VORTEX_MAPAS.kit;
   const F = K.search;
   const { ctx, h, root, icon, button, primary, ghost, danger, iconButton, field, textInput, check, group, modal, run, report, fail } = K;
@@ -61,12 +64,14 @@
     }
     return out;
   }
+  // Na comparação, um piso ou uma parede do Editor de sprites vale pelo material que serviu de molde, e os sem molde são todos iguais: redesenhar o chão não faz outro mapa
+  const plain = (rows) => OWN.relettered(rows, (ch) => OWN.moldIn(ch) || (M.isWall(ch) ? '\uf000' : '\ue000'));
   /* As partes do mapa que não são da pessoa, em palavras: ["O exemplo Beco, que já vem no site"]. O que conta é o que está no
      mapa agora: scene.sources diz por onde ele passou, mas quem apagou aquela parte pode publicar o resto */
   async function foreign(scene) {
     const from = scene.sources || [];
-    const plans = scene.floors.filter((f) => M.paintedIn(f.rows)).map((f) => ({ rows: f.rows, text: f.rows.join('\n') }));
-    const inside = (floors, test) => floors.some((f) => everyWay(f.rows).some((rows) => plans.some((p) => test(p, rows))));
+    const plans = scene.floors.filter((f) => M.paintedIn(f.rows)).map((f) => { const rows = plain(f.rows); return { rows, text: rows.join('\n') }; });
+    const inside = (floors, test) => floors.some((f) => everyWay(plain(f.rows)).some((rows) => plans.some((p) => test(p, rows))));
     const has = (floors) => inside(floors, holds);
     // do que é de outra pessoa, nem um pedaço
     const piece = (p, rows) => { p.patches = p.patches || patches(p.rows); let n = 0; patches(rows).forEach((text) => { if (p.patches.has(text)) n++; }); return n >= SHARED; };
@@ -88,22 +93,40 @@
 
   const some = (o, keys) => Object.fromEntries(keys.filter((k) => o[k] !== undefined).map((k) => [k, o[k]]));
   const PLACE = ['id', 'f', 'l', 'z', 'x', 'y', 'rot', 'hidden'];
-  const FIGURE = ['k', 'name', 'cat', 'size', 'color', 'look', 'dye', 'species', 'bare', 'emoji'];
+  const FIGURE = ['k', 'name', 'cat', 'size', 'color', 'look', 'dye', 'art', 'species', 'bare', 'emoji'];
   const DRAWN = ['line', 'rect', 'circle', 'text'];
   const PLAYED = ['by', 'note', 'opens', 'wait', 'saw', 'told', 'at', 'fired', 'shut', 'walk']; // o que é de quem mestra ou do jogo que aconteceu nele
-  /* O mapa como vai ao ar: { scene, left }. left são as imagens de fora, que ficam com a pessoa, com o lugar de cada uma:
-     { name, ref, f: andar, id: peça } */
+  const borrowed = (art) => Boolean(art && (art.from || []).length); // o desenho não nasceu aqui
+  const whyOf = (art) => (art.from.includes('png') ? 'Partiu de um PNG' : 'Partiu do desenho de outra pessoa');
+  /* O mapa como vai ao ar: { scene, left }. left é o que veio de fora e fica com a pessoa, uma vez cada:
+     { name, why, asset: como ele aparece na lista, f: andar, id: peça, quando é uma } */
   function clean(scene) {
     const left = [];
+    const swaps = new Map(); // a letra de um desenho que fica: a do Acervo que vai no lugar
     const unseen = new Set(scene.layers.filter((l) => l.hidden).map((l) => l.id)); // camadas que só o mestre vê
-    const picture = (ref) => ref && ref.indexOf('char:') !== 0 && ref.indexOf('item:') !== 0;
+    const picture = (ref) => Boolean(ref) && ref.indexOf('char:') !== 0 && ref.indexOf('item:') !== 0;
+    const photo = (ref) => ({ kind: 'obj', data: { k: 'obj', img: ref, w: 1, h: 1 } });
+    const stays = (it, name) => {
+      if (borrowed(it.art)) left.push({ name: it.name || name, why: whyOf(it.art), asset: { kind: it.k, data: it }, f: it.f, id: it.id });
+      else if (picture(it.img)) left.push({ name: it.name || name, why: 'Veio do seu aparelho', asset: photo(it.img), f: it.f, id: it.id });
+    };
+    function material(ch, f) { // o piso ou a parede que vai: o desenho da pessoa ou, quando ele veio de fora, um do Acervo
+      const art = OWN.artOf(ch);
+      if (!borrowed(art)) return ch;
+      if (!swaps.has(ch)) {
+        const to = OWN.standIn(ch);
+        swaps.set(ch, to);
+        left.push({ name: art.name || (art.k === 'wall' ? 'Parede' : 'Piso'), why: whyOf(art) + '. No lugar vai ' + (art.k === 'wall' ? ART.WALLS : ART.FLOORS)[to].name, asset: { kind: art.k, data: { art } }, f });
+      }
+      return swaps.get(ch);
+    }
     function token(it) {
       if (it.char || it.foe || it.cat === 'Aliado') return null; // personagem
-      if (it.mask) return token(Object.assign({}, it, { name: it.mask, mask: undefined })); // o nome verdadeiro é segredo
+      if (it.mask) return token(OWN.masked(it)); // o nome verdadeiro é segredo
+      stays(it, 'Token');
       const known = it.creature && ctx.search.official().find((e) => e.id === it.creature);
-      if (known) return Object.assign(F.creatureItem(known), some(it, PLACE), { size: it.size }); // a criatura do site vai como ela é lá
-      if (picture(it.img)) left.push({ name: it.name || 'Token', ref: it.img, f: it.f, id: it.id });
-      return it.creature || it.img ? null : some(it, FIGURE.concat(PLACE)); // sem os números que a pessoa pôs nela
+      if (known) return Object.assign(F.creatureItem(known), some(it, PLACE), { size: it.size }, it.art && !borrowed(it.art) && { art: it.art, img: '', look: '' }); // a criatura do site vai como ela é lá, com o desenho da pessoa
+      return it.creature || it.img || borrowed(it.art) ? null : some(it, FIGURE.concat(PLACE)); // sem os números que a pessoa pôs nela
     }
     function piece(it) {
       if (it.k === 'token') return token(it);
@@ -111,9 +134,10 @@
       if (DRAWN.includes(it.k) && (it.hidden || unseen.has(it.l))) return null; // lembrete de quem mestra
       // do que o pincel fez, só ficam as paredes com regra própria; das áreas, as que os jogadores veriam
       if (it.k === 'area' && (K.isMark(it) ? !['wall', 'rise', 'roof'].includes(it.t) : K.areaHides(it) || (it.to && it.to.map))) return null;
-      if (picture(it.img)) left.push({ name: it.name || 'Objeto', ref: it.img, f: it.f, id: it.id });
-      if (it.img) return null;
-      const o = Object.assign({}, it);
+      const wall = it.k === 'wall' && it.art && material(OWN.letterOf(it.art), it.f);
+      if (!wall) stays(it, 'Objeto');
+      if (it.img || (!wall && borrowed(it.art))) return null;
+      const o = Object.assign({}, it, wall && OWN.traced((ART.WALLS[wall] || {}).leaves ? 'A' : wall)); // linha fina não é de mata
       PLAYED.forEach((k) => delete o[k]);
       if (o.bag) o.bag = Object.assign(some(o.bag, ['size', 'load', 'shut']), { items: [] });
       if (o.rounds) o.left = o.rounds;
@@ -123,8 +147,8 @@
       return o;
     }
     const floors = scene.floors.map((f) => {
-      if (f.bg) left.unshift({ name: 'Imagem de fundo', ref: f.bg, f: f.id });
-      const o = Object.assign({}, f, { bg: '' });
+      if (f.bg) left.unshift({ name: 'Imagem de fundo', why: 'Veio do seu aparelho', asset: photo(f.bg), f: f.id });
+      const o = Object.assign({}, f, { bg: '', rows: OWN.relettered(f.rows, (ch) => material(ch, f.id)) });
       ['bgAt', 'bgTurn', 'bgFlip'].forEach((k) => delete o[k]);
       return o;
     });
@@ -195,10 +219,10 @@
   const author = () => ctx.profile().name || 'Anônimo';
   const addressOf = (id) => '#/mapas/publicado/' + id;
 
-  function leftList(scene, left, go) { // as imagens que ficam, com o lugar delas; go leva até uma, no editor
+  function leftList(scene, left, go) { // o que fica com a pessoa, com o lugar e o motivo; go leva até uma, no editor
     const nameOf = (id) => (scene.floors.find((f) => f.id === id) || {}).name || '';
-    return h('ul', 'mp-left', ...left.map((x) => h('li', 'mp-left__row', K.assetThumb({ kind: 'obj', data: { k: 'obj', img: x.ref, w: 1, h: 1 } }),
-      h('span', 'mp-left__text', h('strong', '', x.name), h('small', '', nameOf(x.f))), go && ghost('Ver no mapa', () => go(x)))));
+    return h('ul', 'mp-left', ...left.map((x) => h('li', 'mp-left__row', K.assetThumb(x.asset, 48),
+      h('span', 'mp-left__text', h('strong', '', x.name), h('small', '', [nameOf(x.f), x.why].filter(Boolean).join(' · '))), go && ghost('Ver no mapa', () => go(x)))));
   }
 
   // O que os jogadores não veriam e vai junto: "2 criaturas escondidas e 1 porta secreta"
@@ -208,7 +232,7 @@
   }
 
   /* Põe um mapa no ar, ou atualiza o que já está. id: o mapa no perfil · scene: ele agora, fora do espaço de trabalho ·
-     go(imagem): leva até uma imagem que ficou de fora · done(): no ar */
+     go(x): leva até algo que ficou de fora, um dos left de clean() · done(): no ar */
   async function publish(id, scene, { go, done } = {}) {
     const { scene: out, left } = clean(scene);
     const [not, old] = await Promise.all([foreign(scene), K.bank.post(id)]);
@@ -220,7 +244,7 @@
       ], (close) => [primary('Entendi', () => close())]);
       return;
     }
-    if (!out.items.length && !out.floors.some((f) => M.paintedIn(f.rows))) throw fail(left.length ? 'Sem as imagens do seu aparelho, não sobra nada deste mapa para publicar.' : 'Este mapa ainda está vazio.');
+    if (!out.items.length && !out.floors.some((f) => M.paintedIn(f.rows))) throw fail(left.length ? 'Sem o que veio de fora, não sobra nada deste mapa para publicar.' : 'Este mapa ainda está vazio.');
 
     const unsure = !old && M.sourcesOf(scene.sources).includes('old'); // de antes de o site anotar de onde cada mapa veio
     let place = old ? old.place : guess(scene);
@@ -251,7 +275,7 @@
       h('div', 'mp-publish__main', plan(out, 'O mapa como vai ao ar'), h('p', 'mp-card__meta', K.sizeOfCard(K.sceneSize(out)) + ' · por ' + author())),
       h('div', 'mp-publish__side', form),
       h('div', 'mp-publish__rest', h('h3', 'mp-sub', 'O que não vai junto'),
-        left.length > 0 && h('p', 'block__hint', ctx.plural(left.length, 'imagem veio do seu aparelho e fica só com você:', 'imagens vieram do seu aparelho e ficam só com você:')),
+        left.length > 0 && h('p', 'block__hint', 'Só vai o que foi feito aqui no site. Isto veio de fora e fica com você:'),
         left.length > 0 && leftList(scene, left, go && ((x) => { got.close(); go(x); })),
         h('p', 'block__hint', 'Fichas, tokens de personagem, itens guardados ou no chão, anotações, desenhos escondidos e áreas que só você vê nunca vão.'),
         seen && h('p', 'block__hint mp-publish__seen', icon('eye'), h('span', '', 'Vai junto, e qualquer pessoa vê: ' + seen + '.'))))
@@ -268,7 +292,7 @@
   const usedText = (p) => (p.uses ? 'copiado ' + ctx.plural(p.uses, 'vez', 'vezes') : '');
 
   /* No painel Mapa do editor: publicar o mapa aberto ou cuidar do que já está no ar. o: { id, credit, copy(): o mapa agora,
-     go(imagem) } */
+     go(x), como em publish } */
   function postBox(o) {
     const box = h('div', 'mp-form');
     const send = async () => publish(o.id, await o.copy(), { go: o.go, done: show });
@@ -324,7 +348,13 @@
     if (!alive()) return;
 
     async function copy() {
-      const next = Object.assign(B.clone(scene), { name: p.name, sources: ['pack/' + id] }, !mine && { credit: { by: p.author, id } });
+      const from = 'pack/' + id;
+      const next = Object.assign(B.clone(scene), { name: p.name, sources: [from] });
+      if (!mine) { // o mapa e cada desenho dele continuam anotados como de quem fez
+        next.credit = { by: p.author, id };
+        next.floors.forEach((f) => { f.rows = OWN.rowsFrom(f.rows, from); });
+        next.items = OWN.itemsFrom(next.items, from);
+      }
       const made = await K.storeScene(K.bank, mine ? { id } : {}, next); // o da própria pessoa, que ela tinha excluído, volta para o lugar dele
       if (!mine) countCopy(id);
       ctx.toast(p.name + ' está em Salvos.');

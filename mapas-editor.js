@@ -24,6 +24,7 @@
   const { ctx, h, root, getImage, same, fail, report, run, icon, button, primary, ghost, danger, iconButton, field, textInput, numberInput, slider, colorInput, select, check, row, refill, segmented, group, swatches, tiles, ask, itemForm } = K;
   const F = K.search;
   const FIT = ART.fitting; // o encaixe automático na hora de pôr uma peça
+  const { artOf, letterOf, lettersIn, traced } = ART.own; // os pisos e as paredes do Editor de sprites
   const { clamp, EMPTY, turns } = M;
   const round = (v, step) => Math.round(v / step) * step;
   const PIXEL = 1 / ART.SIDE; // um pixel do desenho, em casas: o passo do movimento livre
@@ -122,7 +123,9 @@
   let sharing = true; // o grupo vê as medidas que a pessoa faz
   const matName = (ch) => (ch === EMPTY ? 'Apagar' : (ART.FLOORS[ch] || ART.WALLS[ch]).name);
   const matThumb = (ch) => (ch === EMPTY ? h('span', 'mp-thumb', icon('trash')) : K.materialThumb(ch, 40));
-  const matTiles = (all) => [{ id: EMPTY, name: 'Apagar', thumb: () => matThumb(EMPTY) }].concat(Object.keys(all).map((ch) => ({ id: ch, name: all[ch].name, thumb: () => matThumb(ch) })));
+  const matTile = (ch) => ({ id: ch, name: matName(ch), thumb: () => matThumb(ch) });
+  const matTiles = (all) => [EMPTY].concat(Object.keys(all)).map(matTile);
+  const matOf = (it) => (it.art ? letterOf(it.art) : it.mat); // o material de uma parede traçada
 
   /* s: { kind: 'map' | 'table', id, gm, scene, me, persist(ops, cena), close(), flush?, roll?, refuse? }
      Na aba Mapa de uma campanha, mais: { camp: quem está nela (createCast, em mapas-campanha.js), battle(caixa): põe ali o painel Combate, mapsButton?, mount: onde o mapa aparece }.
@@ -146,7 +149,7 @@
     let hover = null;
     let space = false;
     let queued = false;
-    let instant = 0; // relógio das animações: anda enquanto há algo se mexendo à vista
+    let instant = 0; // relógio das animações, em quartos de segundo: anda enquanto há algo se mexendo à vista
     let waiting = 0;
     let rolls = null;
     let stamp = null; // o que o ponteiro carrega: { items, w, h } ou { build }
@@ -485,7 +488,7 @@
     const blocks = K.createBlocks({ // os blocos do espaço de trabalho, no mapas-blocos.js
       opt, kind: s.kind, me: s.me, scene: () => scene, floor, save, tool: () => tool, setTool: (id) => setTool(id, true), planOf: (f, area, spot) => planNow(f, area, spot), levelName: () => (M.heights(scene).length > 1 ? levelName() : ''),
       fit: (area) => fit(area), framed: (area) => framed(area), mid: () => cellAt(center()), label: (...a) => label(...a), redraw: () => draw(), refresh: () => refresh(),
-      keep: (area) => keepBuilding(area), goOp: (go) => fog.goOp(go), cutOp: (text) => fog.cutOp(text), toMap: (b) => saveAsMap(b), toTable: (b) => openAsTable(b), markPart: (says, done) => markPart(says, done), release: () => release(), floorsFor(b) { openMain('floors', true); storeys.wrap(b); }
+      mats: () => ownMats(false).map(matTile), keep: (area) => keepBuilding(area), goOp: (go) => fog.goOp(go), cutOp: (text) => fog.cutOp(text), toMap: (b) => saveAsMap(b), toTable: (b) => openAsTable(b), markPart: (says, done) => markPart(says, done), release: () => release(), floorsFor(b) { openMain('floors', true); storeys.wrap(b); }
     });
     const pile = K.createStack({ gm: s.gm, scene: () => scene, free, nameOf, change, reorder }); // em cima ou embaixo de quê, no mapas-camadas.js
     const signals = s.live && K.createSignals({ // apontar, régua, traço rápido e reunir a vista, no mapas-sinais.js
@@ -656,8 +659,8 @@
         } else found = null;
       }
       if (s.camp) s.camp.top.paint(c, px, assist.follows() ? labels : (_, size, list) => list.forEach((q) => label(c, size, q.text, q.x, q.y)), lift);
-      // até 4 quadros por segundo. Num aparelho lento a espera cresce, para a animação nunca passar de um décimo do tempo dele
-      if (next && !waiting) waiting = setTimeout(() => { waiting = 0; instant += next; draw(); }, Math.max(250 * next, (performance.now() - start) * 10));
+      // até 4 quadros por segundo, ou 12 com o que é do Editor de sprites. Num aparelho lento a espera cresce, para a animação nunca passar de um décimo do tempo dele
+      if (next && !waiting) waiting = setTimeout(() => { waiting = 0; instant = Math.round((instant + next) * 6) / 6; draw(); }, Math.max(250 * next, (performance.now() - start) * 10)); // todos os ritmos cabem em sextos
       if (g && g.type === 'measure') {
         const { a, b } = g;
         c.strokeStyle = accent;
@@ -1254,7 +1257,7 @@
         g.tag = boxTag(g.box);
       } else if (g.type === 'trace') {
         const b = ev.shiftKey ? straight(g.a, corner(p)) : corner(p);
-        g.draft = Math.hypot(b.x - g.a.x, b.y - g.a.y) > 0.2 ? Object.assign({ k: 'wall', mat: opt.wall, show: opt.shown }, M.lineFrom([g.a.x, g.a.y, b.x, b.y])) : null;
+        g.draft = Math.hypot(b.x - g.a.x, b.y - g.a.y) > 0.2 ? Object.assign({ k: 'wall', show: opt.shown }, traced(opt.wall), M.lineFrom([g.a.x, g.a.y, b.x, b.y])) : null;
       } else if (g.type === 'pen') {
         const n = g.pts.length;
         if (Math.hypot(p.x - g.pts[n - 2], p.y - g.pts[n - 1]) < 0.12 || n > 3000) return;
@@ -1299,7 +1302,7 @@
     // Numa campanha, o mestre pode deixar cada um andar só na própria vez
     const halted = (items) => (!s.gm && s.camp && (scene.play || {}).turn && items.some((it) => it.k === 'token') ? s.camp.halted() : '');
     // Um boneco, e quem só enxerga para um lado, vira para onde anda
-    const faces = (it, dx, dy) => ((it.look || (it.k === 'token' && (it.torch || (it.eye && it.eye.span)))) && Math.hypot(dx, dy) > 0.3 ? { rot: M.facing(dx, dy) } : null);
+    const faces = (it, dx, dy) => ((M.figureOf(it) || (it.k === 'token' && (it.torch || (it.eye && it.eye.span)))) && Math.hypot(dx, dy) > 0.3 ? { rot: M.facing(dx, dy) } : null);
     function walk(it, dx, dy) {
       const cells = it.k === 'area' ? Math.round : (v) => v;
       const to = Object.assign({}, it, { x: cells(it.x + dx), y: cells(it.y + dy) }, faces(it, dx, dy));
@@ -1445,7 +1448,7 @@
     function takeSample(p) {
       const it = pick(p, true);
       if (it) {
-        if (it.k === 'door') { Object.assign(opt, { door: it.a, doorWide: it.w, doorTurn: Math.round((it.rot || 0) / 90) % 4 }); setTool('door'); } else if (it.k === 'light') { Object.assign(opt, { light: it.color, radius: it.r }); setTool('light'); } else if (it.k === 'wall') { Object.assign(opt, { wall: it.mat, shown: it.show }); setTool('trace'); } else if (it.k === 'line') { opt.pen = { name: '', color: it.color, width: it.width }; setTool('pen'); } else if (it.k === 'rect' || it.k === 'circle') { opt.shape = it.color; setTool(it.k); } else carryItems([it]);
+        if (it.k === 'door') { Object.assign(opt, { door: it.a, doorWide: it.w, doorTurn: Math.round((it.rot || 0) / 90) % 4 }); setTool('door'); } else if (it.k === 'light') { Object.assign(opt, { light: it.color, radius: it.r }); setTool('light'); } else if (it.k === 'wall') { Object.assign(opt, { wall: matOf(it), shown: it.show }); setTool('trace'); } else if (it.k === 'line') { opt.pen = { name: '', color: it.color, width: it.width }; setTool('pen'); } else if (it.k === 'rect' || it.k === 'circle') { opt.shape = it.color; setTool(it.k); } else carryItems([it]);
         return;
       }
       const ch = groundAt(p);
@@ -1456,7 +1459,7 @@
     /* ---------- 7. TECLADO ---------- */
     function keydown(ev) {
       const t = ev.target;
-      if (!t.closest || t.closest('.mp-pop') || document.querySelector('dialog[open]') || t.matches('textarea, input:not([type="checkbox"], [type="range"], [type="color"])')) return; // escrevendo
+      if (!t.closest || t.closest('.mp-pop') || document.querySelector('dialog[open], .mp-sprites') || t.matches('textarea, input:not([type="checkbox"], [type="range"], [type="color"])')) return; // escrevendo
       if (!ev.ctrlKey && !ev.metaKey && t.matches('input, select')) return; // setas e letras mexem no próprio campo
       const key = ev.key.toLowerCase();
       const act = (fn) => { ev.preventDefault(); run(fn)(); };
@@ -1851,6 +1854,7 @@
         layerActs(again).length > 1 && more('Camadas', () => openLayers(again)),
         s.gm && !items.every((it) => it.k === 'area') && menuItem(hidden ? 'Mostrar aos jogadores' : 'Esconder dos jogadores', () => change(chosen(), { hidden: !hidden })),
         one && s.gm && hit.k === 'token' && fog.on() && vis.watchers(hit).map((text) => h('p', 'mp-menu__note', text))[0],
+        one && ['obj', 'token'].includes(hit.k) && M.isSprite(hit) && menuItem('Editar desenho', () => redrawPiece(hit)),
         menuItem('Guardar na biblioteca', saveToLibrary),
         one && hit.k === 'obj' && ruleItem(F.effectsOf(hit)),
         !items.every((it) => ['light', 'entry', 'wall', 'area'].includes(it.k)) && menuItem('Baixar imagem', () => K.savePieces(chosen(), one ? nameOf(hit) : scene.name)),
@@ -1900,18 +1904,20 @@
     async function bring(kind, files, at) {
       const made = await K.bringImages({ kind, files, ok: 'Pôr no mapa' });
       if (!made || !box.isConnected) return;
-      Object.values(shelves).forEach((x) => x.again());
+      relist();
       if (made.length === 1) carryItems([made[0].data], { once: true }); else carrySpread(made.map((a) => M.structureFrom([Object.assign({ x: 0, y: 0 }, a.data)])));
       if (at) drop(at);
     }
     const bringButton = (kind) => { const b = button(icon('image'), 'btn btn--ghost btn--sm mp-bringb', () => bring(kind)); b.append('Trazer imagem do aparelho'); return b; };
+    const drawButton = (kind) => { const b = button(icon('sprite'), 'btn btn--ghost btn--sm mp-bringb', () => sketch({ kind, ask: true })); b.append('Desenhar'); return b; };
     const entryPoint = () => ({ k: 'entry', name: 'Entrada' });
-    const OWN = [F.record('outro', 'outro:imagem', 'Trazer imagem do aparelho', { icon: 'image', tags: ['foto figura arquivo token objeto importar exportar enviar upload'], says: 'Vira token ou objeto', act: () => bring('token') })]
+    const OWN = [F.record('outro', 'outro:imagem', 'Trazer imagem do aparelho', { icon: 'image', tags: ['foto figura arquivo token objeto importar exportar enviar upload'], says: 'Vira token ou objeto', act: () => bring('token') }),
+      F.record('outro', 'outro:desenho', 'Desenhar', { icon: 'sprite', tags: ['editor de sprites pixel art desenho criar novo token objeto peça piso chão parede boneco png'], says: 'Abre o Editor de sprites', act: () => sketch({ kind: 'obj', ask: true }) })]
       .concat(s.gm ? F.record('outro', 'outro:entrada', 'Ponto de entrada', { tags: ['marca chegada grupo'], says: 'Só quem mestra vê', item: entryPoint }) : []);
     const ready = () => allowed(F.acervo()); // o que não precisa ser buscado
     const dataOf = (x) => (x.asset ? x.asset.data : x.item());
     const isSet = (x) => Boolean(x.asset && x.asset.kind === 'set');
-    const fits = (x) => Boolean(x.item || x.asset) && !PLACES.includes(x.type) && !x.door; // dá para arrastar e pôr junto com outras
+    const fits = (x) => Boolean(x.item || x.asset) && !PLACES.includes(x.type) && !x.door && !x.mat; // dá para arrastar e pôr junto com outras
     function take(x, once) {
       if (x.type === 'comando') return x.act();
       bank.use(x.id);
@@ -1921,8 +1927,7 @@
       if (x.card) return ctx.go('mapas', 'mapa/' + x.card.id);
       if (PLACES.includes(x.type)) { openMain('build', true); return places.pick(x.asset ? 'minha:' + x.asset.id : x.def.id); }
       if (x.door) { useDoor(x.door); return setTool('door'); }
-      if (x.type === 'parede') { opt.wall = x.mat; return setTool('wall'); }
-      if (x.type === 'piso') { useMat(x.mat); return setTool('paint'); }
+      if (x.mat) { if (x.type === 'parede') opt.wall = x.mat; else useMat(x.mat); return setTool(x.type === 'parede' ? 'wall' : 'paint'); }
       if (isSet(x)) return carrySet(x.asset.data, { name: x.name, once, from: x.id });
       return carryItems([dataOf(x)], { name: x.name, once: once || x.type === 'personagem', from: x.id });
     }
@@ -1992,6 +1997,82 @@
       return shelves[id];
     }
 
+    /* O Editor de sprites (mapas-editor-sprites.js) abre por cima do mapa. O que a pessoa desenha vai para a biblioteca e volta na mão: o piso e a
+       parede, já escolhidos; a peça e o token, no ponteiro. from: a letra que o desenho pode trocar no mapa */
+    function sketch(o) {
+      K.openSprites(Object.assign({
+        kinds: s.gm ? ['obj', 'token', 'floor', 'wall'] : ['obj', 'token'],
+        done(made, picks) {
+          relist();
+          if (!box.isConnected) return; // o mapa fechou enquanto a pessoa desenhava
+          if (made.kind !== 'floor' && made.kind !== 'wall') { carryItems([made.data], { name: made.name, from: 'meu:' + made.asset }); return; }
+          const ch = letterOf(made.art);
+          if (picks.swap) swapMat(o.from, ch);
+          holdMat(made.kind === 'wall', ch);
+        }
+      }, o));
+    }
+    let mats = null; // os pisos e as paredes da biblioteca e dos packs, pela letra. Só são lidos quando um painel precisa
+    function readMats() {
+      mats = mats || new Map();
+      F.library().then((list) => {
+        mats = new Map(list.filter((x) => x.mat).map((x) => [x.mat, x]));
+        if (!off.signal.aborted && ['ground', 'walls', 'size', 'move'].includes(main)) renderPanel();
+      }).catch(report);
+    }
+    function ownMats(wall) { // as letras: os da biblioteca e, depois deles, os que só este mapa tem
+      if (!mats) readMats();
+      const used = scene.floors.flatMap((f) => Array.from(lettersIn(f.rows))).concat(scene.items.filter((it) => it.k === 'wall' && it.art).map(matOf));
+      return Array.from(new Set(Array.from(mats.keys()).concat(used))).filter((ch) => M.isWall(ch) === wall);
+    }
+    function relist() { // algo mudou na biblioteca
+      Object.values(shelves).forEach((x) => x.again());
+      if (mats) readMats();
+    }
+    function holdMat(wall, ch) { // continua a ferramenta que estava na mão, se ela pinta com ele
+      if (wall) opt.wall = ch; else useMat(ch);
+      if (main !== (wall ? 'walls' : 'ground')) setTool(wall ? 'wall' : 'paint'); else renderPanel(true);
+      chose();
+    }
+    // Um material no lugar de outro, no mapa inteiro. O andar travado fica como está
+    function swapMat(from, to) {
+      commit(scene.floors.filter((f) => !f.locked && f.rows.some((line) => line.includes(from))).map((f) => floorOp(f, { rows: f.rows.map((line) => line.split(from).join(to)) }))
+        .concat(scene.items.filter((it) => it.k === 'wall' && !pinned(it) && matOf(it) === from).map((it) => itemOp(it, traced(to)))));
+    }
+    // O material da vez vai para a tela de desenho: o da pessoa muda, e o do Acervo serve de molde para um novo
+    function redrawMat(ch) {
+      const x = mats.get(ch);
+      const used = scene.floors.some((f) => f.rows.some((line) => line.includes(ch))) || scene.items.some((it) => it.k === 'wall' && matOf(it) === ch);
+      sketch(Object.assign({ kinds: [M.isWall(ch) ? 'wall' : 'floor'], from: ch, checks: used && [{ id: 'swap', text: 'Trocar também o que já está no mapa', on: Boolean(artOf(ch)) }] },
+        x && (!x.pack || x.pack.mine) ? { asset: x.asset, pack: x.pack } : { mat: ch }));
+    }
+    // A peça ou o token vai para a tela de desenho, e só o desenho dele muda. O nome acompanha quando era o mesmo do desenho
+    function redrawPiece(it) {
+      const look = (x) => [x.k, x.a, x.look, x.dye || {}, x.tint, x.seed, x.w, x.h, x.scale, x.size, (x.art || {}).px];
+      const twins = scene.items.filter((x) => x.id !== it.id && reachable(x) && same(look(x), look(it)));
+      const title = (it.art && it.art.name) || it.name;
+      K.openSprites({
+        item: it, kinds: [it.k], ok: 'Mudar no mapa',
+        checks: [twins.length > 0 && { id: 'twins', text: 'Mudar também ' + (it.k === 'token' ? ctx.plural(twins.length, 'token igual', 'tokens iguais') : ctx.plural(twins.length, 'peça igual', 'peças iguais')), on: Boolean(it.art) },
+          { id: 'keep', text: 'Guardar também na biblioteca', on: true }].filter(Boolean),
+        async save(made, picks) {
+          const there = () => box.isConnected && itemNow(it);
+          if (picks.keep || !there()) { // se a peça saiu do mapa enquanto a pessoa desenhava, o desenho não se perde
+            const old = it.art && (await bank.assets()).find((a) => a.kind === it.k && a.data.art && a.data.art.px === it.art.px);
+            await K.intoLibrary(Object.assign({}, made, old && { asset: old.id, name: made.name === title ? old.name : made.name }));
+            relist();
+          }
+          if (!there()) return;
+          commit([it].concat(picks.twins ? twins : []).map(itemNow).filter(Boolean).map((now) => {
+            const next = K.redrawn(now, made.data);
+            if (now.char || now.foe || now.name !== title) next.name = now.name;
+            return { t: 'item', id: now.id, before: now, after: Object.assign(next, fitted(now, now.k === 'token' ? { size: next.size } : { w: next.w, h: next.h })) };
+          }));
+          if (it.char && ctx.profile().chars.includes(it.char)) K.keepFigure(it.char, { look: '', dye: {}, art: made.art }); // vale também nos próximos mapas
+        }
+      });
+    }
+
     // O painel Prontos: a lista de lugares e, com um escolhido, as opções dele. A planta fica na mão, em cima do mapa
     let places = null;
     function openPlaces() {
@@ -2020,7 +2101,7 @@
       showDrawer(false);
     }
     function openQuick(mode, text) {
-      if (document.querySelector('dialog[open]')) return;
+      if (document.querySelector('dialog[open], .mp-sprites')) return;
       closeMenu();
       cancelGesture();
       F.quick({
@@ -2216,8 +2297,15 @@
     // O que o formulário de uma peça precisa, em qualquer painel em que ele apareça
     const formTools = (one) => ({
       change: (patch) => change([one], patch), preview: (patch) => { lift.set(one.id, Object.assign({}, one, lift.get(one.id), patch)); draw(); }, roll: publish, links, link, bags,
-      camp: s.camp && s.camp.form(one), fit: fitted, unit: scene.grid.unit, areas, vis: s.gm && vis, heights, stairs, senses, assist
+      camp: s.camp && s.camp.form(one), fit: fitted, unit: scene.grid.unit, areas, vis: s.gm && vis, heights, stairs, senses, assist,
+      sprite: () => redrawPiece(one), walls: one.k === 'wall' ? ownMats(true) : []
     });
+    // Embaixo dos materiais do Acervo, os que a pessoa desenhou
+    function drawnMats(wall, now) {
+      const own = ownMats(wall);
+      return group('Desenhos', h('div', 'mp-drawn', own.length > 0 && tiles(own.map(matTile), now, (ch) => holdMat(wall, ch)),
+        h('div', 'mp-two', drawButton(wall ? 'wall' : 'floor'), now !== EMPTY && ghost(artOf(now) ? 'Editar desenho' : 'Usar como molde', () => redrawMat(now)))));
+    }
     const endRow = (more) => h('div', 'mp-row mp-row--btns', ghost('Duplicar', () => copies(chosen(), 1)), more, danger('Apagar', removeSelected));
 
     const PANEL = {
@@ -2251,15 +2339,17 @@
         return [
           ways('ground'),
           tool === 'paint' && group('Tamanho do pincel', tiles([1, 2, 3, 5, 7].map((n) => ({ id: n, name: n + ' × ' + n, thumb: () => brushThumb(n) })), opt.brush, (n) => { opt.brush = n; draw(); }, 'mp-tiles--five')),
-          group('Material', tiles(matTiles(ART.FLOORS), opt.mat, (ch) => { useMat(ch); chose(); })),
-          group('Parede em volta', tiles([{ id: '', name: 'Nenhuma', thumb: () => h('span', 'mp-thumb', icon('close')) }].concat(matTiles(ART.WALLS).slice(1)), opt.around, (ch) => { opt.around = ch; }), 'O chão que você pintar já ganha parede na borda.')
+          group('Material', tiles(matTiles(ART.FLOORS), opt.mat, (ch) => holdMat(false, ch))),
+          drawnMats(false, opt.mat),
+          group('Parede em volta', tiles([{ id: '', name: 'Nenhuma', thumb: () => h('span', 'mp-thumb', icon('close')) }].concat(Object.keys(ART.WALLS).concat(ownMats(true)).map(matTile)), opt.around, (ch) => { opt.around = ch; }), 'O chão que você pintar já ganha parede na borda.')
         ];
       },
       walls() {
         const thin = tool === 'trace';
         return [
           ways('walls'),
-          group('Material', tiles(matTiles(ART.WALLS).filter((x) => !thin || (x.id !== EMPTY && !ART.WALLS[x.id].leaves)), opt.wall, (ch) => { opt.wall = ch; chose(); })),
+          group('Material', tiles(matTiles(ART.WALLS).filter((x) => !thin || (x.id !== EMPTY && !ART.WALLS[x.id].leaves)), opt.wall, (ch) => holdMat(true, ch))),
+          drawnMats(true, opt.wall),
           thin && check('Aparece no mapa', opt.shown, (v) => { opt.shown = v; }),
           h('p', 'block__hint', thin ? 'Vai de um canto a outro das casas e barra a luz mesmo sem aparecer. Serve para acompanhar as paredes de uma imagem de fundo.' : 'Uma parede ocupa a casa inteira. Shift deixa ela reta. Apagar devolve o chão que está em volta.')
         ];
@@ -2278,11 +2368,11 @@
       },
       lib: () => [
         h('div', 'mp-fit', check('Encaixe automático', opt.fit, (v) => { opt.fit = v; renderOptions(); draw(); }), h('p', 'block__hint', 'Peças iguais lado a lado se ligam, e móveis viram para a parede.')),
-        bringButton('obj'),
+        h('div', 'mp-makes', drawButton('obj'), bringButton('obj')),
         shelf('lib').node,
         wide.matches && h('p', 'block__hint', 'Escolha uma peça e clique no mapa quantas vezes quiser, ou arraste. X gira, Esc solta. A tecla / procura em tudo.')
       ],
-      people: () => [bringButton('token'), shelf('people').node, s.gm && h('p', 'block__hint', 'O ponto de entrada marca por onde o grupo chega. Só quem mestra vê.')],
+      people: () => [h('div', 'mp-makes', drawButton('token'), bringButton('token')), shelf('people').node, s.gm && h('p', 'block__hint', 'O ponto de entrada marca por onde o grupo chega. Só quem mestra vê.')],
       light() {
         const lamps = lampsOf();
         const kinds = new Map(F.acervo().filter((x) => x.type === 'luz').map((x) => [x.id, x]));
@@ -2443,7 +2533,7 @@
         const data = single ? Object.assign(M.structureFrom([single]).items[0], { name: v.name }) : M.structureFrom(items);
         if (single) { delete data.x; delete data.y; delete data.z; delete data.by; }
         await bank.saveAsset({ kind: single ? single.k : 'set', name: v.name, folder: v.folder, data });
-        Object.values(shelves).forEach((x) => x.again());
+        relist();
         ctx.toast(v.name + ' está na sua biblioteca.');
       });
     }
@@ -2455,7 +2545,7 @@
     const readyCopy = async () => { if (s.flush) await s.flush(); return smallCopy(); }; // o mapa todo, já salvo
     async function openAsTable(b) { await s.flush(); return K.createTable(smallCopy(b)); }
     const toCampaign = () => K.toCampaign(scene.name, readyCopy);
-    function showLeft(x) { // uma imagem que ficou de fora do mapa publicado: a peça, ou o andar em que ela é o fundo
+    function showLeft(x) { // algo que ficou de fora do mapa publicado: a peça, ou o andar em que está o fundo, o piso ou a parede
       if (!wide.matches) showDrawer(false);
       if (x.id) showItem(x.id); else { goFloor(x.f); fit(); }
     }
@@ -2521,6 +2611,7 @@
     on(canvas, 'touchend', (ev) => { if (tapped) ev.preventDefault(); tapped = false; }, { passive: false }); // a janela que o toque abriu não pode receber o clique que vem logo depois dele
     on(canvas, 'pointerleave', (ev) => { hover = null; hot = ''; if (stamp && !stamp.build && ev.pointerType === 'mouse') stamp.at = null; draw(); });
     on(canvas, 'contextmenu', (ev) => ev.preventDefault());
+    on(canvas, 'touchmove', (ev) => { if (ev.cancelable) ev.preventDefault(); }, { passive: false }); // sem isto, o navegador segue o embalo do dedo e engole o toque que vem logo depois, num botão
     on(canvas, 'wheel', (ev) => {
       ev.preventDefault();
       wheel += ev.deltaY * (ev.deltaMode ? 30 : 1) * (ev.ctrlKey ? 6 : 1); // ctrlKey: pinça no touchpad

@@ -50,14 +50,17 @@
      (cima, direita, baixo, esquerda): quando a peça gira, a luz continua no lugar. */
   let c = null;
   let lit = [true, false, false, true];
-  function paintOn(ctx, turn, flip, fn) {
-    const old = [c, lit];
+  let now = 0; // qual quadro da animação está sendo desenhado; 0 é a peça parada
+  function paintOn(ctx, turn, flip, fn, shot) { // shot: o quadro
+    const old = [c, lit, now];
     c = ctx;
+    now = shot || 0;
     lit = [0, 1, 2, 3].map((side) => (((flip && side % 2 ? 4 - side : side) + (turn || 0)) % 4) % 3 === 0);
     fn();
-    [c, lit] = old;
+    [c, lit, now] = old;
   }
   const r = (x, y, w, h, col) => { c.fillStyle = PAL[col] || col; c.fillRect(x, y, w, h); };
+  const stamp = (cv, x, y) => c.drawImage(cv, x, y); // um desenho pronto, inteiro
   const inside = (fn) => { c.globalCompositeOperation = 'source-atop'; fn(); c.globalCompositeOperation = 'source-over'; }; // só pinta por cima do que já foi desenhado
   const cut = (x, y, w, h) => { c.globalCompositeOperation = 'destination-out'; oval(x, y, w, h, '#000000'); c.globalCompositeOperation = 'source-over'; }; // abre um buraco no desenho
   const dots = (list, col, w, h) => list.forEach(([x, y]) => r(x, y, w || 1, h || 1, col));
@@ -89,8 +92,7 @@
   const slide = (x, fn) => { c.save(); c.translate(x, 0); fn(); c.restore(); }; // desenha deslocado
   function inset(x, y, w, h, col) { r(x, y, w, h, col); bevel(x, y, w, h, tom(col, -0.4), tom(col, 0.16)); } // rebaixo
   const sun = () => [lit[3] ? -1 : 1, lit[0] ? -1 : 1]; // para que lado do desenho fica a luz
-  let now = 0;
-  const frame = () => now; // qual quadro da animação está sendo desenhado; 0 é a peça parada
+  const frame = () => now;
   function disc(x, y, d, col) { // tampo redondo com contorno e luz
     const sx = lit[3] ? 0 : 1;
     const sy = lit[0] ? 0 : 1;
@@ -118,7 +120,8 @@
      os detalhes. per: de quantas em quantas casas o padrão se repete. n: quantos desenhos sorteados.
      rank decide quem passa por cima na borda entre dois pisos; spill é o piso natural, que avança sobre o vizinho
      (cor da beirada na luz e na sombra); liquid tem margem; curb é a cor do meio-fio. wear: em quantas casas, de 0 a 1,
-     aparece uma rachadura, e a cor dela. see: deixa ver o andar de baixo. */
+     aparece uma rachadura, e a cor dela. see: deixa ver o andar de baixo. shine: a cor da luz do que brilha sozinho.
+     Os feitos no Editor de sprites entram com addMaterial() (mapas-terreno.js) e não aparecem em quem percorre a lista. */
   const speck = (x, y, s, n, a, b, w) => { for (let i = 0; i < n; i++) r(Math.floor(hash(x * 9 + i, y, s) * (17 - (w || 1))), Math.floor(hash(x, y * 9 + i, s + 1) * 16), w || 1, 1, hash(i, x * 7 + y, s + 2) > 0.5 ? a : b); };
   const waves = (x, y, s, a, b, w) => { for (let i = 0; i < 4; i++) r(Math.floor(hash(x, y * 4 + i, s) * (16 - w)), 1 + i * 4, w, 1, i % 2 ? a : b); };
   const FLOORS = {
@@ -173,7 +176,7 @@
     } },
     o: { id: 'agua-rasa', name: 'Água rasa', color: '#2f79a8', n: 8, rank: -1, liquid: true, paint(x, y) { r(0, 0, 16, 16, '#2c76a5'); waves(x, y, 65, '#4d9bc8', '#24648f', 4); if (hash(x, y, 66) > 0.72) { r(5, 6, 3, 1, '#b5e2f5'); r(6, 5, 1, 1, '#b5e2f5'); } if (hash(x, y, 67) > 0.7) r(11, 11, 2, 1, '#6d8f86'); } },
     p: { id: 'agua-funda', name: 'Água funda', color: '#1a3f63', n: 8, rank: -2, liquid: true, paint(x, y) { r(0, 0, 16, 16, '#1a3f63'); waves(x, y, 67, '#2a6a94', '#143250', 5); if (hash(x, y, 68) > 0.6) r(9, 9, 2, 1, '#5fb8d8'); } },
-    q: { id: 'lava', name: 'Lava', color: '#d9582b', n: 8, rank: -1, liquid: true, glow: true, paint(x, y) {
+    q: { id: 'lava', name: 'Lava', color: '#d9582b', n: 8, rank: -1, liquid: true, glow: true, shine: '#ff8a3a', paint(x, y) {
       r(0, 0, 16, 16, '#d9582b'); waves(x, y, 71, '#f2a33a', '#b53a1f', 6);
       for (let i = 0; i < 3; i++) if (hash(x * 3 + i, y, 72) > 0.45) { const a = Math.floor(hash(x, y * 3 + i, 73) * 10); r(a, 2 + i * 5, 5, 2, '#6b2417'); r(a + 1, 2 + i * 5, 3, 1, '#8a3320'); }
       if (hash(x, y, 74) > 0.6) { r(9, 8, 2, 2, '#ffe08a'); r(9, 8, 1, 1, '#fff6cf'); }
@@ -183,7 +186,7 @@
       for (let i = 0; i < 4; i++) { const a = Math.floor(hash(x, y + i * 5, 12) * 11); r(a, 1 + i * 4, 4, 1, '#2f8a52'); r((a + 6) % 13, (3 + i * 4) % 16, 2, 1, '#5fd38a'); }
       if (hash(x, y, 13) > 0.55) { r(9, 9, 2, 2, '#5fd38a'); r(9, 9, 1, 1, '#c8f7d8'); }
     } },
-    s: { id: 'eter', name: 'Éter', color: '#6a3fc0', n: 8, rank: -1, liquid: true, glow: true, paint(x, y) {
+    s: { id: 'eter', name: 'Éter', color: '#6a3fc0', n: 8, rank: -1, liquid: true, glow: true, shine: '#a06bff', paint(x, y) {
       r(0, 0, 16, 16, '#4a2c8a'); waves(x, y, 77, '#7a4cd0', '#3a2070', 6); waves(x + 3, y, 78, '#5fe3ff', '#8f5fe6', 2);
       if (hash(x, y, 79) > 0.5) { r(7, 6, 1, 3, '#e6d2ff'); r(6, 7, 3, 1, '#e6d2ff'); }
     } },
@@ -209,7 +212,7 @@
      Cada parede é uma letra maiúscula no mapa. Vista de cima ela é uma faixa no meio da casa, que se
      liga às vizinhas. pad: folga de cada lado em pixels (parede fina tem folga grande). up: tamanho da
      sombra. block: o que ela barra (move passo, sight visão, light luz, shot tiro). Em shot, 1 barra, 'cover' dá
-     meia cobertura e 'thin', parcial. high: até que altura ela protege, em metros, quando não vai até o teto. */
+     meia cobertura e 'thin', parcial. high: até que altura ela protege, em metros, quando não vai até o teto. low: não segura um teto. */
   const FULL = { move: 1, sight: 1, light: 1, shot: 1 };
   const WALLS = {
     A: { id: 'concreto', name: 'Concreto', color: '#8d99a9', pad: 3, up: 4, block: FULL, deco(x, y) { r(0, 0, 16, 16, '#8d99a9'); speck(x, y, 41, 7, '#98a4b4', '#808c9c'); } },
@@ -226,8 +229,10 @@
     L: { id: 'mata', name: 'Mata fechada', color: '#2b6b3b', pad: 0, up: 3, leaves: true, block: { move: 0, sight: 1, light: 1, shot: 'thin' } }
   };
   Object.entries({ Alvenaria: 'ACDEH', Metal: 'BI', Vidro: 'G', Energia: 'JK', Natural: 'FL' }).forEach(([kind, list]) => Array.from(list).forEach((ch) => { WALLS[ch].kind = kind; }));
-  const isFloor = (ch) => ch >= 'a' && ch <= 'z';
-  const isWall = (ch) => ch >= 'A' && ch <= 'Z';
+  Array.from('HIJKL').forEach((ch) => { WALLS[ch].low = true; });
+  // Os materiais feitos no Editor de sprites usam letras que nenhum alfabeto usa (mapas-sprites.js, seção 3)
+  const isFloor = (ch) => (ch >= 'a' && ch <= 'z') || (ch >= '\ue000' && ch <= '\uefff');
+  const isWall = (ch) => (ch >= 'A' && ch <= 'Z') || (ch >= '\uf000' && ch <= '\uf7ff');
 
   /* ---------- 4. PORTAS, JANELAS E ESCADAS ----------
      wall: fica no lugar de uma casa de parede. Desenhadas com a parede deitada e a passagem na vertical;
@@ -310,7 +315,8 @@
 
   /* ---------- 5. ANIMAÇÃO ----------
      O relógio do mapa (t) anda 4 vezes por segundo. MOTION são os jeitos de uma peça se mexer (def.anim): pick(t, seed)
-     diz qual dos desenhos dela mostrar, de 2 a 4, e o 0 é o da peça parada. power: a força da luz em cada desenho. */
+     diz qual dos desenhos dela mostrar, de 2 a 4, e o 0 é o da peça parada. power: a força da luz em cada desenho.
+     O que é feito no Editor de sprites tem o próprio ritmo, em def.motion (mapas-sprites.js). */
   const MOTION = {
     fogo: { pick: (t, seed) => Math.floor(hash(t, seed, 7) * 3), power: [1, 0.86, 0.93] },
     tela: { pick: (t, seed) => Math.floor(t / 3 + seed) % 3, power: [1, 0.9, 0.95] },
@@ -373,7 +379,7 @@
      Num ângulo quebrado vem também turn: o desenho está nesse quarto de volta, e quem pinta gira o que falta, com a peça inteira.
      keep: a peça gira sem mudar de desenho, e a luz dela vai junto. Diz para que lado ela estava virada quando foi desenhada: de 0 a 3
      quartos de volta, mais 4 se estava espelhada
-     dye é só dos bonecos: { roupa: 2, cabelo: 0 }, o número da cor de cada parte que troca
+     dye é só dos bonecos: { roupa: 2, cabelo: 0 }, o número da cor de cada parte que troca · plain: sem sombra no chão
      join e skirt vêm de mapas-encaixe.js: a peça ligada às vizinhas e o que o piso faz no pé dela */
   function sprite(def, o) {
     const { join, skirt } = o;
@@ -388,18 +394,16 @@
     const [side, back] = join || o.keep === undefined ? [turn, Boolean(o.flip)] : [o.keep % 4, o.keep > 3]; // de que lado vem a luz
     const seed = def.n ? Math.abs(o.seed || 0) % def.n : 0;
     const dye = def.dyes ? Object.fromEntries(Object.entries(def.dyes).map(([part, list]) => [part, list[((o.dye && o.dye[part]) || 0) % list.length]])) : null; // cores de um boneco
-    const key = [def.id, W, H, turn, (spin ? 'x' : '') + lean, o.flip ? 1 : 0, side + (back ? 4 : 0), o.tint || 0, seed, o.state || '', (o.gm ? 1 : 0) + (o.see ? 2 : 0), dye ? Object.values(dye).join() : '', o.frame || 0, join ? join.key : '', skirt ? skirt.key : ''].join('|');
+    const key = [def.id, W, H, turn, (spin ? 'x' : '') + lean, o.flip ? 1 : 0, side + (back ? 4 : 0), o.tint || 0, seed, o.state || '', (o.gm ? 1 : 0) + (o.see ? 2 : 0), dye ? Object.values(dye).join() : '', o.frame || 0, join ? join.key : '', skirt ? skirt.key : '', o.plain ? 1 : 0].join('|');
     if (sprites.has(key)) return sprites.get(key);
     if (sprites.size > 1500) sprites.clear();
     const flat = canvas(W + EDGE * 2, H + EDGE * 2);
     const ctx = flat.getContext('2d');
     ctx.translate(EDGE, EDGE);
     const tint = def.tints ? def.tints[(o.tint || 0) % def.tints.length] : o.tint || '#8d99a9';
-    now = o.frame || 0;
     const flip = o.flip && !join;
     const look = { W, H, tint, seed, dye, state: o.state || 'closed', gm: o.gm, see: o.see };
-    paintOn(ctx, side, back && !join, () => (join ? join.draw(look) : def.d(W, H, look)));
-    now = 0;
+    paintOn(ctx, side, back && !join, () => (join ? join.draw(look) : def.d(W, H, look)), o.frame);
     // vira em quartos de volta, sem borrar
     const odd = turn % 2;
     const cw = odd ? flat.height : flat.width;
@@ -413,7 +417,7 @@
     t.setTransform(1, 0, 0, 1, 0, 0);
     if (def.edge) contour(t, cw, ch);
     const up = def.up;
-    if (up || join || skirt) {
+    if ((up || join || skirt) && !o.plain) {
       const img = t.getImageData(0, 0, cw, ch);
       const px = new Uint32Array(img.data.buffer);
       const dark = pack('#05080e', 105);
@@ -486,6 +490,6 @@
   }
   window.VORTEX_MAPAS_ARTE = {
     SIDE, PAL, FLOORS, WALLS, DOORS, STATES, PIECES, GROUPS, isFloor, isWall, hash, tom, pack, canvas, paintOn, sprite, ring, addPieces, MOTION, ripple,
-    brush: { K, SHADE, r, dots, inside, oval, line, bevel, slab, inset, disc, glow, stripes, slide, text, sun, frame, tom, hash }
+    brush: { K, SHADE, r, stamp, dots, inside, oval, line, bevel, slab, inset, disc, glow, stripes, slide, text, sun, frame, tom, hash }
   };
 })();

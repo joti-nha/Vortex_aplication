@@ -16,6 +16,7 @@
   const V = window.VORTEX_MAPAS_VISAO;
   const A = window.VORTEX_MAPAS_ALTURA;
   const K = window.VORTEX_MAPAS.kit;
+  const { WALLS } = window.VORTEX_MAPAS_ARTE;
   const { ctx, h, icon, button, iconButton, ghost, field, group, row, segmented, slider, tiles } = K;
 
   /* ---------- 1. VISTAS DE LADO ----------
@@ -89,7 +90,6 @@
   }
 
   const LEVELS = [[-3, 'Fosso'], [-1.5, 'Vala'], [0, 'Chão'], [0.5, 'Degrau'], [1, 'Palco'], [1.5, 'Carro'], [2, 'Muro'], [3, 'Contêiner'], [4, 'Passarela']];
-  const LOW_WALLS = /[H-L]/g; // meia parede, grade, cortina, campo e mata não seguram um teto
   const cellOf = (p) => [Math.floor(p.x), Math.floor(p.y)];
   const joined = (texts) => texts.reduce((a, b) => V.joinText(a, b), ''); // vários textos de casas num só
 
@@ -135,7 +135,7 @@
        último andar que existe ali, e eles se abrem juntos */
     const solids = new WeakMap(); // linhas de uma altura: as mesmas, só com as paredes que seguram um teto
     function solidRows(rows) {
-      if (!solids.has(rows)) solids.set(rows, rows.map((line) => line.replace(LOW_WALLS, M.EMPTY)));
+      if (!solids.has(rows)) solids.set(rows, rows.map((line) => line.replace(/[A-Z\uf000-\uf7ff]/g, (ch) => (WALLS[ch] && WALLS[ch].low ? M.EMPTY : ch))));
       return solids.get(rows);
     }
     let house = { key: '', text: '', tops: null }; // a que está embaixo do ponteiro. tops: Map(altura: Set de casas em que ela é a última)
