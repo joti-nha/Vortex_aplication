@@ -33,10 +33,15 @@
      As ferramentas moram dentro de um painel, e pegar uma delas abre o painel dela. Painel sem ferramenta própria
      deixa a mão livre para selecionar.
      loose: abrir o ícone não pega a ferramenta · needs: só serve com uma estrutura escolhida na lista de andares · camp: só no mapa de uma campanha ·
-     live: só numa mesa ao vivo · once: age na hora, e a ferramenta que estava na mão continua */
+     play: só para quem joga · live: só numa mesa ao vivo · once: age na hora, e a ferramenta que estava na mão continua */
   const MAINS = [
     { id: 'fight', look: 'fight', name: 'Combate', title: 'Combate', key: 'J', set: 0, camp: true },
     { id: 'move', look: 'select', name: 'Mover', title: 'Selecionar e mover', set: 0 },
+    { id: 'stock', look: 'bag', name: 'Inventários', title: 'Inventários', set: 0, gm: true, tabs: [
+      { id: 'where', look: 'point', name: 'Onde está', title: 'Onde está cada item' },
+      { id: 'moves', look: 'clock', name: 'Histórico', title: 'O que mudou de mãos', live: true }
+    ] },
+    { id: 'own', look: 'bag', name: 'Inventário', title: 'Inventário', key: 'I', set: 0, play: true },
     { id: 'make', look: 'make', name: 'Construir', title: 'Chão, paredes e portas', set: 1, gm: true, tabs: [
       { id: 'ground', look: 'paint', name: 'Chão', title: 'Chão' },
       { id: 'walls', look: 'wall', name: 'Paredes', title: 'Paredes' },
@@ -246,14 +251,15 @@
       explore();
       if (s.camp) s.camp.moved();
       assist.drawPanel();
-      bags.refresh();
+      restock();
       renderHead();
       if (LIVE.includes(main)) renderPanel();
       if (had !== selected.size || inBar !== toolsOfOne()) renderOptions();
       draw();
     }
-    let inBar = ''; // os botões de radar e de lanterna que a barra do celular mostra
-    const toolsOfOne = () => (selected.size === 1 && !wide.matches ? senses.tools(chosen()[0]).map((x) => x.text).join() : '');
+    let inBar = ''; // o que a barra do celular mostra da peça escolhida: o inventário, os radares e a lanterna
+    const toolsFor = (it) => bags.tools(it).concat(senses.tools(it));
+    const toolsOfOne = () => (selected.size === 1 && !wide.matches ? toolsFor(chosen()[0]).map((x) => x.text).join() : '');
     /* O que este aparelho enxerga e ninguém gravou ainda, como atrás de uma porta que alguém abriu. Numa mesa, quem abriu grava logo e cada
        um dos outros espera um tanto, para não gravarem todos a mesma coisa; num mapa do perfil a memória só serve à prévia */
     let late = 0;
@@ -305,13 +311,21 @@
     }
     let sent = Promise.resolve(); // termina quando tudo o que mudou até agora está gravado
     function send(ops) { sent = Promise.all([sent, Promise.resolve(s.persist(ops, scene)).catch(report)]); }
-    // Numa mesa, o que um recipiente guarda muda fora daqui: desfazer não traz de volta o que alguém já pegou
-    const keepBag = (it) => { const now = it && s.live && itemNow(it); return now && now.bag && now.bag.items.length ? Object.assign({}, it, { bag: now.bag }) : it; };
+    // Numa mesa, o que um inventário guarda muda fora daqui: desfazer não traz de volta o que alguém já pegou. Quem está na arena guarda na ficha de lá
+    function keepBag(it) {
+      const now = it && s.live && itemNow(it);
+      if (!now || it.foe) return it;
+      const { bag } = now.foe && s.camp ? s.camp.leaving(now) : now;
+      return bag && (it.bag || bag.items.length) ? Object.assign({}, it, { bag }) : it;
+    }
     function travel(from, to, key) {
       const ops = from.pop();
       if (!ops) return;
       to.push(ops);
-      const list = (key === 'before' ? ops.slice().reverse() : ops).map((op) => Object.assign({}, op, { before: key === 'before' ? op.after : op.before, after: op.t === 'item' ? keepBag(op[key]) : op[key] }));
+      const list = (key === 'before' ? ops.slice().reverse() : ops).map((op) => {
+        const [before, after] = key === 'before' ? [op.after, op.before] : [op.before, op.after];
+        return Object.assign({}, op, op.t === 'item' ? { before: keepBag(before), after: keepBag(after) } : { before, after });
+      });
       areas.hush();
       stairs.hush();
       senses.hush();
@@ -341,18 +355,25 @@
     }
     const itemNow = (it) => scene.items.find((x) => x.id === it.id); // versão atual: o painel pode ter sido montado antes de outra mudança
     const change = (items, patch, aside) => { lift.clear(); commit(items.map(itemNow).filter(Boolean).map((it) => itemOp(it, typeof patch === 'function' ? patch(it) : patch)), aside); };
-    // Os tokens ligados a fichas, no mapas-fichas.js, e os objetos que guardam itens, no mapas-recipientes.js
-    const links = K.createLinks({ camp: s.camp, change, changed: () => { fog.touch(); draw(); bags.refresh(); if (main === 'move' || main === 'fog') renderPanel(); } });
+    // Os tokens ligados a fichas, no mapas-fichas.js, e o que se usa no mapa, no mapas-recipientes.js, com os inventários dele, no mapas-inventarios.js
+    const links = K.createLinks({ camp: s.camp, change, changed: () => { fog.touch(); draw(); restock(); if (main === 'move' || main === 'fog') renderPanel(); } });
     const bags = K.createBags({
       gm: s.gm, me: s.me, live: s.live, camp: s.camp, links, scene: () => scene, order: (id) => (floorBy(id) || {}).order, change, sent: () => sent, refresh: () => renderPanel(true), roll: publish, ask(d) { if (signals) signals.tell('ask', d); },
       show(id, patch) { scene.items = scene.items.map((it) => (it.id === id ? Object.assign({}, it, patch) : it)); settle(); },
-      place: (it, near) => Object.assign({}, it, { l: free(layer('cena')) ? 'cena' : near.l, z: topZ(), by: s.me }), acted() { used = performance.now(); }
+      place: (it, near) => Object.assign({}, it, { l: free(layer('cena')) ? 'cena' : near.l, z: topZ(), by: s.me }), acted() { used = performance.now(); },
+      sees, name: () => (s.gm ? 'Mestre' : (s.camp && s.camp.self()) || ctx.profile().name || 'Alguém'),
+      commit: (pairs) => commit(pairs.map(([before, after]) => ({ t: 'item', id: (before || after).id, before, after })), Boolean(s.live)),
+      tell(char, text) { if (signals) signals.tell('bag', { to: char, text }); }
     });
+    // O painel Inventários, no mapas-rastreio.js
+    const tracker = K.createTracker({ gm: s.gm, live: s.live, camp: s.camp, links, bags, scene: () => scene, choose: (id) => choose(id, true), floating: (node) => announce(node), floorName: (id) => (scene.floors.length > 1 ? floorTitle(floorBy(id)) : '') });
+    const restock = () => { bags.refresh(); tracker.refresh(); };
     // O que cada um vê, no mapas-nevoa.js
     const fog = K.createFog({
       gm: s.gm, me: s.me, live: s.live, links, getImage, scene: () => scene, changed: () => draw(),
       guest: () => !s.gm && (s.camp ? !s.camp.self() : !(ctx.profile().chars || []).length) // quem só assiste
     });
+    function sees(it) { return s.gm || !eyes() || fog.sees(it, eyes()); } // esta pessoa vê esta peça agora
     // Uma ficha fica num token só de cada mapa: o que estava com ela é desligado
     function link(it, patch) {
       lift.clear();
@@ -372,8 +393,8 @@
     const fresh = (it, z) => Object.assign({}, it, { id: B.newId(), f: floorFor(it), l: it.l && free(layer(it.l)) ? it.l : layerFor(it.k), z, by: s.me },
       it.k === 'area' && { x: Math.round(it.x), y: Math.round(it.y) }, // uma área fica sempre em casas inteiras
       it.char && scene.items.some((q) => q.char === it.char) && K.loosened(it, links.who(it)), // cópia de um token ligado
-      s.camp && s.camp.fresh(it), // criatura: entra na arena
-      it.bag && !s.gm && { bag: undefined }); // e a de quem joga não multiplica o que o recipiente guarda
+      it.bag && { bag: s.gm && !it.char ? Object.assign({}, it.bag, { log: undefined }) : undefined }, // só quem mestra copia o que um inventário guarda
+      s.camp && s.camp.fresh(it)); // criatura: entra na arena
     function usable(f) {
       if (M.isHidden(scene, f)) throw fail(f.name + ' está escondido. Mostre ele na lista de Andares para mexer nele.');
       if (f.locked) throw fail(f.name + ' está travado. Destrave na lista de Andares para mexer nele.');
@@ -471,7 +492,12 @@
     const signals = s.live && K.createSignals({ // apontar, régua, traço rápido e reunir a vista, no mapas-sinais.js
       live: s.live, me: s.me, gm: s.gm, name: () => (s.camp && s.camp.self()) || ctx.profile().name || (s.gm ? 'Mestre' : 'Alguém'), measure,
       order: () => floor().order, floorName: (order) => (M.heights(scene).find((q) => q.order === order) || { name: 'outro andar' }).name,
-      edges, look: lookAt, gather: gathered, heard(kind, d) { areas.heard(kind, d); stairs.heard(kind, d); senses.heard(kind, d); }
+      edges, look: lookAt, gather: gathered, heard(kind, d) {
+        areas.heard(kind, d);
+        stairs.heard(kind, d);
+        senses.heard(kind, d);
+        if (kind === 'bag' && ctx.sheets.mine(d.to)) ctx.toast(String(d.text).slice(0, 200)); // outra pessoa mexeu no inventário de uma ficha daqui
+      }
     });
 
     /* ---------- 3. VISTA E DESENHO ---------- */
@@ -712,15 +738,16 @@
       const old = scene.items.filter((it) => it.f === f.id && M.doorCells(it).some((q) => taken.has(String(q))));
       commit((spot.rows ? [floorOp(f, { rows: spot.rows })] : []).concat(old.map((it) => itemOp(it, null)), newOp(Object.assign(fresh(spot.it, topZ()), { f: f.id }))));
     }
-    // Porta: aberta e fechada. Luz: acesa e apagada. Recipiente, loja, armazém e saque: a janela dele. É o que o toque duplo faz
+    // O toque duplo. Porta: aberta e fechada. Luz: acesa e apagada. Loja, armazém e saque: a janela deles. No resto, o inventário
     function flick(it) {
       const d = M.defOf(it);
-      const [act] = it.k === 'obj' || (s.camp && s.camp.opens(it)) ? bags.acts(it) : [];
-      if (act) { run(act[1])(); return true; }
       if (it.k === 'door' && d.states) { const keys = Object.keys(d.states); change([it], { state: it.state === 'open' || it.state === keys[1] ? keys[0] : keys[1] }); return true; }
-      if (it.k === 'light' || (d && d.light) || it.plug) { change([it], { off: !it.off }); return true; }
-      return false;
+      if (it.k === 'light' || (!it.bag && !it.opens && ((d && d.light) || it.plug))) { light(it); return true; }
+      const [act] = bags.acts(it);
+      if (act) run(act[1])();
+      return Boolean(act);
     }
+    const light = (it) => change([it], (now) => ({ off: !now.off }));
 
     /* ---------- 5. CARIMBO ----------
        Peças que seguem o ponteiro até serem postas. Vale para o acervo, a biblioteca, o conta-gotas e as construções.
@@ -1369,9 +1396,14 @@
       else if (g.type === 'light') { const q = toGrid(p.x, p.y, 1, 1); run(() => addItems([{ k: 'light', x: q.x, y: q.y, r: opt.radius, color: opt.light, power: 1 }], true))(); } else if (g.type === 'crop') { if (g.box) run(part.done)(g.box); } else if (g.type === 'block') run(blocks.finish)(g, g.still); else if (g.type === 'stamp') { if (!stamp.build || !touch || (g.sure && g.still)) run(drop)(null, g.line); else renderOptions(); } else if (g.type === 'measure') shareRule(g, true);
       else if (g.quick) { if (g.draft) signals.trace(g.pts); } else if (g.draft) run(() => addItems([g.draft], true))();
       else if (g.type === 'move' || g.type === 'handle') {
-        if (!lift.size) { // só um toque. Numa alça, ele vale antes para o que quem joga usa embaixo dela, e na de girar já gira
+        if (!lift.size) { // só um toque. Numa alça, ele vale para o que está embaixo dela: a própria peça, no segundo toque, o que quem joga usa ou outra peça. A de girar já gira
+          const it = g.main || g.item;
           const under = g.type === 'handle' && !s.gm && usableAt(p, 0);
-          if (g.type === 'move') tapItem(g.main); else if (under) useIt(under); else if (g.handle === 'rot') turnSelected(1, false);
+          const next = pick(p, false, 0);
+          if (g.type === 'move' || (twice(it) && M.hits(it, p.x, p.y, 0))) tapItem(it);
+          else if (under) useIt(under);
+          else if (g.handle === 'rot') turnSelected(1, false);
+          else if (next && next.id !== it.id) { selected = new Set([next.id]); tapItem(next); showSelected(); }
         } else if (g.spot && !g.spot.ok) { lift.clear(); ctx.toast('A porta precisa de uma parede.'); } else land(g.items || [g.item], g.spot && g.spot.rows && [floorOp(floorBy(g.spot.f), { rows: g.spot.rows })]);
       } else if (g.type === 'pan' && g.still && g.menu) openMenu(screenPoint(ev), p);
       else if (g.type === 'pan' && g.still && g.block) blocks.tap(at);
@@ -1387,9 +1419,12 @@
       if (touch) { hover = null; if (stamp && !stamp.build) stamp.at = null; }
       draw();
     }
-    function tapItem(it) { // dois toques seguidos no mesmo item
-      const now = Date.now();
-      if ((s.gm || it.bag) && lastTap.id === it.id && now - lastTap.at < 400 && itemNow(it) && flick(itemNow(it))) lastTap = { id: '', at: 0 }; else lastTap = { id: it.id, at: now };
+    const twice = (it) => lastTap.id === it.id && Date.now() - lastTap.at < 400; // dois toques seguidos na mesma peça
+    function tapItem(it) {
+      const now = twice(it) && (s.gm || it.k === 'token' || it.k === 'obj') && itemNow(it);
+      const done = Boolean(now && flick(now));
+      tapped = tapped || done;
+      lastTap = done ? { id: '', at: 0 } : { id: it.id, at: Date.now() };
     }
     // Conta-gotas: o que está embaixo vira a ferramenta certa, já regulada
     function takeSample(p) {
@@ -1512,7 +1547,7 @@
     if (s.camp) { stage.append(s.camp.top.node); combat.append(...[assist.panel()].filter(Boolean)); s.battle(combat); }
 
     // A barra: os ícones são sempre os mesmos, só muda qual está aberto
-    const mains = MAINS.filter((m) => (s.gm || !m.gm) && (!m.table || s.kind === 'table') && (!m.camp || s.camp));
+    const mains = MAINS.filter((m) => !(s.gm ? m.play : m.gm) && (!m.table || s.kind === 'table') && (!m.camp || s.camp)).map((m) => (m.tabs ? Object.assign({}, m, { tabs: m.tabs.filter((t) => !t.live || s.live) }) : m));
     const iconOf = (id) => mains.find((m) => m.id === id || (m.tabs || []).some((t) => t.id === id)); // o ícone em que um painel mora
     const titleOf = (m) => { const { key } = m.key ? m : toolsOf((m.tabs || [m])[0].id)[0] || m; return m.title + (key ? ' (' + key + ')' : ''); };
     const mainB = new Map(mains.map((m) => {
@@ -1536,7 +1571,7 @@
     }
     let tabsOf = null; // ícone cujas abas estão montadas
     function renderTabs(at) { // no topo do painel, no lugar do título. As abas são sempre as mesmas: só muda qual está aberta
-      const tabs = at.tabs || [];
+      const tabs = (at.tabs || []).length > 1 ? at.tabs : [];
       sideTitle.classList.toggle('visually-hidden', tabs.length > 0);
       sideTabs.hidden = !tabs.length;
       if (!tabs.length) return;
@@ -1683,7 +1718,7 @@
       const now = (thumb, name) => { const b = button(thumb, 'mp-mat', () => showDrawer(true)); b.append(h('span', '', name), icon('up')); b.setAttribute('aria-label', name + '. Ver as opções'); return b; };
       const again = (fn) => () => { fn(); renderOptions(); draw(); };
       const one = selected.size === 1 && chosen()[0];
-      const tools = one ? senses.tools(one) : []; // com um radar ou uma lanterna, Espelhar e Duplicar ficam no menu: a barra é estreita
+      const tools = one ? toolsFor(one) : []; // com um deles, Espelhar e Duplicar ficam no menu: a barra é estreita
       const toolB = (x) => { const b = iconButton(x.icon, x.text, x.fn, x.on); if (x.mark) b.classList.add('mp-mark', 'mp-mark--' + x.mark); return b; };
       if (main === 'fight' && chosen().every((it) => s.camp.has(it))) return s.camp.top.summary(() => showDrawer(true));
       if (selected.size) {
@@ -1756,7 +1791,7 @@
         sizeRow(items, (i) => { change(chosen(), (it) => fitted(it, K.sizesOf(it)[i].patch)); again(); }),
         ...states.map(([state, text]) => menuItem('Deixar ' + text.toLowerCase(), () => change([hit], { state }))),
         one && signals && menuItem('Apontar para todos', () => signals.ping(middle(hit))),
-        one && (hit.k === 'light' || (d && d.light) || hit.plug) && menuItem(hit.plug ? (hit.off ? 'Ligar ' : 'Desligar ') + hit.plug : hit.off ? 'Acender' : 'Apagar a luz', () => flick(itemNow(hit))),
+        one && (hit.k === 'light' || (d && d.light) || hit.plug) && menuItem(hit.plug ? (hit.off ? 'Ligar ' : 'Desligar ') + hit.plug : hit.off ? 'Acender' : 'Apagar a luz', () => light(hit)),
         items.some(turns) && menuItem(hit.k === 'token' && one ? 'Virar' : 'Girar 90°', () => turnSelected(1, false)),
         items.some(turns) && !(one && K.resizes(hit)) && menuItem('Espelhar', () => turnSelected(0, true)),
         one && turns(hit) && K.resizes(hit) && more('Direção', () => openForm(again, 'Direção', K.turnForm)),
@@ -2000,14 +2035,14 @@
       if (reachable(it)) { selected = new Set([id]); showSelected(); }
     }
     // Escolhe uma peça sem trocar de painel e leva a vista até ela. Sem id, não fica nada escolhido
-    function choose(id) {
+    function choose(id, near) { // near: a vista vai até a peça, mesmo que ela já apareça
       const it = id && itemNow({ id });
       if (id && !it) throw fail('Essa peça já não está no mapa.');
       if (it) goFloor(it.f);
       stamp = null;
       tool = 'select';
       selected = new Set(it ? [id] : []);
-      if (it && !framed(M.boundsOf(it))) lookAt(middle(it));
+      if (it && (near || !framed(M.boundsOf(it)))) lookAt(middle(it));
       if (it) flash(it);
       refresh();
     }
@@ -2042,7 +2077,9 @@
       list.push(['Desfazer', 'voltar', back, 'undo'], ['Refazer', '', forth, 'redo']);
       if (s.gm) {
         const { grid } = scene;
+        const { tabs } = iconOf('where');
         list.push(
+          ...tabs.map((t) => [t.title, 'inventário inventários mochila baú recipiente procurar rastrear dono trocas histórico', () => openMain(t.id, true), t.look]),
           [grid.show ? 'Esconder a grade' : 'Mostrar a grade', 'casas quadrados', () => setScene({ grid: Object.assign({}, scene.grid, { show: !scene.grid.show }) }), 'room'],
           ...assist.commands(), ...vis.commands(), ...heights.commands(), ...blocks.commands(),
           ['Novo andar', 'criar piso subir em cima', () => storeys.add(1), 'up'], ['Novo subsolo', 'criar porão andar descer embaixo', () => storeys.add(-1), 'down'], ['Trazer um mapa salvo', 'juntar somar', bringMap, 'map'],
@@ -2130,20 +2167,23 @@
     // O que o formulário de uma peça precisa, em qualquer painel em que ele apareça
     const formTools = (one) => ({
       change: (patch) => change([one], patch), preview: (patch) => { lift.set(one.id, Object.assign({}, one, lift.get(one.id), patch)); draw(); }, roll: publish, links, link, bags,
-      buttons: (it) => bags.acts(it).map(([text, fn]) => primary(text, fn)), camp: s.camp && s.camp.form(one), fit: fitted, unit: scene.grid.unit, areas, vis: s.gm && vis, heights, stairs, senses, assist
+      camp: s.camp && s.camp.form(one), fit: fitted, unit: scene.grid.unit, areas, vis: s.gm && vis, heights, stairs, senses, assist
     });
     const endRow = (more) => h('div', 'mp-row mp-row--btns', ghost('Duplicar', () => copies(chosen(), 1)), more, danger('Apagar', removeSelected));
 
     const PANEL = {
       fight: () => [], // o conteúdo está em combat
+      where: () => [tracker.open('where')],
+      moves: () => [tracker.open('moves')],
+      own: () => [tracker.open('own')],
       move() {
         const items = chosen();
         if (!items.length) {
           if (tool === 'measure') return [ways('move'), h('p', 'block__hint', 'Arraste de um ponto a outro do mapa.'), signals && check('O grupo vê a medida', sharing, (v) => { sharing = v; })];
           if (tool === 'point') return [ways('move'), h('p', 'block__hint', 'Toque num lugar, e ele pisca na tela de todos. Em Selecionar, segurar parado no chão faz o mesmo.')];
-          return [ways('move'), h('p', 'empty', 'Clique num item do mapa para mexer nele.'), !s.gm && h('p', 'block__hint', 'Você move os tokens aliados e tudo o que você mesmo puser no mapa. Toque numa porta, num recipiente ou num item do chão para usar, com o seu token ao lado.'),
+          return [ways('move'), h('p', 'empty', 'Clique num item do mapa para mexer nele.'), !s.gm && h('p', 'block__hint', 'Você move os tokens aliados e tudo o que você mesmo puser no mapa. Toque numa porta, num recipiente ou num item do chão para usar, com o seu token ao lado. Dois toques no seu token abrem o inventário dele.'),
             !wide.matches && h('p', 'block__hint', 'Segure o dedo numa peça para ver o que dá para fazer com ela.'),
-            wide.matches && h('div', 'mp-keys', h('h3', 'mp-sub', 'Atalhos'), h('p', 'block__hint', 'Roda do mouse aproxima. Botão direito arrastado, botão do meio ou Espaço move a vista. Botão direito numa peça mostra o que dá para fazer com ela. Shift soma à seleção e deixa a parede reta. Alt, no meio de um arrasto, solta a peça ou o token da grade, e a tecla . (ponto) deixa o movimento livre ligado.'), h('p', 'block__hint', 'X gira, Shift+X espelha, setas andam uma casa, Enter põe a peça que está no ponteiro, Ctrl+Z desfaz, Ctrl+C e Ctrl+V copiam, Ctrl+D duplica, Delete apaga, Esc solta tudo. A tecla / abre a busca rápida e Ctrl+F procura neste mapa.' + (s.gm ? ' Dois cliques abrem uma porta ou acendem uma luz. Page Up e Page Down trocam de andar.' : '')))];
+            wide.matches && h('div', 'mp-keys', h('h3', 'mp-sub', 'Atalhos'), h('p', 'block__hint', 'Roda do mouse aproxima. Botão direito arrastado, botão do meio ou Espaço move a vista. Botão direito numa peça mostra o que dá para fazer com ela. Shift soma à seleção e deixa a parede reta. Alt, no meio de um arrasto, solta a peça ou o token da grade, e a tecla . (ponto) deixa o movimento livre ligado.'), h('p', 'block__hint', 'X gira, Shift+X espelha, setas andam uma casa, Enter põe a peça que está no ponteiro, Ctrl+Z desfaz, Ctrl+C e Ctrl+V copiam, Ctrl+D duplica, Delete apaga, Esc solta tudo. A tecla / abre a busca rápida e Ctrl+F procura neste mapa.' + (s.gm ? ' Dois cliques abrem uma porta, acendem uma luz ou mostram o inventário de um token ou de um objeto. Page Up e Page Down trocam de andar.' : '')))];
         }
         const one = items.length === 1 ? items[0] : null;
         const parts = [ways('move'), !(one && (links.who(one) || {}).name) && h('h3', 'mp-panel__title', one ? nameOf(one) : ctx.plural(items.length, 'item', 'itens'))]; // a ficha ligada já traz o nome
@@ -2305,7 +2345,9 @@
     }
     function bubble(r) { // o que a rolagem causou fica no fim do texto: no aviso, que é curto, vem primeiro
       const says = (r.detail || '').split(' · ');
-      const el = rollRow(Object.assign({}, r, { detail: says.slice(-1).concat(says.slice(0, -1)).join(' · ') }), 'div');
+      announce(rollRow(Object.assign({}, r, { detail: says.slice(-1).concat(says.slice(0, -1)).join(' · ') }), 'div'));
+    }
+    function announce(el) { // um aviso no canto do mapa, que some sozinho
       feed.append(el);
       while (feed.children.length > 3) feed.firstChild.remove();
       setTimeout(() => el.remove(), 7000);
@@ -2496,7 +2538,7 @@
       // Para a aba Mapa de uma campanha
       scene: () => scene,
       change,
-      sees: (it) => s.gm || !eyes() || fog.sees(it, eyes()), // quem joga vê esta peça agora
+      sees,
       spots: (it) => s.gm || !eyes() || fog.sees(it, eyes(), 1) || across(it), // ou, de um token, ao menos o vulto
       assist,
       turned() { areas.turn(); senses.turn(); assist.turned(); }, // a vez passou, ou a rodada
@@ -2510,7 +2552,7 @@
       changed() { // algum lutador mudou
         draw();
         senses.look();
-        bags.refresh();
+        restock();
         if (main === 'move' || main === 'fog') renderPanel(); else if (main === 'fight') renderOptions();
         if (shelves.people && s.camp.records().map((x) => x.id).join() !== groupNow) shelves.people.again();
       },
@@ -2544,7 +2586,8 @@
         rolls = list;
         if (main === 'dice') renderPanel();
       },
-      destroy() { rest(); off.abort(); clearTimeout(late); hideFact(); watchSize.disconnect(); bags.destroy(); links.destroy(); fog.destroy(); stairs.cancel(); senses.destroy(); areas.destroy(); vis.destroy(); if (signals) signals.destroy(); K.editors.delete(api); s.close(); }
+      moves: tracker.moves, // chegaram linhas do histórico dos inventários
+      destroy() { rest(); off.abort(); clearTimeout(late); hideFact(); watchSize.disconnect(); tracker.destroy(); bags.destroy(); links.destroy(); fog.destroy(); stairs.cancel(); senses.destroy(); areas.destroy(); vis.destroy(); if (signals) signals.destroy(); K.editors.delete(api); s.close(); }
     };
     K.editors.add(api);
     return api;

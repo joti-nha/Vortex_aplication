@@ -506,8 +506,21 @@ const FIREBASE_CONFIG = {
         if (!c) throw new UserError('Essa ficha não existe mais.');
         const next = change(c.sheet ? clone(c.sheet) : null, also ? also.read() : null);
         await this.saveCharacter(id, { sheet: next.sheet });
-        if (also) also.write(null, next.write);
+        if (also) await also.write(null, next.write);
         return next.sheet;
+      },
+      // Uma ficha e um NPC da arena como o outro documento de uma troca: read devolve o que está gravado, e write grava a ficha nova ou o que muda no NPC
+      sheetPart(id) {
+        return {
+          read() { const c = read().characters[id]; if (!c) throw new UserError('Essa ficha não existe mais.'); return c.sheet ? clone(c.sheet) : null; },
+          write: (t, sheet) => (sheet ? this.saveCharacter(id, { sheet }) : null)
+        };
+      },
+      foePart(campaignId, id) {
+        return {
+          read() { const f = ((read().foes || {})[campaignId] || {})[id]; return f ? clone(f) : null; },
+          write: (t, patch) => (patch ? this.updateFoe(campaignId, id, patch) : null)
+        };
       },
       watchCharacter(id, callback) {
         (charListeners[id] = charListeners[id] || new Set()).add(callback);
@@ -976,16 +989,29 @@ const FIREBASE_CONFIG = {
       // also: outro documento que muda junto, por write, ou então nenhum dos dois muda (part(), no mapas-banco.js).
       // Numa transação, para o dano do mestre e a munição do jogador não apagarem um ao outro
       async changeSheet(id, change, also) {
-        const ref = chars().doc(id);
+        const own = db.sheetPart(id);
         return fs.runTransaction(async (t) => {
-          const s = await t.get(ref);
-          if (!s.exists) throw new UserError('Essa ficha não existe mais.');
-          const other = also ? await also.read(t) : null;
-          const next = change(s.data().sheet ? deep(s.data().sheet) : null, other);
-          t.update(ref, { sheet: deep(next.sheet), updatedAt: FV.serverTimestamp() });
+          const saved = await own.read(t);
+          const next = change(saved, also ? await also.read(t) : null);
+          own.write(t, next.sheet);
           if (also) also.write(t, next.write);
           return next.sheet;
         });
+      },
+      // Uma ficha e um NPC da arena como o outro documento de uma troca: read devolve o que está gravado, e write grava a ficha nova ou o que muda no NPC
+      sheetPart(id) {
+        const ref = chars().doc(id);
+        return {
+          async read(t) { const s = await t.get(ref); if (!s.exists) throw new UserError('Essa ficha não existe mais.'); return s.data().sheet ? deep(s.data().sheet) : null; },
+          write(t, sheet) { if (sheet) t.update(ref, { sheet: deep(sheet), updatedAt: FV.serverTimestamp() }); }
+        };
+      },
+      foePart(campaignId, id) {
+        const ref = camps().doc(campaignId).collection('foes').doc(id);
+        return {
+          async read(t) { const s = await t.get(ref); return s.exists ? Object.assign({}, s.data(), { id: s.id }) : null; },
+          write(t, patch) { if (patch) t.update(ref, deep(patch)); }
+        };
       },
       watchCharacter(id, callback, onError) {
         return chars().doc(id).onSnapshot((s) => {
@@ -3008,8 +3034,9 @@ const FIREBASE_CONFIG = {
     conditionText: (n) => conditionText(n),
     openTags: (name, keep) => openTagDialog({ name }, keep)
   };
-  /* Os itens do inventário do jeito que os mapas usam: um objeto do mapa guarda itens, e a troca com a mochila é uma
+  /* Os itens do inventário do jeito que os mapas usam: tokens e objetos guardam itens, e a troca entre dois inventários é uma
      gravação só. No mapa, um item igual ao do catálogo vai apenas com a id dele (pack) e volta inteiro com open */
+  const WORN = ['mao-d', 'mao-e', 'armadura', 'nucleo', 'vestivel', 'protese', 'modulo', 'acoplado', 'assim']; // a ordem do que está equipado
   const inOrder = (o) => JSON.stringify(o, (k, v) => (v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.keys(v).sort().map((q) => [q, v[q]])) : v)); // o banco devolve os campos noutra ordem
   const mapItems = {
     from: (e) => invEntryFrom(e),
@@ -3039,8 +3066,27 @@ const FIREBASE_CONFIG = {
       const m = compute({ sheet });
       return { items: sheet.inventory.filter((x) => !x.slot), used: m.cargaUsed, max: m.cargaMax, over: m.over, free: clamp(Math.floor(m.cargaMax - m.cargaUsed + 1e-9), 0, 8) };
     },
-    // fn(ficha, documento da peça) muda a ficha e devolve o que gravar na peça
-    trade: (id, fn, also) => patchMemberSheet({ characterId: id }, fn, also)
+    // o que está equipado: [{ x: o item, at: o nome do espaço }]
+    worn: (sheet) => sheet.inventory.filter((x) => x.slot).sort((a, b) => WORN.indexOf(a.slot) - WORN.indexOf(b.slot)).map((x) => ({ x, at: x.slot === 'mao-d' && twoHanded(x, sheet) ? 'Duas mãos' : (slotDef(x.slot) || { label: 'Equipado' }).label })),
+    // o que dá para fazer com um item de uma ficha sem ele sair dela: [[o que o botão diz, o espaço]]. Sem espaço, ele volta para a mochila
+    ways: (sheet, x) => (x.slot && x.slot !== 'assim' ? [[x.assim ? 'Recolher' : x.acoplado ? 'Desacoplar' : 'Desequipar', '']] : wearWays(sheet, x)),
+    wear: (id, itemUid, slot) => patchMemberSheet({ characterId: id }, (s) => {
+      const i = s.inventory.find((x) => x.uid === itemUid);
+      if (!i) throw new UserError('Esse item já não está aqui.');
+      const no = slot ? equipOn({ sheet: s }, i, slot) : '';
+      if (no) throw new UserError(no);
+      if (!slot) stow(i);
+    }),
+    // fn(ficha, o que está nos outros documentos) muda a ficha e devolve o que gravar neles
+    trade: (id, fn, also) => patchMemberSheet({ characterId: id }, fn, also),
+    // a ficha de outra pessoa como um desses documentos: ela chega arrumada, e volta para gravar
+    part(id) {
+      const p = db.sheetPart(id);
+      return {
+        read(t) { const got = p.read(t); return got && got.then ? got.then(normSheet) : normSheet(got); },
+        write(t, s) { if (s) guideSync(s); return p.write(t, s); }
+      };
+    }
   };
   views.mapas = async function showMapas(param) {
     onLeave = window.VORTEX_MAPAS.leave;
@@ -7592,12 +7638,15 @@ const FIREBASE_CONFIG = {
       const e = BUILTINS.find((x) => INVENTORY_KINDS.indexOf(x.kind) >= 0 && nameKey(x.name) === nameKey(i.name));
       return e ? Object.assign(slotSnap(e), { thumb: e.thumb || '', uid: i.uid, qty: i.qty, slot: i.slot, slots: normSlots(e.slots) }) : i;
     });
+    // o que o simbionte fez da própria massa e o que se acopla ao corpo (Engenharia) têm lugar próprio, que não é o de equipar o item
+    const homeOf = (i) => (i.assim && isSimb(s) ? 'assim' : i.acoplado && sheetMech(s).acopla ? 'acoplado' : '');
     // fichas da versão anterior marcavam só "equipado": cada item vai para o primeiro espaço livre que o aceite
     s.inventory.forEach((i) => {
       const was = i.equipped === true && !i.slot;
       delete i.equipped;
       if (OLD_BODY_SLOTS.indexOf(i.slot) >= 0) i.slot = slotsFor(i)[0] || ''; // corpo por região virou fileira
-      if (i.slot && slotsFor(i).indexOf(i.slot) < 0) i.slot = '';
+      const home = homeOf(i);
+      if (i.slot !== home && slotsFor(i).indexOf(i.slot) < 0) i.slot = home;
       if (!was) return;
       const free = slotsFor(i).find((id) => MULTI_SLOTS[id] || !s.inventory.some((x) => x.slot === id));
       if (free && !(free === 'mao-e' && s.inventory.some((x) => x.slot === 'mao-d' && twoHanded(x, s)))) i.slot = twoHanded(i, s) && free === 'mao-e' ? '' : free;
@@ -9986,35 +10035,43 @@ const FIREBASE_CONFIG = {
     return ['mao-d', 'mao-e'];
   }
   const itemBy = (u) => (sheetChar ? sheetChar.sheet.inventory.find((x) => x.uid === u) : null);
+  // Onde um item guardado pode ir: [[o que o botão diz, o espaço], ...]. O que o simbionte fez da própria massa (assim) é sacado de dentro dele
+  function wearWays(s, i) {
+    const opts = slotsFor(i);
+    if (i.slot === 'assim') return opts.slice(0, 1).map((id) => ['Sacar', id]);
+    if (opts[0] === 'mao-d' && twoHanded(i, s)) return [['Empunhar (duas mãos)', 'mao-d']];
+    const says = { modulo: 'Instalar', protese: 'Implantar', vestivel: 'Vestir' };
+    return opts.map((id) => [says[id] || (opts.length === 1 ? 'Equipar' : slotDef(id).full), id]);
+  }
 
-  function equipItem(i, slotId) {
-    const s = sheetChar.sheet;
-    if (slotsFor(i).indexOf(slotId) < 0) { toast((slotDef(slotId) || {}).full + ' não aceita ' + i.name + '.'); return false; }
+  function equipItem(i, slotId) { // na ficha aberta
+    const no = equipOn(sheetChar, i, slotId);
+    if (no) toast(no);
+    return !no;
+  }
+  // Equipa um item da ficha de c. Devolve por que não deu, ou ''
+  function equipOn(c, i, slotId) {
+    const s = c.sheet;
+    if (slotsFor(i).indexOf(slotId) < 0) return (slotDef(slotId) || {}).full + ' não aceita ' + i.name + '.';
     const hand = slotId === 'mao-d' || slotId === 'mao-e';
     const two = hand && twoHanded(i, s);
     const occupant = MULTI_SLOTS[slotId] ? null : s.inventory.find((x) => x.slot === slotId && x !== i);
     if (slotId === 'vestivel' && i.slot !== 'vestivel' && s.inventory.filter((x) => x.slot === 'vestivel').length >= vestMaxOf(s)) {
-      toast('Limite de vestíveis: ' + vestMaxOf(s) + ' (3 + Corpo). Guarde um antes de vestir ' + i.name + '.');
-      return false;
+      return 'Limite de vestíveis: ' + vestMaxOf(s) + ' (3 + Corpo). Guarde um antes de vestir ' + i.name + '.';
     }
 
     if (i.kind === 'protese-modulo') {
-      const m = compute(sheetChar);
+      const m = compute(c);
       const mod = isModule(i);
-      if (mod && !m.nucleo) { toast('Sem um Núcleo ativo os módulos ficam inativos. Implante um núcleo (ou vista uma armadura com núcleo) antes.'); return false; }
-      if (mod && !m.modulolivre && !s.inventory.some((x) => x.slot === 'protese')) { toast('Os módulos só abrem espaço com ao menos uma prótese implantada.'); return false; }
+      if (mod && !m.nucleo) return 'Sem um Núcleo ativo os módulos ficam inativos. Implante um núcleo (ou vista uma armadura com núcleo) antes.';
+      if (mod && !m.modulolivre && !s.inventory.some((x) => x.slot === 'protese')) return 'Os módulos só abrem espaço com ao menos uma prótese implantada.';
       // Módulo de I.A.: só funciona instalada num item Épico ou Lendário equipado (próteses e módulos não têm raridade)
-      if (mod && /^m[oó]dulo de i\.?a\b/i.test(cleanName(i.name))) {
-        if (!iaHost(s)) { toast(i.name + ' só funciona instalada num item Épico ou Lendário (uma armadura, por exemplo). Equipe um antes.'); return false; }
-      }
+      if (mod && /^m[oó]dulo de i\.?a\b/i.test(cleanName(i.name)) && !iaHost(s)) return i.name + ' só funciona instalada num item Épico ou Lendário (uma armadura, por exemplo). Equipe um antes.';
       if (m.nucleo) {
         const freed = occupant && occupant.kind === 'protese-modulo' ? ccOf(occupant) : 0;
         const prot = m.protUsed + (mod ? 0 : ccOf(i)) - (i.slot && !mod ? ccOf(i) : 0) - freed;
         const mods = m.modUsed + (mod ? ccOf(i) : 0);
-        if (prot > m.ccMax || prot + mods > m.ccMax + m.modExtra) {
-          toast('Carga Cibernética insuficiente: ' + i.name + ' usa ' + ccOf(i) + ' CC. Limite ' + m.ccMax + (m.modExtra ? ' (+' + m.modExtra + ' só para módulos)' : '') + '.');
-          return false;
-        }
+        if (prot > m.ccMax || prot + mods > m.ccMax + m.modExtra) return 'Carga Cibernética insuficiente: ' + i.name + ' usa ' + ccOf(i) + ' CC. Limite ' + m.ccMax + (m.modExtra ? ' (+' + m.modExtra + ' só para módulos)' : '') + '.';
       }
     }
 
@@ -10036,7 +10093,7 @@ const FIREBASE_CONFIG = {
       if (occupant) stow(occupant);
       i.slot = slotId;
     }
-    return true;
+    return '';
   }
 
   /* Granada: ataque normal (2d6 + Precisão + Mira) e o dano vezes um multiplicador fixo.
@@ -10098,19 +10155,9 @@ const FIREBASE_CONFIG = {
     if (text) card.append(h('p', 'cell__text cell__text--clamp', text));
 
     const actions = h('div', 'cell__actions');
-    if (i.slot === 'assim') {
-      const draw = slotsFor(i)[0];
-      if (draw) actions.append(act('Sacar', 'btn--primary', () => { if (equipItem(i, draw)) changed(); }));
-      actions.append(act('Desfazer', 'btn--ghost', () => { s.inventory.splice(s.inventory.indexOf(i), 1); changed(); }));
-    } else if (i.slot) actions.append(act(i.assim ? 'Recolher' : i.acoplado ? 'Desacoplar' : 'Guardar', 'btn--primary', () => { stow(i); changed(); }));
-    else {
-      const opts = slotsFor(i);
-      if (opts[0] === 'modulo' || opts[0] === 'protese') actions.append(act(opts[0] === 'modulo' ? 'Instalar' : 'Implantar', 'btn--primary', () => { if (equipItem(i, opts[0])) changed(); }));
-      else if (opts[0] === 'vestivel') actions.append(act('Vestir', 'btn--primary', () => { if (equipItem(i, 'vestivel')) changed(); }));
-      else if (opts[0] === 'mao-d' && twoHanded(i, sheetChar.sheet)) actions.append(act('Empunhar (duas mãos)', 'btn--primary', () => { if (equipItem(i, 'mao-d')) changed(); }));
-      else if (opts.length === 1) actions.append(act('Equipar', 'btn--primary', () => { if (equipItem(i, opts[0])) changed(); }));
-      else opts.forEach((id) => actions.append(act(slotDef(id).full, 'btn--primary', () => { if (equipItem(i, id)) changed(); })));
-    }
+    if (i.slot && i.slot !== 'assim') actions.append(act(i.assim ? 'Recolher' : i.acoplado ? 'Desacoplar' : 'Guardar', 'btn--primary', () => { stow(i); changed(); }));
+    else wearWays(s, i).forEach(([label, id]) => actions.append(act(label, 'btn--primary', () => { if (equipItem(i, id)) changed(); })));
+    if (i.slot === 'assim') actions.append(act('Desfazer', 'btn--ghost', () => { s.inventory.splice(s.inventory.indexOf(i), 1); changed(); }));
     if (m.acopla && !i.slot && acoplavel(i)) actions.append(act('Acoplar', 'btn--ghost', () => { if (acoplar(i)) changed(); }));
     if (canArmory(i)) actions.append(act('Armeiro', 'btn--ghost', () => openArmory(i.uid)));
     if (isGun(i)) {
@@ -17430,8 +17477,8 @@ const FIREBASE_CONFIG = {
     if (!currentCamp || !currentCamp.gm || !fallenReady) return;
     list.forEach((f) => {
       const st = lifeState(foeLayers(f));
-      if (!st) return;
       const rec = fallen.find((x) => x.id === f.id);
+      if (!st) { if (rec) raise(rec); return; }
       const was = fallenSeen.has(f.id) ? fallenSeen.get(f.id) : rec ? rec.state : '';
       if (was === st) return;
       fallenSeen.set(f.id, st);
@@ -17442,6 +17489,14 @@ const FIREBASE_CONFIG = {
         db.addDoc(currentCamp.id, 'fallen', note, f.id).then(() => (f.map && npcHasLoot(note.values) ? dropFallen(Object.assign({ id: f.id }, note), f.map) : null)).catch((err) => console.warn(err));
       }
     });
+  }
+  // A criatura que se levanta fica de novo com o que estava no corpo, no mapa, se ninguém mexeu nele: o saque sai, e a próxima queda conta do zero
+  function raise(rec) {
+    const v = rec.values || {};
+    const body = loot.find((l) => l.id === rec.lootId);
+    if (!body || !body.place || (body.log || []).length || (body.items || []).length !== npcLoot(v).length || num(body.cronos) !== num(v.cronos)) return;
+    fallenSeen.delete(rec.id);
+    Promise.all([['loot', body.id], ['fallen', rec.id]].map(([col, id]) => db.removeDoc(currentCamp.id, col, id))).catch((err) => console.warn(err));
   }
   function renderFallen() {
     const gm = Boolean(currentCamp && currentCamp.gm);
@@ -18856,7 +18911,7 @@ const FIREBASE_CONFIG = {
       if (!mb.sheet || !mb.sheet.attrs) return;
       try { put('chr:' + mb.characterId, Object.assign(mapSheets.open(mb), { char: mb.characterId, mine: Boolean(mb.mine), type: mb.type })); } catch (err) { console.warn(err); }
     });
-    foes.forEach((f) => put('foe:' + f.id, { name: f.name, img: f.thumb || '', npc: f.npcId || '', layers: foeLayers(f).filter((l) => l.max > 0), def: foeDef(f), move: NPC_MOVE, body: num(foeVals(f).corpo), gear: {}, tests: () => foeTests(f) }));
+    foes.forEach((f) => put('foe:' + f.id, { name: f.name, img: f.thumb || '', npc: f.npcId || '', layers: foeLayers(f).filter((l) => l.max > 0), def: foeDef(f), move: NPC_MOVE, body: num(foeVals(f).corpo), gear: {}, items: npcFicha(foeVals(f).ficha).inventory, tests: () => foeTests(f) }));
     return all;
   }
   // Os mapas de uma campanha. map: o que está em cena · apart: quem joga em outro, { id da ficha: código do mapa } · cards: os cartões, que só o mestre abre
@@ -18932,6 +18987,7 @@ const FIREBASE_CONFIG = {
       foeFrom, named: (name) => foes.some((f) => f.name === name),
       addFoe: (id, make) => (line = line.catch(() => {}).then(() => db.addFoe(camp.id, make(), id))),
       removeFoe: (id) => db.removeFoe(camp.id, id),
+      foePart: (id) => db.foePart(camp.id, id), // um deles dentro de uma troca de itens
       async markFoe(id, map) { const f = foes.find((x) => x.id === id); if (f && f.map !== map) await db.updateFoe(camp.id, id, { map }); }, // em que mapa ele está: é onde o saque dele fica
       async renameFoe(id, name) { // na arena e na ordem do combate
         await db.updateFoe(camp.id, id, { name });
@@ -18946,6 +19002,12 @@ const FIREBASE_CONFIG = {
       bodyOf(foeId) { const l = loot.find((x) => x.fallenId === foeId); return l && l.place ? 'loot:' + l.id : ''; },
       async leaveLoot(ref, map) { const found = stallOf(ref); if (found && (found.x.place || '') !== map) await db.updateDoc(camp.id, 'loot', found.x.id, { place: map }); },
       openStall,
+      // o que as lojas, os armazéns e os saques guardam, para quem mestra procurar. items: [[nome, quantos]], e null é um estoque sem fim · of: de que NPC caiu
+      stocks() {
+        const has = (list) => (list || []).map((x) => [(x.entry || x).name, x.entry ? x.qty : x.qty || 1]);
+        const put = (kind, says, x) => ({ ref: kind + ':' + x.id, says, name: x.name, items: has(x.items), log: x.log || [], of: x.fallenId ? 'foe:' + x.fallenId : '' });
+        return shops.map((x) => put('shop', 'Loja', x)).concat(vaults.filter((x) => x.approved).map((x) => put('vault', 'Armazém', x)), loot.filter((x) => !lootEmpty(x)).map((x) => put('loot', 'Saque', x)));
+      },
       // as rolagens são as da campanha, da mais nova para a mais antiga
       rolls: () => lastRolls.slice().reverse().map((r) => ({ id: r.id, by: r.characterName, label: r.label || r.expr, detail: r.detail, total: r.total, flag: r.flag, act: r.expr === 'ação' || r.expr === 'cena', at: r.createdAt, event: r.event })),
       roll(r, id) { // id: de quem é o token; sem ele, de quem a pessoa está jogando

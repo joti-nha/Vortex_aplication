@@ -120,10 +120,11 @@
     const team = Object.values(B.TEAM).includes(it.color) ? B.TEAM[cat] : it.color;
     return { char: c.id, img: c.image || c.thumb ? 'char:' + c.id : '', name: c.name, species: c.species || undefined, cat, color: team, bars: undefined, attrs: undefined, skills: undefined, note: undefined, creature: undefined, tags: undefined };
   }
-  // Sem a ligação, o token fica com os números que a ficha tinha
+  // Sem a ligação, o token fica com os números que a ficha tinha e, se era alguém da arena, com os itens. Os de um personagem continuam na ficha dele
   function loosened(it, rec) {
     const o = { char: undefined, foe: undefined };
     if (rec && rec.layers) Object.assign(o, { name: rec.name, bars: rec.layers.slice().reverse().map((l) => ({ name: S.layerName(l.key), now: Math.max(0, l.cur), max: l.max })) });
+    if (it.foe && rec && rec.items) o.bag = { items: rec.items.map(K.packed) };
     return o;
   }
   // Escolher de quem é um token. Devolve { id, name, species, thumb } ou null
@@ -156,7 +157,7 @@
   }
 
   /* ---------- 3. O PAINEL DE UM TOKEN LIGADO ----------
-     o: { links, roll(resultado, nome), change(mudança), unit: metros por casa, buttons: outras ações } */
+     o: { links, bags, roll(resultado, nome), change(mudança), unit: metros por casa } */
   const memory = { hit: 5, type: '', test: {} }; // o último dano digitado e o último teste de cada um
   function barRow(it, l, o) {
     const name = S.layerName(l.key);
@@ -201,19 +202,22 @@
     const pick = select(tests.map((t) => [t.id, t.label]), memory.test[key] || (tests[0] || {}).id, (v) => { memory.test[key] = v; });
     return [
       h('div', 'mp-who', face(rec.face || rec.img, rec.name), h('div', 'mp-who__text', h('strong', '', rec.name), h('small', '', [rec.state, rec.says || rec.species].filter(Boolean).join(' · ')))),
+      ...(o.bags ? o.bags.opener(it) : []),
       ...rec.layers.slice().reverse().map((l) => barRow(it, l, o)),
       row(field('Quanto', hit), field('Tipo do dano', select([['', 'Sem tipo']].concat(S.types().map((t) => [t, t])), memory.type, (v) => { memory.type = v; }))),
       row(danger('Dano', () => links.hurt(it, amount(), memory.type)), life && ghost('Cura', () => links.bump(it, life.key, Math.min(amount(), life.max - life.cur)))),
       h('div', 'mp-stats', box('Defesa', String(rec.def), rec.note), box('Deslocamento', K.metres(rec.move, 1) + ' m · ' + ctx.plural(cells, 'casa', 'casas'))),
       tagRow(it, o),
       tests.length && o.roll && row(field('Teste', pick), h('div', 'mp-row__end', primary('Rolar', () => o.roll(ctx.rollTest(tests.find((t) => t.id === pick.value).make()), rec.name, it)))),
-      row(...(o.buttons ? o.buttons(it, rec) : []), it.char && ghost('Abrir a ficha', () => window.open('#/character/' + encodeURIComponent(it.char), '_blank')), it.char && off)
+      it.char && row(ghost('Abrir a ficha', () => window.open('#/character/' + encodeURIComponent(it.char), '_blank')), off)
     ].filter(Boolean);
   }
   // Num token avulso: o botão que liga, e as condições dele
   async function linkTo(it, o) {
     const c = await pickSheet();
-    if (c) o.link(it, linked(it, c));
+    if (!c) return;
+    o.link(it, linked(it, c));
+    if (it.bag && it.bag.items.length) ctx.toast('O token agora usa o inventário da ficha. Os itens que ele guardava voltam quando você desligar a ficha.');
   }
 
   Object.assign(K, { createLinks, sheetForm, tagRow, linkTo, linked, loosened, face, barsOf, shortOf, STATE });
