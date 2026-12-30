@@ -22,11 +22,11 @@
   const M = window.VORTEX_MAPAS_MOTOR;
   const B = window.VORTEX_MAPAS_BANCO;
   const K = window.VORTEX_MAPAS.kit;
-  const { ctx, h, button, ghost, row, field, numberInput, num, fail, run } = K;
+  const { ctx, h, ghost, field, numberInput, num, fail, run } = K;
   const I = ctx.items;
 
   const SIZE = 12; // espaços de um objeto que passa a guardar itens
-  const ROOM = 8; // e quantos aparecem, no mínimo, no que não tem limite: o chão e o token de quem não tem ficha
+  const ROW = 3; // quantos cabem numa fileira de um lado da janela
   const LOG = 6; // quantas trocas a própria peça lembra
   const NOTE = 1400; // caracteres que as regras do banco aceitam no detalhe de uma linha do histórico
   const FLOOR = 'floor'; // no lugar da id de uma peça: o chão em volta da outra
@@ -58,7 +58,7 @@
   /* s: { gm, me, live: o que vem de mapas-mesa.js, ou nada num mapa do perfil, camp: a campanha, se há uma, links, scene(), sees(peça): aparece para esta pessoa,
           commit([[antes, depois]]): grava aqui, show(id, mudança): só na tela, place(peça, vizinha): completa uma peça nova, sent(): espera o que
           ainda está sendo gravado, refresh(): refaz o painel, tell(ficha, frase): avisa quem joga com ela, name(): quem está mexendo,
-          reach: quem alcança o quê, de mapas-recipientes.js } */
+          reach: quem alcança o quê, de mapas-recipientes.js, pop: a janela presa a uma peça, de mapas-flutuantes.js } */
   function createInventories(s) {
     const { gm, links, live, camp, reach } = s;
     const now = (id) => s.scene().items.find((it) => it.id === id);
@@ -346,17 +346,18 @@
     }
 
     /* ---------- 4. A JANELA ----------
-       De um lado o que foi aberto; do outro, com quem trocar.
-       win: { a, b: a id da peça de cada lado, FLOOR ou '', side: 'a' ou 'b' e uid: o item escolhido, n: quantos dele, box, close,
+       Flutua ao lado da peça, com o mapa à vista. De um lado, o que foi aberto; do outro, com quem trocar; no pé, o item escolhido.
+       win: { a, b: a id da peça de cada lado, FLOOR ou '', side: 'a' ou 'b' e uid: o item escolhido, n: quantos dele, box, node, close, fit,
               busy: uma troca está sendo gravada, drag: o item arrastado, { side, q } } */
     let win = null;
     function openWindow(it, other, uid) { // it: a peça aberta, ou null para o chão em volta de other. uid: o item já escolhido
       if (win) win.close();
       const box = h('div', 'mp-trade__box');
       const mine = win = { a: it ? it.id : FLOOR, b: other ? other.id : it ? firstFor(it) : '', side: uid ? 'a' : '', uid: uid || '', n: 0, box, close: null, busy: false, drag: null };
-      const { dlg, close } = K.modal(!it ? 'No chão' : isHand(it) ? 'Inventário de ' + nameOf(it) : nameOf(it), [box], (done) => [ghost('Fechar', () => done(null))], () => { if (win === mine) win = null; });
-      dlg.classList.add('mp-dialog--wide', 'mp-trade');
-      win.close = close;
+      const title = !it ? 'No chão' : isHand(it) ? 'Inventário de ' + nameOf(it) : nameOf(it);
+      const mate = it && now(mine.b);
+      Object.assign(mine, s.pop([(it || other).id, mate && reach.beside(it, mate) ? mate.id : ''], title, box, () => { if (win === mine) win = null; }));
+      mine.node.classList.add('mp-trade');
       draw();
     }
     const around = (it) => s.scene().items.filter((q) => q.id !== it.id && reach.isLoose(q) && reach.beside(it, q) && s.sees(q)); // os itens no chão ao lado
@@ -426,11 +427,24 @@
     const passAll = (v, w) => trading(() => move(v.kind === FLOOR ? v.list.map((q) => q.it) : [v.it], target(w)));
     const verb = (v, w) => (w.kind === FLOOR ? 'Largar no chão' : isHand(w.it) ? (isHand(v.it) ? 'Entregar' : 'Pegar') : isHand(v.it) || onGround(v) ? 'Guardar' : 'Passar');
 
-    // A grade de um lado. No computador, um item também pode ser arrastado para o outro
+    // A grade de um lado: o que está equipado, com o espaço de cada um escrito, e o resto. No computador, um item também pode ser arrastado para o outro
     function gridOf(side, v, w, slots) {
-      const node = I.grid(v.list.map((q) => q.x), slots, win.side === side ? win.uid : '', (uid) => pickOne(side, uid));
-      if (v.kind === 'loose') node.querySelectorAll('.cell--locked').forEach((cell) => cell.remove()); // um item no chão não é um lugar
-      node.querySelectorAll('.cell--full .cell__face').forEach((face, i) => {
+      const cells = (list, n) => {
+        const all = Array.from(I.grid(list.map((q) => q.x), n, win.side === side ? win.uid : '', (uid) => pickOne(side, uid)).children);
+        list.forEach(({ x }, i) => { all[i].querySelector('.cell__face').title = said(x, amount(x)); }); // o nome pode não caber no quadrado
+        return all.filter((cell) => !cell.classList.contains('cell--locked')); // só aparece o que dá para usar
+      };
+      const worn = cells(v.worn, 0);
+      worn.forEach((cell, i) => {
+        const { x, at } = v.worn[i];
+        cell.classList.add('mp-worn');
+        cell.querySelector('.cell__label').textContent = at.replace('direita', 'dir.').replace('esquerda', 'esq.');
+        cell.querySelector('.cell__face').setAttribute('aria-label', at + ': ' + said(x, amount(x)));
+      });
+      const kept = cells(v.list, slots);
+      const node = h('div', 'bag', ...worn, worn.length && kept.length ? h('hr') : null, ...kept);
+      kept.slice(0, v.list.length).forEach((cell, i) => {
+        const face = cell.querySelector('.cell__face');
         face.draggable = true;
         face.addEventListener('dragstart', (ev) => { win.drag = { side, q: v.list[i] }; ev.dataTransfer.setData('text/plain', v.list[i].x.name); ev.dataTransfer.effectAllowed = 'move'; });
         face.addEventListener('dragend', () => { if (win) { win.drag = null; draw(); } });
@@ -441,19 +455,6 @@
       node.addEventListener('drop', (ev) => { if (!takes()) return; ev.preventDefault(); const { q } = win.drag; win.drag = null; run(pass)(v, q, amount(q.x)); });
       return node;
     }
-    // O que está equipado, com o espaço de cada um
-    function wornRow(side, v) {
-      const box = h('div', 'mp-worn', ...v.worn.map(({ x, at }) => {
-        const on = win.side === side && win.uid === x.uid;
-        const b = button('', 'mp-worn__item', () => pickOne(side, on ? '' : x.uid));
-        b.append(h('small', '', at), said(x, amount(x)));
-        b.setAttribute('aria-pressed', String(on));
-        return b;
-      }));
-      box.setAttribute('role', 'group');
-      box.setAttribute('aria-label', 'Equipado');
-      return box;
-    }
     function meterOf(v) {
       if (v.no || v.kind === FLOOR || v.kind === 'loose') return '';
       if (v.sheet) { const { used, max, over } = I.bag(v.sheet); return 'Carga ' + I.number(used) + ' de ' + I.number(max) + (over ? ', acima do limite' : ''); }
@@ -462,22 +463,24 @@
       return v.list.length ? 'Carga ' + load : '';
     }
     function half(side, v, w, title) {
-      const box = h('section', 'mp-trade__side', h('div', 'mp-trade__head', title, h('span', 'row__meta', v ? meterOf(v) : '')));
+      const head = h('div', 'mp-trade__head', title);
+      const box = h('section', 'mp-trade__side', head);
       const says = !v ? 'Escolha com quem trocar.' : v.no || (v.kind === FLOOR && !v.list.length ? 'Nada no chão ao lado.' : '');
       if (says) { box.append(h('p', 'empty', says)); return box; }
-      const slots = v.bag ? v.bag.size : v.sheet ? v.list.length + I.bag(v.sheet).free : v.kind === 'loose' ? v.list.length : Math.max(ROOM, v.list.length + 1);
+      const [n, free] = [v.list.length, v.sheet ? I.bag(v.sheet).free : v.kind === 'loose' ? 0 : ROW];
+      const slots = v.bag ? v.bag.size : Math.min(n + free, Math.ceil((n + 1) / ROW) * ROW); // sem um número certo de espaços, a fileira até o fim
       const acts = [
         !isHand(v.it) && v.list.length > 1 && goes(v, w) && ghost(isHand(w.it) ? 'Pegar tudo' : 'Passar tudo', () => passAll(v, w)),
         v.edit && ghost('+ Item', () => trading(() => add(v.it))),
         v.edit && v.bag && v.it.bag && ghost(v.bag.shut ? 'Destrancar' : 'Trancar', () => regulate(v.it, (b) => Object.assign({}, b, { shut: b.shut ? undefined : true })))
       ].filter(Boolean);
-      const log = (v.bag || {}).log || [];
-      if (v.worn.length) box.append(wornRow(side, v));
+      const meter = meterOf(v);
+      if (meter) head.append(h('span', 'row__meta', meter));
+      head.append(...acts);
       box.append(gridOf(side, v, w, slots));
-      if (acts.length) box.append(row(...acts));
-      if (log.length) box.append(h('ul', 'lootbox__log', ...log.slice(0, 3).map((x) => h('li', '', x.text))));
       return box;
     }
+    const filled = (v) => Boolean(v && v.list.length + v.worn.length);
     const titleOf = (v) => h('h3', '', v.kind === FLOOR ? 'No chão, ao lado' : v.kind === 'loose' ? 'No chão' : v.kind === 'sheet' ? (v.worn.length ? 'Equipado e mochila' : 'Mochila') : isHand(v.it) ? 'Itens' : 'Dentro');
     // Com quem trocar. Com uma escolha só, é o nome dela
     function partnerPick({ a, list }) {
@@ -493,12 +496,14 @@
       pick.addEventListener('change', () => { win.b = pick.value; K.soon(() => { if (win) pickOne('', ''); }); });
       return pick;
     }
-    // O item escolhido, em qualquer um dos lados, e o que dá para fazer com ele
+    // As últimas trocas de um objeto: o que foi aberto vem antes do que está do outro lado
+    const pastOf = ({ a, b }) => (([a, b].find((q) => q && q.bag && (q.bag.log || []).length) || { bag: {} }).bag.log || []).slice(0, 3);
+    // O item escolhido, em qualquer um dos lados, e o que dá para fazer com ele. Sem nenhum, as últimas trocas
     function pickSide({ a, b }) {
       const v = win.side === 'b' ? b : win.side && a;
       const w = v === a ? b : a;
       const x = v && [...v.list, ...v.worn].map((q) => q.x).find((y) => y.uid === win.uid);
-      if (!x) return h('div', 'mp-trade__pick', I.about(null));
+      if (!x) return h('div', 'mp-trade__pick', filled(a) || filled(b) ? I.about(null) : null, h('ul', 'lootbox__log', ...pastOf({ a, b }).map((q) => h('li', '', q.text))));
       const from = (v.list.find((q) => q.x === x) || v).it;
       const max = amount(x);
       if (!win.n || win.n > max) win.n = max;
@@ -523,11 +528,18 @@
       const v = look();
       if (!v) { win.close(); return; }
       const { a, b } = v;
-      K.refill(win.box, [
+      const { box, node } = win;
+      const inside = node.contains(document.activeElement);
+      const lists = () => Array.from(box.querySelectorAll('.mp-trade__sides, .bag'));
+      const at = lists().map((el) => el.scrollTop);
+      K.refill(box, [
         h('div', 'mp-trade__sides', half('a', a, b, titleOf(a)), b || gm ? half('b', b, a, partnerPick(v)) : ''),
-        [a, b].some((q) => q && q.list.length + q.worn.length) ? pickSide(v) : '',
+        filled(a) || filled(b) || pastOf(v).length ? pickSide(v) : '',
         live ? '' : h('p', 'block__hint', 'Numa mesa ao vivo, quem está ao lado abre e troca itens com a própria mochila.')
       ].filter(Boolean));
+      win.fit();
+      lists().forEach((el, i) => { el.scrollTop = at[i] || 0; });
+      if (inside && !node.contains(document.activeElement)) node.focus({ preventScroll: true }); // o botão que tinha o teclado saiu
     }
     function refresh() { // algo mudou no mapa: a janela não troca os botões no meio de um clique
       if (win) { if (K.pressed()) K.soon(draw); else draw(); }

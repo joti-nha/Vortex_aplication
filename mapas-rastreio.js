@@ -143,7 +143,7 @@
       return {
         shows: [shown.map(([title, rows]) => [title, rows.map((r) => [r.key, r.name, r.meta, r.packs, Boolean(r.go)])]), bare, more, reading],
         nodes: () => shown.flatMap(([title, rows]) => block(title, rows, q)).concat(
-          !found ? h('p', 'empty', q ? 'Nada com esse nome.' : 'Nada guardado ainda. Dois toques num token ou num objeto do mapa abrem o inventário dele.') : [],
+          !found ? h('p', 'empty', q ? 'Nada com esse nome.' : 'Nada guardado ainda. Toque num token ou num objeto do mapa: o inventário está no menu que aparece em cima dele.') : [],
           !q && bare ? h('p', 'block__hint', ctx.plural(bare, 'token sem nada', 'tokens sem nada') + ' não ' + (bare > 1 ? 'aparecem' : 'aparece') + ' aqui.') : [],
           more ? h('div', 'mp-row', ghost(reading ? 'Procurando...' : others ? 'Procurar de novo nos outros mapas' : 'Procurar nos outros mapas', () => (reading ? null : readOthers()))) : []
         )

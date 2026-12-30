@@ -130,8 +130,8 @@
     }
     // E no alto do painel dela, com o que o inventário guarda, de relance
     const opener = (it) => acts(it).map(([text, fn]) => row(primary(text, fn), h('span', 'row__meta', text === OPEN ? stock.hiddenFor(it) || stock.sumOf(it) : '')));
-    // O inventário na barra do celular, no formato das ferramentas de mapas-sentidos.js: o de um token da pessoa e o do que já guarda itens
-    const tools = (it) => (stock.kindOf(it) && (it.k === 'token' ? stock.owns(it) : isBag(it)) ? [{ icon: 'bag', text: OPEN, fn: () => open(it) }] : []);
+    // E no menu que flutua em cima dela, no formato das ferramentas de mapas-sentidos.js
+    const tools = (it) => acts(it).map(([text, fn]) => ({ icon: 'bag', text, name: text === OPEN ? 'Inventário' : text, fn }));
     // Os ajustes do inventário de um objeto: quem joga pode abrir ou não, os espaços e a carga
     function form(it) {
       if (isLoose(it)) return [];
