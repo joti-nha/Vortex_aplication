@@ -341,7 +341,7 @@
       return [
         h('p', 'block__hint', HINTS.block),
         K.sizePicker(opt.newSize, { unit: ed.scene().grid.unit, max: MAX, changed: ed.redraw }).node,
-        group('Chão', tiles([{ id: '', name: 'Vazio', thumb: () => h('span', 'mp-thumb mp-thumb--none') }].concat(Object.entries(ART.FLOORS).map(([id, f]) => ({ id, name: f.name, thumb: () => K.materialThumb(id) }))), opt.newGround, (ch) => { opt.newGround = ch; }))
+        group('Chão', tiles([{ id: '', name: 'Vazio', thumb: () => h('span', 'mp-thumb mp-thumb--none') }].concat(Object.entries(ART.FLOORS).map(([id, f]) => ({ id, name: f.name, thumb: () => K.materialThumb(id) })), ed.mats()), opt.newGround, (ch) => { opt.newGround = ch; }))
       ];
     }
     function forBlock(b, many) {

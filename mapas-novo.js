@@ -456,12 +456,19 @@
       size.sync();
       show();
     };
+    const official = [{ id: '', name: 'Vazio', thumb: () => h('span', 'mp-thumb mp-thumb--none') }].concat(Object.entries(ART.FLOORS).map(([id, f]) => ({ id, name: f.name, thumb: () => K.materialThumb(id) })));
+    const ground = h('div', '');
+    const showGround = (own) => ground.replaceChildren(group('Chão', K.tiles(official.concat(own), v.ground, (ch) => { v.ground = ch; show(); })));
+    K.search.library().then((list) => { // e os que a pessoa desenhou, que chegam do banco
+      const own = list.filter((x) => x.type === 'piso').map((x) => ({ id: x.mat, name: x.name, thumb: () => K.materialThumb(x.mat) }));
+      if (own.length) K.soon(() => showGround(own));
+    }).catch(report);
     const create = h('button', 'btn btn--primary', 'Criar mapa');
     const form = h('form', 'mp-blank',
       h('div', 'mp-form',
         field('Nome', textInput('', (t) => { v.name = t; }, { placeholder: 'Ex.: Galpão do Porto' })),
         size.node,
-        group('Chão', K.tiles([{ id: '', name: 'Vazio', thumb: () => h('span', 'mp-thumb mp-thumb--none') }].concat(Object.entries(ART.FLOORS).map(([id, f]) => ({ id, name: f.name, thumb: () => K.materialThumb(id) }))), v.ground, (ch) => { v.ground = ch; show(); }))),
+        ground),
       h('div', 'mp-blank__side', K.sidePicker(h('div', 'mp-viewbox', view.canvas), grow, ['r', 'b']), h('div', 'mp-plan__go', says, create)));
     form.addEventListener('submit', (ev) => {
       ev.preventDefault();
@@ -469,6 +476,7 @@
       run(() => K.saveNewMap(K.newScene(v.name || 'Mapa sem nome', rowsNow())))();
     });
     body.replaceChildren(form);
+    showGround([]);
     show();
   }
 

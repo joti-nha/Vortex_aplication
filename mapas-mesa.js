@@ -17,7 +17,9 @@
   const M = window.VORTEX_MAPAS_MOTOR;
   const B = window.VORTEX_MAPAS_BANCO;
   const K = window.VORTEX_MAPAS.kit;
+  const { share, unshare, matsOf, adopt, masked } = window.VORTEX_MAPAS_ARTE.own; // os desenhos do Editor de sprites que vão junto com o mapa
   const ROWS = 45000; // caracteres que as regras do banco aceitam nas linhas de um andar
+  const PROPS = 400000; // e nas peças fixas dele
   const RECENT = 60; // quantas linhas de rolls chegam de cada vez: rolagens e histórico dos inventários
 
   /* ---------- 1. DA CENA PARA O BANCO ---------- */
@@ -44,9 +46,11 @@
   }
   const itemAt = (it, [x, y]) => M.slide(it, -x, -y);
   function floorDoc(scene, f, owner, { at, frame }) {
-    const props = scene.items.filter((it) => it.f === f.id && shelfOf(it, scene.layers, owner) === 'props').map((it) => M.slimItem(itemAt(it, at), ['f', 'by']));
+    const props = JSON.stringify(share(scene.items.filter((it) => it.f === f.id && shelfOf(it, scene.layers, owner) === 'props').map((it) => M.slimItem(itemAt(it, at), ['f', 'by']))));
+    if (props.length > PROPS) throw K.fail(f.name + ' tem peças demais para uma mesa só. Passe uma parte delas para outro andar.');
     const o = M.floorInFrame(f, at, frame);
-    return Object.assign({ bg: '' }, o, { id: undefined, rows: M.packRows(o.rows), props: JSON.stringify(props) });
+    const mats = matsOf(o.rows);
+    return Object.assign({ bg: '' }, o, { id: undefined, rows: M.packRows(o.rows), props, mats: mats && JSON.stringify(mats) });
   }
   const tooFull = (f, { at, frame }) => (M.packRows(M.floorInFrame(f, at, frame).rows).length > ROWS ? f.name + ' tem desenho demais para uma mesa só. Passe um bloco para outra mesa ou para outro andar.' : '');
   // Só os campos que mudaram: quem arrasta um baú não desfaz o que outra pessoa acabou de tirar dele
@@ -57,8 +61,8 @@
   // O que vai para o perfil de quem mestra, como texto
   function vaultOf(scene, owner, { at }, points) {
     const notes = Object.fromEntries(scene.items.filter((it) => isNoted(it, owner) && !isSecret(it, scene.layers)).map((it) => [it.id, it.note]));
-    const masked = scene.items.filter((it) => isMasked(it) && !isSecret(it, scene.layers));
-    return JSON.stringify(Object.assign({ items: scene.items.filter((it) => isSecret(it, scene.layers)).map((it) => M.slimItem(itemAt(it, at))), notes, points }, masked.length && { names: Object.fromEntries(masked.map((it) => [it.id, it.name])) }));
+    const named = scene.items.filter((it) => isMasked(it) && !isSecret(it, scene.layers));
+    return JSON.stringify(Object.assign({ items: share(scene.items.filter((it) => isSecret(it, scene.layers)).map((it) => M.slimItem(itemAt(it, at)))), notes, points }, named.length && { names: Object.fromEntries(named.map((it) => [it.id, it.name])) }));
   }
   /* Operações do editor viram gravações. scene é a cena já mudada. vault: o documento secreto, { path, body: o texto que está gravado, points } */
   function tableWrites(base, scene, owner, ops, place, vault) {
@@ -68,7 +72,7 @@
     const old = layers ? layers.before.layers : scene.layers;
     const known = new Set(ops.map((op) => op.id));
     const all = ops.concat(layers ? scene.items.filter((it) => !known.has(it.id) && shelfOf(it, old, owner) !== shelfOf(it, scene.layers, owner)).map((it) => ({ t: 'item', id: it.id, before: it, after: it })) : []);
-    const doc = (it) => Object.assign({}, itemAt(it, place.at), isNoted(it, owner) && { note: undefined }, isMasked(it) && { name: it.mask, mask: undefined });
+    const doc = (it) => Object.assign({}, itemAt(isMasked(it) ? masked(it) : it, place.at), isNoted(it, owner) && { note: undefined });
     all.forEach((op) => {
       if (op.t === 'floor') { if (op.after) floors.add(op.id); else writes.push({ path: base + '/floors/' + op.id, data: null }); }
       if (op.t !== 'item') return;
@@ -142,14 +146,18 @@
       if (isGm()) ed.moves(live.rolls.filter((r) => r.flag === 'bag'), live.rolls.length === RECENT);
     }
     // Lê um documento de andar. O que não mudou continua sendo o mesmo objeto, para não redesenhar o andar
-    const read = new Map(); // id: { rows, grid, props, items }
+    const read = new Map(); // id: { rows, mats, grid, props, items }
     const openFloor = (d) => {
       const old = read.get(d.id) || {};
       const props = d.props || '[]';
-      const now = { rows: d.rows, grid: old.rows === d.rows ? old.grid : M.readRows(d.rows), props, items: old.props === props ? old.items : JSON.parse(props).map((o) => M.fullItem(o, { f: d.id })) };
+      const now = {
+        rows: d.rows, mats: d.mats, grid: old.rows === d.rows && old.mats === d.mats ? old.grid : adopt(M.readRows(d.rows), JSON.parse(d.mats || '{}')),
+        props, items: old.props === props ? old.items : unshare(JSON.parse(props)).map((o) => M.fullItem(o, { f: d.id }))
+      };
       read.set(d.id, now);
       const f = Object.assign({}, d, { rows: now.grid });
       delete f.props;
+      delete f.mats;
       return f;
     };
     const join = () => {
@@ -161,7 +169,7 @@
       const told = (it) => (notes[it.id] || names[it.id] ? Object.assign({}, it, notes[it.id] && { note: notes[it.id] }, names[it.id] && { name: names[it.id], mask: it.name }) : it);
       let scene = Object.assign(settingsOf(live.table), { floors: live.floors, items: open.map(told).concat(hidden.filter((it) => !known.has(it.id))) });
       // o piso de hoje usa letra minúscula, e o antigo nunca usou: vale o chão, se o ajuste da mesa chegar um instante depois
-      const legacy = live.table.v !== 2 && !live.floors.some((f) => /[a-z]/.test(f.rows.join('')));
+      const legacy = live.table.v !== 2 && !live.floors.some((f) => /[a-z\ue000-\uefff]/.test(f.rows.join('')));
       let border = 0; // casas que a conversão abriu em volta do mapa
       if (legacy) { scene = M.upgrade(Object.assign(scene, { theme: live.table.theme })); border = (scene.floors[0].rows.length - live.floors[0].rows.length) / 2; }
       const done = M.tidy(Object.assign(scene, { v: 2, back: scene.back || '' }), true);
@@ -236,7 +244,7 @@
         vault.body = d ? d.body : '';
         const got = JSON.parse(vault.body || NOTHING);
         vault.points = got.points;
-        live.secret = { items: got.items.map((o) => M.fullItem(o)), notes: got.notes, names: got.names || {} };
+        live.secret = { items: unshare(got.items).map((o) => M.fullItem(o)), notes: got.notes, names: got.names || {} };
         sync();
       }, onFail));
     }

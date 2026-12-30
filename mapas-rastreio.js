@@ -61,7 +61,7 @@
       const rec = links.who(it) || {};
       const face = it.k === 'token' && !M.figureOf(it) && (rec.face || rec.img);
       const color = rec.color || it.color;
-      const look = JSON.stringify([face, rec.name, it.name, it.a, it.look, it.dye, it.img, it.emoji, it.tint, it.state, color]);
+      const look = JSON.stringify([face, rec.name, it.name, it.a, it.look, it.art, it.dye, it.img, it.emoji, it.tint, it.state, color]);
       const old = thumbs.get(it.id);
       if (old && old.look === look) return old.node;
       const node = h('span', 'mp-stock__thumb', face ? K.face(face, it.name) : K.itemThumb(Object.assign({}, it, { rot: 0, color }), SIDE));
@@ -121,7 +121,7 @@
         others = await Promise.all(camp.otherMaps().map(async ([code, name]) => {
           const base = 'mapTables/' + code;
           const [open, vault, rolls] = await Promise.all([live.store.list(base + '/items', { where: ['k', ['obj', 'token']] }), live.store.get(K.bank.secrets(code)), live.store.list(base + '/rolls', { order: ['at', 'desc'], limit: 60 })]);
-          const hidden = vault ? JSON.parse(vault.body).items : [];
+          const hidden = vault ? window.VORTEX_MAPAS_ARTE.own.unshare(JSON.parse(vault.body).items) : [];
           const rows = open.concat(hidden).map((o) => M.fullItem(o)).filter((it) => !it.char && !it.foe && (it.item || (it.bag && (it.k === 'obj' || it.bag.items.length)))).map((it) => {
             const items = it.bag ? it.bag.items.map((x) => I.open(x)) : [I.open({ id: it.item }, it.name)];
             const go = () => camp.goTo(code, it.id);

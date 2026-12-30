@@ -436,10 +436,11 @@
   // Peça que não toca o chão, ou cujo desenho é a parte de cima dela: o piso não encosta
   const FLOATS = new Set('arvore arvore-seca camera tela neon painel-eletrico lampada emergencia tocha poste semaforo torre-vigia caixa-dagua guindaste antena portal bandeira ponto-onibus barraca-comida banca escora vagao claraboia gondola'.split(' '));
   // Peça que tem costas: com uma parede atrás, encosta nela
+  const rootOf = (def) => def.like || def.id; // o que nasceu de uma peça do acervo, no Editor de sprites, se comporta como ela
   const BACKED = new Set(('estante arquivo geladeira fogao guarda-roupa cama beliche televisao jukebox maquina-lavar bebedouro bebidas reagentes remedios lavatorio pia gavetas-frias painel-eletrico venda cofre rack console terminal tela neon vaso-sanitario chuveiro '
     + 'suporte-armas capsula-dormir criogenica cama-hospitalar maca monitor estacao-medica mesa-computador camera tocha emergencia poltrona banco impressora microscopio tanque bau').split(' '));
   function skirtOf(q, rows) { // o que o piso faz no pé da peça
-    if (!q.def.up || FLOATS.has(q.def.id)) return null;
+    if (!q.def.up || FLOATS.has(rootOf(q.def))) return null;
     const { x, y } = q.it;
     const [w, h] = M.spanOf(q.it);
     const [nx, ny] = [Math.max(1, Math.round(w)), Math.max(1, Math.round(h))];
@@ -459,7 +460,7 @@
     } };
   }
   function leanOf(q, o) { // quantos pixels a peça anda até a parede que está atrás dela
-    if (!q.off || !BACKED.has(q.def.id)) return null;
+    if (!q.off || !BACKED.has(rootOf(q.def))) return null;
     const [a, b] = SIDES[q.turn];
     let gap = 0;
     for (let i = 0; i < (a ? q.h : q.w); i++) {
@@ -472,7 +473,7 @@
 
   /* ---------- 7. NA HORA DE PÔR ---------- */
   const pieceOf = (it) => (it && it.k === 'obj' && M.defOf(it)) || {};
-  const adapts = (it) => !it.scale && Boolean(pieceOf(it).link || BACKED.has(pieceOf(it).id)); // tem encaixe automático para ligar e desligar
+  const adapts = (it) => !it.scale && Boolean(pieceOf(it).link || BACKED.has(rootOf(pieceOf(it)))); // tem encaixe automático para ligar e desligar
   const pulls = (it) => Boolean(pieceOf(it).link) && !it.solo && !it.scale; // arrastar com ela na mão puxa uma fila
   // A peça está com as costas numa parede e com o resto no chão livre
   function leans(it, o) {
@@ -484,7 +485,7 @@
   // Peça com costas: dos quatro giros, o que encosta na parede mais perto do ponteiro p. at(rot) devolve a peça naquele giro, já no lugar
   function faceWall(it, at, p, o) {
     const rot = (((it.rot || 0) % 360) + 360) % 360;
-    const best = it.solo || rot % 90 || !BACKED.has(pieceOf(it).id) ? [] : [0, 90, 180, 270].map((n) => leans(at((rot + n) % 360), o)).filter(Boolean)
+    const best = it.solo || rot % 90 || !BACKED.has(rootOf(pieceOf(it))) ? [] : [0, 90, 180, 270].map((n) => leans(at((rot + n) % 360), o)).filter(Boolean)
       .map((q) => [[p.y - q.y, q.x + q.w - p.x, q.y + q.h - p.y, p.x - q.x][q.turn], q.it]).sort((a, b) => a[0] - b[0]);
     return best.length ? best[0][1] : at(rot);
   }

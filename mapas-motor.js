@@ -7,7 +7,7 @@
    Tudo é medido em casas. Uma cena é:
      { v: 2, name, dark, back, grid, layers: [], floors: [], groups: [], blocks: [], items: [] }
    Andar: { id, name, order, rows: ['AAaaA', ...], g, hidden, locked, alpha, bg, bgAt, bgTurn, bgFlip, ox, oy }
-     uma letra por casa: minúscula é piso, maiúscula é parede, ponto é vazio.
+     uma letra por casa: minúscula é piso, maiúscula é parede, ponto é vazio. Os feitos no Editor de sprites têm letras próprias (mapas-sprites.js).
      order é a altura (0 é o Térreo) e g, a estrutura a que ele pertence: veja a seção 4.
      bg é a imagem de fundo, com o lugar (bgAt) e o giro dela. ox e oy, iguais em todos os andares, dizem onde fica o canto das
      linhas, contando do canto do mapa original.
@@ -15,6 +15,7 @@
      k: 'obj' | 'door' | 'wall' (parede traçada) | 'token' | 'light' | 'area' | 'line' | 'rect' | 'circle' | 'entry'
      Uma área (area) marca casas inteiras: x e y são o canto dela, e cells, os retângulos a contar dali. t diz o que ela faz (mapas-areas.js)
      a: qual peça do acervo (obj e door) · look: qual boneco do acervo (token), com dye, as cores dele. rot diz para onde ele olha: 0 é para baixo
+     art: em vez de a, look ou mat, um desenho feito no Editor de sprites, que vai inteiro dentro do item (obj, token e wall)
    Índice: 1 Casas · 2 Mapas antigos · 3 Itens · 4 Andares e estruturas · 5 Girar, espelhar e medir · 6 Blocos · 7 Guardar
            8 Grade · 9 Imagens · 10 Luz · 11 Desenho da cena · 12 Dungeondraft · 13 Dados
    ===================================================================== */
@@ -33,12 +34,15 @@
   const LIMITS = { piece: 1000, light: 60, area: 60, token: 200 }; // peças, luzes e áreas por andar, tokens por mapa
   const CELL = 16; // pixels de arte por casa
   const clamp = (v, min, max) => Math.max(min, Math.min(max, v));
-  const isFloor = (c) => c >= 'a' && c <= 'z';
-  const isWall = (c) => c >= 'A' && c <= 'Z';
+  const isFloor = (c) => (c >= 'a' && c <= 'z') || (c >= '\ue000' && c <= '\uefff');
+  const isWall = (c) => (c >= 'A' && c <= 'Z') || (c >= '\uf000' && c <= '\uf7ff');
   const art = () => window.VORTEX_MAPAS_ARTE;
   const alt = () => window.VORTEX_MAPAS_ALTURA;
-  const defOf = (it) => (it.a && art() ? (it.k === 'door' ? art().DOORS : art().PIECES)[it.a] : null) || null;
-  const figureOf = (it) => (it.look && art() ? art().FIGURES[it.look] : null) || null;
+  const ownOf = (k, it) => (it.k === k && it.art && it.art.px && art() ? art().own.defOf(k, it.art) : null);
+  const defOf = (it) => (it.a && art() ? (it.k === 'door' ? art().DOORS : art().PIECES)[it.a] : ownOf('obj', it)) || null;
+  const figureOf = (it) => (it.look && art() ? art().FIGURES[it.look] : ownOf('token', it)) || null;
+  const wallOf = (it) => ownOf('wall', it) || art().WALLS[it.mat]; // o material de uma parede traçada
+  const isSprite = (it) => Boolean(it.a || it.look || it.art); // pixel art: cada pixel continua quadrado
 
   // A linha vazia de cada largura é sempre o mesmo texto: um andar quase vazio não pesa, e comparar com ela é de graça
   const blanks = new Map();
@@ -260,7 +264,7 @@
     const [p, q] = [a, b].map((it) => (it.k === 'token' ? { x: it.x, y: it.y, r: (it.size || 1) / 2 } : { x: Math.floor(it.x) + 0.5, y: Math.floor(it.y) + 0.5, r: 0.5 }));
     return Math.max(0, Math.round(Math.max(Math.abs(p.x - q.x), Math.abs(p.y - q.y)) - p.r - q.r + 1));
   }
-  const turns = (it) => it.k !== 'token' || Boolean(it.look || (it.bare && it.img)); // boneco e imagem sem moldura giram; retrato, não
+  const turns = (it) => it.k !== 'token' || Boolean(it.look || it.art || (it.bare && it.img)); // boneco e imagem sem moldura giram; retrato, não
   // Para onde um boneco olha depois de andar (dx, dy): uma de oito direções
   const facing = (dx, dy) => (Math.round(Math.atan2(-dx, dy) / (Math.PI / 4)) * 45 + 360) % 360;
   const lying = (it) => Math.round((it.rot || 0) / 90) % 2 !== 0; // virado de lado: largura e altura trocam
@@ -799,7 +803,7 @@
       const line = part.rows[clamp(y - dy, 0, hh - 1)];
       if (line === was || (!old && !spread)) return blank;
       const core = line.slice(from, to);
-      return more(line[0], left) + (old ? core : core.replace(/[^a-z]/g, EMPTY)) + more(line[w - 1], right);
+      return more(line[0], left) + (old ? core : core.replace(/[^a-z\ue000-\uefff]/g, EMPTY)) + more(line[w - 1], right);
     });
     const items = part.items.map((it) => (it.k === 'area' ? areaInside(slide(it, dx, dy), cols, count) : slide(it, dx, dy))).filter((it) => it && it.x >= 0 && it.y >= 0 && it.x <= cols && it.y <= count);
     return { rows, items };
@@ -1066,11 +1070,12 @@
     const { cut, rows } = cutFloor(f);
     return Object.assign(o, { rows, cut: [cut[0] - at[0], cut[1] - at[1]].concat(f.g ? [] : frame) });
   }
-  /* As linhas num texto só, e de volta. Até 200 × 200 casas vão como sempre foram, uma por linha. Acima disso o texto encolhe: "40n" são
-     40 casas de n, o vazio do fim fica de fora, uma aspa repete a linha de cima, e a primeira linha diz a medida, "@colunasxlinhas" */
+  /* As linhas num texto só, e de volta. Até 200 × 200 casas vão como sempre foram, uma por linha. Acima disso, ou com letras do Editor de
+     sprites, que pesam o triplo, o texto encolhe: "40n" são 40 casas de n, o vazio do fim fica de fora, uma aspa repete a linha de cima, e a
+     primeira linha diz a medida, "@colunasxlinhas" */
   function packRows(rows) {
     const { cols, rows: count } = sizeOf({ rows });
-    if (cols <= MAX_SIDE && count <= MAX_SIDE) return rows.join('\n');
+    if (cols <= MAX_SIDE && count <= MAX_SIDE && !art().own.lettersIn(rows).size) return rows.join('\n');
     let above = '';
     return ['@' + cols + 'x' + count].concat(rows.map((line) => {
       const text = line.replace(/\.+$/, '');
@@ -1090,17 +1095,22 @@
       return above;
     });
   }
-  // Mapa inteiro para um texto, e de volta. A versão 3 é a que tem linhas encolhidas. openScene() também abre os mapas antigos, já convertidos
+  // Mapa inteiro para um texto, e de volta. A versão 3 é a que tem linhas encolhidas. openScene() também abre os mapas antigos, já convertidos.
+  // Os desenhos do Editor de sprites vão junto: os das letras em mats, e os das peças nelas mesmas (share, em mapas-sprites.js)
   function packScene(scene) {
-    const floors = scene.floors.map((f) => { const o = f.g ? cutFloor(f) : f; return Object.assign({}, o, { rows: packRows(o.rows), items: scene.items.filter((it) => it.f === f.id).map((it) => slimItem(it, ['f'])) }); });
-    return JSON.stringify(Object.assign({}, scene, floors.some((f) => f.rows[0] === '@') && { v: 3 }, { floors, items: undefined }));
+    const { matsOf, share } = art().own;
+    const floors = scene.floors.map((f) => { const o = f.g ? cutFloor(f) : f; return Object.assign({}, o, { rows: packRows(o.rows), items: share(scene.items.filter((it) => it.f === f.id).map((it) => slimItem(it, ['f']))) }); });
+    return JSON.stringify(Object.assign({}, scene, floors.some((f) => f.rows[0] === '@') && { v: 3 }, { floors, items: undefined, mats: matsOf(...scene.floors.map((f) => f.rows)) }));
   }
   function openScene(data, wide) { // wide: já no espaço de trabalho do editor
     if (data.v !== 2 && data.v !== 3) return tidy(upgrade(data), wide).scene;
     if (data.items) return tidy(data, wide).scene;
+    const { adopt, unshare } = art().own;
     const items = [];
-    const floors = data.floors.map((f) => { f.items.forEach((o) => items.push(fullItem(o, { f: f.id }))); const o = Object.assign({}, f, { rows: readRows(f.rows) }); delete o.items; return o; });
-    return tidy(Object.assign({}, data, { v: 2, floors, items }), wide).scene;
+    const floors = data.floors.map((f) => { unshare(f.items).forEach((o) => items.push(fullItem(o, { f: f.id }))); const o = Object.assign({}, f, { rows: adopt(readRows(f.rows), data.mats) }); delete o.items; return o; });
+    const scene = Object.assign({}, data, { v: 2, floors, items });
+    delete scene.mats;
+    return tidy(scene, wide).scene;
   }
   /* scene.sources diz de onde veio o que está no mapa: 'blank' (começou em branco), 'gen/ID' (gerador), 'example/ID' (exemplo
      do site), 'pack/ID' (pack de alguém), 'file' (arquivo de fora) e 'old' (de antes de o site anotar). Serve para saber se
@@ -1220,7 +1230,7 @@
       const b = blocksLight(it);
       if (it.k === 'door') doorCells(it).forEach(([x, y]) => doors.set(x + ',' + y, b));
       else if (it.k === 'area') cellsOf(it).rects.forEach(([x, y, w, hh]) => { for (let j = y; j < y + hh; j++) for (let i = x; i < x + w; i++) own.set(i + ',' + j, it.rule); });
-      else if (it.k === 'wall') { if (WALLS[it.mat] && shades(WALLS[it.mat].block.light, it.rule)) for (let i = 0; i + 3 < it.pts.length; i += 2) extra.push([it.x + it.pts[i], it.y + it.pts[i + 1], it.x + it.pts[i + 2], it.y + it.pts[i + 3]]); } else if (b) { const q = boundsOf(it); boxes.push([q.x + INSET, q.y + INSET, q.x + q.w - INSET, q.y + q.h - INSET]); }
+      else if (it.k === 'wall') { const w = wallOf(it); if (w && shades(w.block.light, it.rule)) for (let i = 0; i + 3 < it.pts.length; i += 2) extra.push([it.x + it.pts[i], it.y + it.pts[i + 1], it.x + it.pts[i + 2], it.y + it.pts[i + 3]]); } else if (b) { const q = boundsOf(it); boxes.push([q.x + INSET, q.y + INSET, q.x + q.w - INSET, q.y + q.h - INSET]); }
     });
     const wall = (x, y) => isWall(cellAt(floor.rows, x, y));
     const solid = (x, y) => { const c = cellAt(floor.rows, x, y); if (!isWall(c)) return false; const d = doors.get(x + ',' + y); return d === undefined ? Boolean(WALLS[c]) && shades(WALLS[c].block.light, own.size ? own.get(x + ',' + y) : null) : d; };
@@ -1268,7 +1278,7 @@
     fogo: (t, seed) => ({ beat: [1, 0.82, 0.92][Math.floor(art().hash(t, seed, 7) * 3)] }),
     pulso: (t, seed) => ({ beat: [1, 0.8, 0.55, 0.8][Math.floor(t / 2 + seed) % 4] }),
     defeito: (t, seed) => ({ beat: art().hash(t, seed, 5) < 0.22 ? 0.15 : 1 }),
-    estrobo: (t) => ({ beat: t % 2 ? 0.06 : 1 }),
+    estrobo: (t) => ({ beat: t % 2 ? 0.06 : 1 }), // t vem sempre inteiro
     giro: (t) => ({ spin: (t % 16) * 22.5 }),
     holofote: (t) => ({ spin: (Math.abs((t % 32) - 16) - 8) * 5.6 }) // varre de um lado ao outro
   };
@@ -1293,7 +1303,7 @@
   }
   const isLit = (it, rig) => !it.off && !(it.wire && rig.cut.has(it.wire)) && !(it.auto && rig.dark < 0.5 && !rig.inside(it));
   function lampFrom(it, x, y, rot, t) {
-    const now = t !== undefined && it.anim && SHINE[it.anim] ? SHINE[it.anim](t, seedOf(it)) : {};
+    const now = t !== undefined && it.anim && SHINE[it.anim] ? SHINE[it.anim](Math.floor(t), seedOf(it)) : {};
     return { id: it.id, x, y, r: it.r, c: it.color, p: it.power || 1, core: it.core, span: it.angle && it.angle < 360 ? (it.angle * Math.PI) / 180 : 0, turn: ((rot + (now.spin || 0) + 90) * Math.PI) / 180, gloom: it.gloom, beat: now.beat || 1, anim: it.anim };
   }
   // As luzes acesas entre estas peças, no instante t (sem ele, paradas). A luz presa a um token sai em carried
@@ -1322,18 +1332,22 @@
   const seedOf = (it) => { if (it.seed !== undefined) return it.seed; let n = 7; const s = String(it.id || it.a || ''); for (let i = 0; i < s.length; i++) n = (n * 31 + s.charCodeAt(i)) % 9973; return n; };
 
   const CUTS = { NPC: 2, Inimigo: 4, Criatura: 8 }; // cortes no anel embaixo do boneco; o de um aliado é inteiro
-  // Qual desenho de uma peça animada mostrar no instante t (sem t, a peça fica parada). Luz apagada não se mexe
-  const motionOf = (it, t) => { const d = t === undefined || it.off ? null : defOf(it); return d && d.anim ? art().MOTION[d.anim] : null; };
-  const frameOf = (it, t) => { const m = motionOf(it, t); return m ? m.pick(t, seedOf(it)) : 0; };
+  // Qual desenho de uma peça animada mostrar no instante t (sem t, a peça fica parada). Luz apagada não se mexe. O que é do acervo só troca nos instantes
+  // inteiros; o do Editor de sprites (motion) troca a cada every instantes, que podem ser quebrados
+  const motionOf = (it, t) => { const d = t === undefined || it.off ? null : defOf(it) || figureOf(it); return (d && (d.motion || art().MOTION[d.anim])) || null; };
+  const frameOf = (it, t) => { const m = motionOf(it, t); return m ? m.pick(m.every ? t : Math.floor(t), seedOf(it)) : 0; };
+  const leftOf = ({ every }, t) => { const left = every - (t % every); return left < 1e-6 ? left + every : left; }; // quanto falta para o próximo quadro dele
   // Daqui a quantos instantes ela troca de desenho (no máximo 4: depois disso é hora de olhar de novo)
   function restOf(it, t) {
     const m = motionOf(it, t);
     if (!m) return 0;
-    const seed = seedOf(it);
+    if (m.every) return leftOf(m, t);
+    const [seed, now] = [seedOf(it), Math.floor(t)];
     let n = 1;
-    while (n < 4 && m.pick(t + n, seed) === m.pick(t, seed)) n++;
-    return n;
+    while (n < 4 && m.pick(now + n, seed) === m.pick(now, seed)) n++;
+    return now + n - t;
   }
+  const figureZoom = (it, figure) => (it.size || 1) / Math.max(figure.w, figure.h); // o maior lado do boneco ocupa o tamanho do token
   /* o: { gm, wall: cor da parede em volta da porta, t: instante da animação, fit: como a peça se encaixa nas vizinhas (fitAll, em
      mapas-encaixe.js), see: por dentro desta abertura aparece o andar de baixo, who: de quem é o token, quando ele é de uma ficha:
      { img, color, cuts, down } (mapas-fichas.js) } */
@@ -1376,7 +1390,7 @@
       put(art().ring(size, color, cuts), 1);
       c.imageSmoothingEnabled = soft;
     }
-    if (figure) { put(art().sprite(figure, { rot: it.rot, flip: it.flip, dye: it.dye }), size / figure.w); if (who.down) drawFallen(c, it); return; }
+    if (figure) { put(art().sprite(figure, { rot: it.rot, flip: it.flip, dye: it.dye, frame: frameOf(it, o && o.t) }), figureZoom(it, figure)); if (who.down) drawFallen(c, it); return; }
     c.save();
     c.translate(it.x, it.y);
     const picture = (img, w, hh) => { // cabe inteira na caixa e gira com o item
@@ -1392,7 +1406,7 @@
       tracePath(c, it.pts); c.stroke();
     } else if (it.k === 'wall') {
       if (it.show || (o && o.gm)) {
-        const col = (art().WALLS[it.mat] || art().WALLS.A).color;
+        const col = (wallOf(it) || art().WALLS.A).color;
         c.lineCap = c.lineJoin = 'square';
         tracePath(c, it.pts);
         if (it.show) { c.strokeStyle = 'rgba(5,8,14,0.35)'; c.lineWidth = 0.44; c.stroke(); c.strokeStyle = '#12161d'; c.lineWidth = 0.32; c.stroke(); c.strokeStyle = col; c.lineWidth = 0.19; c.stroke(); } else { c.setLineDash([0.3, 0.25]); c.strokeStyle = '#12161d'; c.lineWidth = 0.16; c.stroke(); c.strokeStyle = col; c.lineWidth = 0.09; c.stroke(); }
@@ -1472,7 +1486,7 @@
         t.putImageData(img, 0, 0);
         shapes.set(s.cv, cv);
       }
-      const zoom = (it.size || 1) / figure.w / CELL;
+      const zoom = figureZoom(it, figure) / CELL;
       if (s.turn !== undefined) c.rotate((((it.rot || 0) - s.turn * 90) * Math.PI) / 180);
       c.drawImage(shapes.get(s.cv), (-s.w * zoom) / 2, (-s.h * zoom) / 2, s.w * zoom, s.h * zoom);
     } else {
@@ -1606,6 +1620,7 @@
     const states = new Map(); // id do desenho: o que ele tinha da última vez
     const blocks = new Map();
     const temp = document.createElement('canvas');
+    const trial = document.createElement('canvas');
     function bake(b, last, area) { // desenha as casas da área dentro do bloco
       const [nx, ny] = [area.x1 - area.x0, area.y1 - area.y0];
       const side = CELL >> b.level;
@@ -1619,6 +1634,37 @@
       c.imageSmoothingQuality = 'high';
       c.drawImage(temp, dx, dy, nx * side, ny * side);
       b.dirty = null;
+    }
+    /* Um piso ou uma parede do Editor de sprites pode se mexer (motion). O bloco fica com o quadro 0, e cada um dos outros vira uma folha por cima dele, só
+       com os pixels que mudam: assim a beirada, a sombra e o encontro com os vizinhos saem certos em todos. b.sheets: letra e quadro: a folha.
+       b.moves: letra: a caixa das casas dela no bloco, já com o que ela muda nas vizinhas */
+    const materialOf = (ch) => art().FLOORS[ch] || art().WALLS[ch];
+    const movers = (rows) => (art().own ? Array.from(art().own.lettersIn(rows)).filter((ch) => materialOf(ch).motion) : []);
+    function moveBox(b, rows, ch) {
+      let q = null;
+      for (let y = Math.max(0, b.y - 2); y < Math.min(rows.length, b.y1 + 2); y++) {
+        const line = rows[y].slice(Math.max(0, b.x - 2), b.x1 + 2);
+        const from = line.indexOf(ch);
+        if (from >= 0) q = join(q, { x0: Math.max(0, b.x - 2) + from, y0: y, x1: Math.max(0, b.x - 2) + line.lastIndexOf(ch) + 1, y1: y + 1 });
+      }
+      return q && { x0: Math.max(b.x, q.x0 - 2), y0: Math.max(b.y, q.y0 - 2), x1: Math.min(b.x1, q.x1 + 2), y1: Math.min(b.y1, q.y1 + 2) };
+    }
+    function drawSheet(b, last, ch, n, area) { // refaz esta área da folha do quadro n
+      const c = trial.getContext('2d', { willReadFrequently: true });
+      const [still, moved] = [0, n].map((shot) => {
+        trial.width = (area.x1 - area.x0) * CELL;
+        trial.height = (area.y1 - area.y0) * CELL;
+        art().paintGround(c, Object.assign({}, last, { shots: { [ch]: shot } }), area.x0, area.y0, area.x1 - area.x0, area.y1 - area.y0);
+        return c.getImageData(0, 0, trial.width, trial.height);
+      });
+      const [p, q] = [still, moved].map((img) => new Uint32Array(img.data.buffer));
+      for (let i = 0; i < q.length; i++) if (q[i] === p[i]) q[i] = 0;
+      b.sheets.get(ch + n).getContext('2d').putImageData(moved, (area.x0 - b.x) * CELL, (area.y0 - b.y) * CELL);
+    }
+    function refresh(b, last, area) { // uma parte do bloco mudou
+      bake(b, last, area);
+      b.moves.clear();
+      b.sheets.forEach((_, id) => { if (moveBox(b, last.rows, id[0])) drawSheet(b, last, id[0], Number(id.slice(1)), area); else b.sheets.delete(id); });
     }
     /* A miniatura tem um pixel por casa e aparece na hora, enquanto os blocos ficam prontos. Vai em pedaços de TILE casas, só onde há
        desenho, e uma mudança (area) refaz só os pedaços que ela toca */
@@ -1667,7 +1713,7 @@
     /* pass: { id, rows, gaps: casas com porta, bare: casa vazia fica transparente, stars, skip(x, y): o bloco está todo tapado }
        edge: a caixa que vale como borda do mapa, numa imagem de um bloco só; sem ela, a borda é a das linhas
        area: o que aparece na tela, em casas. px: pixels da tela por casa. place(x, y): pixel onde a casa começa
-       frame: { n, start, now }, o quadro que está sendo desenhado */
+       frame: { n, start, now, t }, o quadro que está sendo desenhado. Devolve em quantos instantes algo do chão muda, ou 0 */
     function draw(ctx, pass, area, px, place, frame) {
       const { rows, gaps } = pass;
       const [cols, count] = [rows[0].length, rows.length];
@@ -1699,8 +1745,10 @@
         const [x, y] = id.split(',').map(Number);
         if (x < area.x1 && y < area.y1 && x + mini.width > area.x0 && y + mini.height > area.y0) put(mini, x, y, x + mini.width, y + mini.height, 1);
       });
-      if (px < 3) return;
+      if (px < 3) return 0;
       const level = px > 8 ? 0 : px > 4 ? 1 : 2;
+      const moving = frame.t === undefined || level ? [] : movers(rows);
+      let next = 0;
       ctx.imageSmoothingEnabled = px < CELL;
       ctx.imageSmoothingQuality = 'medium';
       let missing = false;
@@ -1717,19 +1765,36 @@
         let b = blocks.get(id);
         if (!b) {
           if (!frame.now && performance.now() - frame.start > 14) { missing = true; return; } // o resto fica para o próximo quadro
-          b = { of, level, x: fx, y: fy, x1: none ? fx + BLOCK : x1, y1: none ? fy + BLOCK : y1 };
+          b = { of, level, x: fx, y: fy, x1: none ? fx + BLOCK : x1, y1: none ? fy + BLOCK : y1, moves: new Map(), sheets: new Map() };
           b.cv = document.createElement('canvas');
           b.cv.width = (b.x1 - fx) * (CELL >> level);
           b.cv.height = (b.y1 - fy) * (CELL >> level);
           bake(b, none ? SKY : last, { x0: fx, y0: fy, x1: b.x1, y1: b.y1 });
           blocks.set(id, b);
-        } else if (b.dirty) bake(b, last, b.dirty);
+        } else if (b.dirty) refresh(b, last, b.dirty);
         b.used = frame.n;
         put(b.cv, x, y, x1, y1, CELL >> level);
+        if (!none) moving.forEach((ch) => {
+          if (!b.moves.has(ch)) b.moves.set(ch, moveBox(b, rows, ch));
+          const box = b.moves.get(ch);
+          if (!box || box.x0 >= area.x1 || box.y0 >= area.y1 || box.x1 <= area.x0 || box.y1 <= area.y0) return;
+          const { motion } = materialOf(ch);
+          const n = motion.pick(frame.t);
+          next = Math.min(next || 4, leftOf(motion, frame.t));
+          if (!n) return;
+          if (!b.sheets.has(ch + n)) {
+            if (performance.now() - frame.start > 14) { missing = true; return; }
+            b.sheets.set(ch + n, art().canvas(b.cv.width, b.cv.height));
+            drawSheet(b, last, ch, n, box);
+          }
+          put(b.sheets.get(ch + n), x, y, x1, y1, CELL);
+        });
       });
       if (missing && again) again();
+      return next;
     }
-    function trim(px, frame) { // no fim do quadro, solta os blocos usados há mais tempo
+    function trim(px, frame) { // no fim do quadro, solta os blocos usados há mais tempo, e as folhas de quem saiu da tela
+      blocks.forEach((b) => { if (b.used !== frame.n) b.sheets.clear(); });
       const max = LIMIT[px > 8 ? 0 : px > 4 ? 1 : 2];
       if (blocks.size > max) [...blocks.entries()].sort((a, b) => a[1].used - b[1].used).slice(0, blocks.size - max).forEach(([id, b]) => { if (b.used !== frame.n) blocks.delete(id); });
       if (states.size > 12) states.forEach((l, id) => { if (l.used !== frame.n && ![...blocks.values()].some((b) => b.of === id)) states.delete(id); });
@@ -1751,7 +1816,7 @@
         const dry = (x, dy) => { const ch = cellAt(rows, x, y + dy); return ch && ch !== EMPTY && !wet(ch) ? 6 : 0; };
         for (let x = bx, end = Math.min(rows[0].length, bx + BLOCK); x < end; x++) {
           const ch = rows[y][x];
-          if (!wet(ch)) continue;
+          if (!wet(ch) || art().FLOORS[ch].own) continue; // o seu só se mexe pelos quadros dele
           const [top, low, from] = [dry(x, -1), dry(x, 1), x];
           while (x + 1 < end && rows[y][x + 1] === ch && dry(x + 1, -1) === top && dry(x + 1, 1) === low) x++;
           const left = from * CELL + dry(from - 1, 0);
@@ -1891,7 +1956,8 @@
      mapas-nevoa.js; glow (claridade em volta de quem olha, no escuro)
      e recall ({ cv, box }: um ponto por casa lembrada, que continua dando para ler no escuro);
      dark (a escuridão agora, enquanto ela muda aos poucos; sem ela, a da cena);
-     who (o que a ficha de um token diz: who(token), de mapas-fichas.js); plain (sem marcas); now (espera tudo ficar pronto); t (instante da animação; sem ele tudo fica parado);
+     who (o que a ficha de um token diz: who(token), de mapas-fichas.js); plain (sem marcas); now (espera tudo ficar pronto); t (instante da animação, em quartos de segundo e com
+     casas decimais; sem ele tudo fica parado);
      edge (imagem de um bloco só: a caixa dele, [x0, y0, x1, y1], vale como borda do mapa).
      Devolve em quantos instantes o que está à vista muda, ou 0. */
   function createPainter(getImage, again) {
@@ -1927,7 +1993,7 @@
       ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height);
       if (area.x1 <= area.x0 || area.y1 <= area.y0) return 0;
       const t = scale < CELL * 0.75 ? undefined : o.t; // de longe não dá para ver o que se mexe
-      const frame = { n: ++frames, start: performance.now(), now: o.now };
+      const frame = { n: ++frames, start: performance.now(), now: o.now, t };
 
       // Zoom quebrado numa tela comum: a cena é desenhada no zoom inteiro de cima e encolhida, para todo pixel da arte sair do mesmo tamanho
       const zoom = scale / CELL;
@@ -1991,6 +2057,7 @@
       };
 
       let next = 0;
+      const soon = (n) => { if (n) next = Math.min(next || n, n); }; // algo que está à vista muda daqui a n instantes
       const rig = rigOf(scene);
       const whoOf = (it) => (it.k === 'token' && o.who ? o.who(it) : null);
       const veil = (from, to) => { const a = 1 - seenFrom(floor.order - from) / seenFrom(floor.order - to); if (a > 0) plate(page, view, 'rgba(5, 8, 14, ' + a + ')'); }; // quanto mais embaixo, mais escuro
@@ -2036,10 +2103,10 @@
           }
         }
         c.setTransform(1, 0, 0, 1, 0, 0);
-        ground.draw(c, { id: p.id, rows: p.rows, gaps: gapsOf.get(p.id).set, bare: Boolean(i > first || p.bg), stars: i === first && scene.back === 'stars', skip: p.skip, edge: o.edge }, area, side, place, frame);
+        soon(ground.draw(c, { id: p.id, rows: p.rows, gaps: gapsOf.get(p.id).set, bare: Boolean(i > first || p.bg), stars: i === first && scene.back === 'stars', skip: p.skip, edge: o.edge }, area, side, place, frame));
 
         c.setTransform(side, 0, 0, side, ox, oy);
-        if (t !== undefined && ripples(c, p, area, t)) next = 2 - (t % 2);
+        if (t !== undefined && ripples(c, p, area, t)) soon(2 - (t % 2));
         if (grid.show && !o.noGrid && step) {
           if (i > first) { c.save(); c.clip(p.cover.shape.path); drawGrid(c, grid.alpha); c.restore(); } else if (!scene.blocks) drawGrid(c, grid.alpha);
           else { // no espaço em volta a grade é mais apagada; dentro dos blocos, o resto dela completa a força
@@ -2061,11 +2128,10 @@
         const show = (it) => {
           if (!near(it) || buried(p, it)) return;
           const now = (it.wire || it.auto) && !isLit(it, rig) ? undefined : t; // luminária sem energia não se mexe
-          c.imageSmoothingEnabled = !(it.a || it.look) || scale < CELL;
+          c.imageSmoothingEnabled = !isSprite(it) || scale < CELL;
           c.globalAlpha = secret(it) ? 0.45 : it.hide ? 0.6 : 1; // hide: um token que se esconde
           drawItem(c, it, getImage, { gm: o.gm, plain: o.plain, wall: it.k === 'door' ? wallColor(p.rows, it) : '', t: now, fit: fits.get(it), who: whoOf(it), see: it.k === 'door' && p.holes.includes(it) });
-          const rest = restOf(it, now);
-          if (rest) next = Math.min(next || rest, rest);
+          soon(restOf(it, now));
         };
         const zones = p.visible.filter((it) => it.k === 'area'); // a fumaça cobre as peças; o entulho e o perigo ficam no chão
         const onTop = (it) => (art().AREAS && (art().AREAS[it.t] || {}).over) || false;
@@ -2079,8 +2145,7 @@
       if (passes.length && passes[passes.length - 1].order < floor.order) veil(passes[passes.length - 1].order, floor.order);
       ground.trim(side, frame);
 
-      const shine = paintLight(page, scene, passes, area, side, place, o, t);
-      if (shine) next = Math.min(next || shine, shine);
+      soon(paintLight(page, scene, passes, area, side, place, o, t));
       if (o.veil) o.veil(page, area, side, place);
       (o.lids || []).forEach(({ lid, look, alpha }) => {
         page.setTransform(side, 0, 0, side, ox, oy);
@@ -2093,8 +2158,8 @@
         if (!near(it)) return;
         page.setTransform(side, 0, 0, side, ox, oy);
         page.globalAlpha = alpha;
-        page.imageSmoothingEnabled = !it.look || scale < CELL;
-        if (dim) drawVeiled(page, it); else drawItem(page, it, getImage, { who: whoOf(it) });
+        page.imageSmoothingEnabled = !isSprite(it) || scale < CELL;
+        if (dim) drawVeiled(page, it); else { drawItem(page, it, getImage, { who: whoOf(it), t }); soon(restOf(it, t)); }
         page.globalAlpha = 1;
       });
       if (shrink) {
@@ -2115,7 +2180,7 @@
           const who = whoOf(it);
           ctx.globalAlpha = secret(it) ? 0.5 : 1;
           drawTokenLabel(ctx, it, px, who, o.t, taken, alt().overOf(scene, it), o.gm);
-          if (who && who.turn && o.t !== undefined) next = Math.min(next || 4, 4 - (o.t % 4));
+          if (who && who.turn && o.t !== undefined) soon(4 - (o.t % 4));
         }));
         (o.over || []).forEach(({ it, dim, rise }) => { if (rise && near(it)) { ctx.globalAlpha = 1; drawTokenLabel(ctx, dim ? { k: 'token', x: it.x, y: it.y, size: it.size } : it, px, dim ? null : whoOf(it), o.t, taken, rise); } });
         ctx.globalAlpha = 1;
@@ -2128,10 +2193,11 @@
       const ch = cell ? cellAt(rows, cell[0], cell[1]) : '';
       return isWall(ch) && art().WALLS[ch] ? art().WALLS[ch].color : '';
     }
-    function poolsOf(rows) { // lava e Éter brilham sozinhos: uma mancha pequena a cada duas casas
+    function poolsOf(rows) { // lava, Éter e os pisos seus que brilham sozinhos: uma mancha pequena a cada duas casas
       if (!glowing.has(rows)) {
         const list = [];
-        rows.forEach((r, y) => { if (/[qs]/.test(r)) for (let x = 0; x < r.length; x++) if ((r[x] === 'q' || r[x] === 's') && ((x + y) % 2 === 0 || !/[qs]/.test(cellAt(rows, x - 1, y) + cellAt(rows, x + 1, y)))) list.push([x + 0.5, y + 0.5, r[x] === 'q' ? '#ff8a3a' : '#a06bff']); });
+        const shine = (x, y) => (art().FLOORS[cellAt(rows, x, y)] || {}).shine;
+        rows.forEach((r, y) => { if (/[qs\ue000-\uefff]/.test(r)) for (let x = 0; x < r.length; x++) if (r[x] !== EMPTY && shine(x, y) && ((x + y) % 2 === 0 || !(shine(x - 1, y) || shine(x + 1, y)))) list.push([x + 0.5, y + 0.5, shine(x, y)]); });
         glowing.set(rows, { list });
       }
       return glowing.get(rows);
@@ -2164,7 +2230,7 @@
         const all = lampsOf(p.visible, rig, t).filter((l) => l.gloom || !inside(l)).concat(carried(rig, p.floors, t, o.lift).filter((l) => o.gm || !l.by.hidden || (o.own && o.own(l.by))), (o.glow || []).filter((l) => p.floors.includes(l.f))).filter((l) => inView(l.x, l.y, l.r));
         const lit = all.filter((l) => !l.gloom);
         const gloom = all.filter((l) => l.gloom);
-        if (t !== undefined && all.some((l) => l.anim)) next = 1;
+        if (t !== undefined && all.some((l) => l.anim)) next = 1 - (t % 1);
         const glowed = poolsOf(p.rows);
         const pools = glowed.list.filter(([x, y]) => inView(x, y, 2) && !(p.hides && p.hides(Math.floor(x), Math.floor(y))));
         return { p, lit, pools, glowed, gloom, night };
@@ -2351,7 +2417,7 @@
 
   window.VORTEX_MAPAS_MOTOR = {
     EMPTY, MIN_SIDE, MAX_SIDE, SPACE, HOME, PATCH, MAX_FLOORS, LIMITS,
-    clamp, isFloor, isWall, defOf, emptyRows, sizeOf, cellAt, paintedIn, filled, sameRows, fillRect, strokeRect, paintLine, outsideOf, wallAround, unwall, flood, dress, upgrade, fromEmoji,
+    clamp, isFloor, isWall, defOf, wallOf, isSprite, emptyRows, sizeOf, cellAt, paintedIn, filled, sameRows, fillRect, strokeRect, paintLine, outsideOf, wallAround, unwall, flood, dress, upgrade, fromEmoji,
     BAYER, TOUCH, brightAt, cellsOf, cellsFrom, heartOf, movedBy, relink, blocksLight, rigOf, lampsOf, carried,
     looksWall, tokenRadius, cellsBetween, turns, figureOf, facing, spanOf, drawnOf, boundsOf, slide, hits, lineFrom, bandOf, sortedItems, structureFrom, doorCells, pieceItem, turnItems, turnPart, turnScene, alignStairs, reframe, contentBox,
     autoName, areaOf, areaFrom, shiftArea, contour, buildingAt, overlay, ground, heights, groupOf, inScope, isHidden, covers, bgBox, stackOf, floorAt, landing, shellOf, within, footprint, raise, tidy, gridFrom,

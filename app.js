@@ -3099,6 +3099,9 @@ const FIREBASE_CONFIG = {
     sheets: mapSheets, items: mapItems, openTerm,
     campaigns: async () => (await profileCamps([])).filter((c) => c.isOwner || isGmOf(c.id)).map(mapsOf), // as que a pessoa mestra
     saveFigure: (id, figure) => patchMemberSheet({ characterId: id }, (s) => { s.figure = figure; }), // como a ficha aparece nos mapas
+    // uma figura do Editor de sprites, { image, thumb }: num item da pessoa que já existe, ou no próximo que ela criar (com o nome do desenho)
+    itemFigure: async (id, figure) => { const e = await db.getLibrary(id); if (!e) throw new UserError('Este item não está mais na Oficina.'); await db.saveLibrary(Object.assign({}, e, figure)); },
+    itemStart(figure) { itemState.draft = null; itemState.figure = figure; go('itens'); },
     // a busca dos Mapas é esta mesma, da Oficina: o que melhorar aqui melhora lá
     search: {
       rank: rankSearch, suggest: suggestQuery, has: (q) => hasQuery(q), words: ownWords, didYouMean, facetBox, starButton,
@@ -4222,12 +4225,30 @@ const FIREBASE_CONFIG = {
     itemState.step = step;
     ['categoria', 'tipo', 'form'].forEach((s) => { $('#item-panel-' + s).hidden = s !== step; });
     $$('.item-steps__step').forEach((b) => b.setAttribute('aria-current', b.dataset.itemStep === step ? 'step' : 'false'));
+    showFigure();
     const d = itemState.draft;
     const cat = d ? findCategory(d.kind) : null;
     $('#step-tipo-btn').hidden = !cat || !cat.types || step === 'categoria';
     $('#step-form-btn').hidden = step !== 'form';
     let n = 0; // numera só os passos que aparecem (sem tipo, Detalhes é o passo 2)
     $$('.item-steps__step').forEach((b) => { if (!b.hidden) { n += 1; b.textContent = n + '. ' + ITEM_STEP_LABEL[b.dataset.itemStep]; } });
+  }
+
+  // Quem desenhou uma figura no Editor de sprites escolhe a categoria aqui: ela espera o item ficar pronto
+  function showFigure() {
+    const hint = $('#item-panel-categoria .block__hint');
+    const f = itemState.figure;
+    hint.classList.toggle('item-figure', Boolean(f));
+    hint.textContent = f ? 'Escolha o que você quer criar. A figura que você desenhou já vai junto.' : 'Escolha o que você quer criar.';
+    if (!f) return;
+    const img = h('img', '');
+    img.src = f.thumb;
+    img.alt = '';
+    const drop = h('button', 'link-btn', 'Não usar a figura');
+    drop.type = 'button';
+    drop.addEventListener('click', () => { itemState.figure = null; showFigure(); });
+    hint.prepend(img);
+    hint.append(drop);
   }
 
   function renderCategoryGrid() {
@@ -5161,6 +5182,7 @@ const FIREBASE_CONFIG = {
     const cat = findCategory(kind);
     if (!cat) return;
     const d = itemState.draft = newDraft(kind, typeId, from);
+    if (!from && cat.image && !itemState.host) Object.assign(d, itemState.figure);
     const type = findType(cat, d.typeId);
     $('#item-form-title').textContent = (d.id ? 'Editar: ' : '') + cat.title + (type ? ' · ' + type.title : '');
     $('#item-form-hint').textContent = type && type.opts && isWeapon(cat.id)
@@ -5351,6 +5373,7 @@ const FIREBASE_CONFIG = {
       const notItem = NON_ITEM_KINDS.indexOf(cat.id) >= 0;
       toast(name + (d.id ? ': alterações salvas.' : ' entrou no banco.') + (cat.id === 'npc' ? ' Aparece no Bestiário.' : notItem ? ' Aparece em Personagens, no catálogo.' : ''));
       if (itemState.host) { closeHostedForm(entry); return; }
+      if (entry.image) itemState.figure = null;
       itemState.draft = null;
       setItemStep('categoria');
       await runLib();

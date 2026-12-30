@@ -20,18 +20,18 @@
 
   /* ---------- 1. LADRILHOS ---------- */
   const tiles = new Map();
-  function tile(ch, x, y) { // desenho pronto da casa, guardado: um mapa inteiro sai de umas 200 imagens pequenas
+  function tile(ch, x, y, shot) { // desenho pronto da casa, guardado: um mapa inteiro sai de umas 200 imagens pequenas. shot: o quadro de um piso que se mexe
     const f = floorOf(ch);
     const px = f.per ? f.per[0] : 1;
     const py = f.per ? f.per[1] : 1;
     const k = Math.floor(hash(x, y, 99) * f.n);
     const mx = x % px;
     const my = y % py;
-    const key = ch + mx + my + k;
+    const key = ch + mx + my + k + (shot ? ' ' + shot : '');
     if (!tiles.has(key)) {
       const cv = canvas(SIDE, SIDE);
       const ctx = cv.getContext('2d', { willReadFrequently: true });
-      paintOn(ctx, 0, false, () => f.paint(mx + px * (k * 5 + 1), my + py * (k * 3 + 2)));
+      paintOn(ctx, 0, false, () => f.paint(mx + px * (k * 5 + 1), my + py * (k * 3 + 2)), shot);
       tiles.set(key, { cv, px: new Uint32Array(ctx.getImageData(0, 0, SIDE, SIDE).data.buffer) });
     }
     return tiles.get(key);
@@ -44,17 +44,19 @@
     const look = Math.floor(hash(x, y, 9) * CRACKS.length * 4);
     CRACKS[look >> 2].forEach(([a, b, w, h]) => r(x * SIDE + (look & 1 ? 16 - a - w : a), y * SIDE + (look & 2 ? 16 - b - h : b), w, h, wear[1]));
   }
-  const PATTERN = 4; // o topo da parede repete de 4 em 4 casas
+  const PATTERN = [4, 4]; // de quantas em quantas casas o topo da parede se repete. Um desenho seu repete na medida dele (per)
   const patterns = new Map();
-  function pattern(ch) {
-    if (!patterns.has(ch)) {
-      const cv = canvas(SIDE * PATTERN, SIDE * PATTERN);
-      const ctx = cv.getContext('2d', { willReadFrequently: true });
+  function pattern(ch, shot) {
+    const key = ch + (shot || '');
+    if (!patterns.has(key)) {
       const w = wallOf(ch);
-      for (let y = 0; y < PATTERN; y++) for (let x = 0; x < PATTERN; x++) { ctx.save(); ctx.beginPath(); ctx.rect(x * SIDE, y * SIDE, SIDE, SIDE); ctx.clip(); ctx.translate(x * SIDE, y * SIDE); paintOn(ctx, 0, false, () => (w.deco ? w.deco(x, y) : r(0, 0, 16, 16, w.color))); ctx.restore(); }
-      patterns.set(ch, { px: new Uint32Array(ctx.getImageData(0, 0, cv.width, cv.height).data.buffer), hi: pack(tom(w.color, 0.35)), lo: pack(tom(w.color, -0.35)) });
+      const [nx, ny] = w.per || PATTERN;
+      const cv = canvas(SIDE * nx, SIDE * ny);
+      const ctx = cv.getContext('2d', { willReadFrequently: true });
+      for (let y = 0; y < ny; y++) for (let x = 0; x < nx; x++) { ctx.save(); ctx.beginPath(); ctx.rect(x * SIDE, y * SIDE, SIDE, SIDE); ctx.clip(); ctx.translate(x * SIDE, y * SIDE); paintOn(ctx, 0, false, () => (w.deco ? w.deco(x, y) : r(0, 0, 16, 16, w.color)), shot); ctx.restore(); }
+      patterns.set(key, { w: cv.width, h: cv.height, px: new Uint32Array(ctx.getImageData(0, 0, cv.width, cv.height).data.buffer), hi: pack(tom(w.color, 0.35)), lo: pack(tom(w.color, -0.35)) });
     }
-    return patterns.get(ch);
+    return patterns.get(key);
   }
   // Mistura duas cores em número. a: quanto da segunda, de 0 a 256
   const blend = (p, q, a) => ((((p & 0xff00ff) * (256 - a) + (q & 0xff00ff) * a) >>> 8) & 0xff00ff) + ((((p & 0xff00) * (256 - a) + (q & 0xff00) * a) >>> 8) & 0xff00) + 0xff000000;
@@ -64,15 +66,23 @@
      terreno: em volta de cada canto da grade, os quatro vizinhos dividem os pixels, e quem tem mais peso ali fica com o pixel.
      Assim os cantos saem redondos, e um ruído suave entorta a linha. O de rank maior passa por cima. */
   const [MADE, WILD, WET] = [1, 2, 3];
-  const KIND = new Uint8Array(128); // 0 é o vazio
-  const RANK = new Int8Array(128);
-  const SWAY = new Float32Array(128); // quanto a borda entorta
-  Object.keys(FLOORS).forEach((ch) => {
+  // Pelo código da letra de cada piso. 0 é o vazio
+  const KIND = new Uint8Array(65536);
+  const RANK = new Float32Array(65536);
+  const SWAY = new Float32Array(65536); // quanto a borda entorta
+  const CLEAR = new Uint8Array(65536); // deixa ver o andar de baixo
+  const rims = {}; // piso natural: a cor da beirada na luz e na sombra
+  const curbs = {};
+  function enrol(ch) {
     const [i, f] = [ch.charCodeAt(0), FLOORS[ch]];
     KIND[i] = f.liquid ? WET : f.spill ? WILD : MADE;
     RANK[i] = f.rank;
     SWAY[i] = f.sway || 0.13;
-  });
+    CLEAR[i] = f.see ? 1 : 0;
+    rims[i] = f.spill && f.spill.map((q) => pack(q));
+    curbs[i] = f.curb && pack(f.curb);
+  }
+  Object.keys(FLOORS).forEach(enrol);
   const GROW = 0.09; // quanto o piso natural avança sobre o vizinho, em casas
   // Ruído suave de -1 a 1. Repete de 256 em 256 pixels
   const NOISE = (() => {
@@ -115,10 +125,10 @@
   const [DRY, SOAKED, MADES, WETS] = [1 << MADE | 1 << WILD, 1 << WET, 16, 32]; // bits de busy: tem piso seco, tem líquido, tem dois pisos feitos, tem dois líquidos
   function landOf(rows, x0, y0, nx, ny, edge) {
     const wide = (nx + 1) * SIDE;
-    const px = new Uint8Array(wide * (ny + 1) * SIDE);
+    const px = new Uint16Array(wide * (ny + 1) * SIDE);
     const busy = new Uint8Array(nx * ny);
     const across = (nx + 2) * 2;
-    const parts = new Uint8Array(across * (ny + 2) * 2); // o piso de cada quarto de casa
+    const parts = new Uint16Array(across * (ny + 2) * 2); // o piso de cada quarto de casa
     for (let y = 0; y < ny + 2; y++) for (let x = 0; x < nx + 2; x++) {
       const [i, j] = [x + x0 - 1, y + y0 - 1];
       const ch = i >= edge[0] && j >= edge[1] && i < edge[2] && j < edge[3] ? rows[j][i] : '';
@@ -183,7 +193,8 @@
 
   /* ---------- 3. CHÃO ----------
      Desenha as casas x0,y0 a x0+nx,y0+ny do andar no contexto out, com a casa x0,y0 em 0,0.
-     o: { rows, gaps: casas com porta ("x,y"), bare: vazio transparente, stars: vazio com estrelas, edge: veja edgeOf } */
+     o: { rows, gaps: casas com porta ("x,y"), bare: vazio transparente, stars: vazio com estrelas, edge: veja edgeOf,
+     shots: { letra: o quadro dela }, do que se mexe } */
   function paintGround(out, o, x0, y0, nx, ny) {
     const { rows } = o;
     nx = Math.min(nx, rows[0].length - x0);
@@ -191,6 +202,8 @@
     const edge = edgeOf(o);
     const land = landOf(rows, x0, y0, nx, ny, edge);
     const cell = (x, y) => (x >= edge[0] && y >= edge[1] && x < edge[2] && y < edge[3] ? rows[y][x] : '');
+    const shotOf = (ch) => (o.shots && o.shots[ch]) || 0;
+    const cut = (ch, x, y) => tile(ch, x, y, shotOf(ch));
     for (let y = 0; y < ny; y++) for (let x = 0; x < nx; x++) if (seen(cell, x + x0, y + y0)) land.busy[y * nx + x] |= 1;
     out.save();
     out.translate(-x0 * SIDE, -y0 * SIDE);
@@ -205,15 +218,15 @@
         const [X, Y] = [x * SIDE, y * SIDE];
         const ch = land.at(x, y, 0, 0);
         const busy = land.busy[(y - y0) * nx + x - x0]; // estas saem pixel por pixel, em paintEdges
-        if (!isWall(cell(x, y))) { if (!ch) nothing(X, Y, 16, 16, x, y); else if (!busy) { out.drawImage(tile(cell(x, y), x, y).cv, X, Y); crack(cell(x, y), x, y); } return; }
+        if (!isWall(cell(x, y))) { if (!ch) nothing(X, Y, 16, 16, x, y); else if (!busy) { out.drawImage(cut(cell(x, y), x, y).cv, X, Y); crack(cell(x, y), x, y); } return; }
         for (let b = 0; b < 2; b++) for (let a = 0; a < 2; a++) { // embaixo da parede e da porta, cada quarto mostra o piso do lado dele
           const q = land.at(x, y, a, b);
-          if (!q) nothing(X + a * 8, Y + b * 8, 8, 8, x * 2 + a, y * 2 + b); else if (!busy) out.drawImage(tile(String.fromCharCode(q), x, y).cv, a * 8, b * 8, 8, 8, X + a * 8, Y + b * 8, 8, 8);
+          if (!q) nothing(X + a * 8, Y + b * 8, 8, 8, x * 2 + a, y * 2 + b); else if (!busy) out.drawImage(cut(String.fromCharCode(q), x, y).cv, a * 8, b * 8, 8, 8, X + a * 8, Y + b * 8, 8, 8);
         }
       });
     });
     out.restore();
-    paintEdges(out, land, x0, y0, nx, ny, cell);
+    paintEdges(out, land, x0, y0, nx, ny, cell, cut);
     out.save();
     out.translate(-x0 * SIDE, -y0 * SIDE);
     paintOn(out, 0, false, () => {
@@ -221,7 +234,7 @@
       for (let y = y0; y <= y0 + ny; y++) for (let x = x0; x <= x0 + nx; x++) stake(x, y, cell);
     });
     out.restore();
-    paintWalls(out, o, x0, y0, nx, ny, land, edge, cell);
+    paintWalls(out, o, x0, y0, nx, ny, land, edge, cell, shotOf);
   }
 
   // O que cada líquido faz com a beira. edge: a linha da margem · soak: a cor que a terra perto dele pega · far: até quantos pixels
@@ -232,19 +245,15 @@
     r: { foam: '#a5f5c1', deep: '#123f28', edge: '#12301f', soak: '#2f8a52', power: 80, far: 3 },
     s: { foam: '#e6d2ff', deep: '#2f1a63', edge: '#1f1242', soak: '#7a4cd0', power: 90, far: 3, spark: '#e6d2ff' }
   };
-  Object.values(SHORE).forEach((s) => ['foam', 'deep', 'edge', 'soak', 'spark'].forEach((k) => { if (s[k]) s[k] = pack(s[k]); }));
+  const packed = (s) => { ['foam', 'deep', 'edge', 'soak', 'spark'].forEach((k) => { if (s[k]) s[k] = pack(s[k]); }); return s; };
+  Object.values(SHORE).forEach(packed);
   const BLACK = pack('#05080e');
   const WHITE = pack('#ffffff');
   const GRASS = 'n'.charCodeAt(0);
   const GRATE = 'g'.charCodeAt(0);
-  const GLASS = 'u'.charCodeAt(0);
-  const rims = {}; // piso natural: a cor da beirada na luz e na sombra
-  Object.keys(FLOORS).forEach((ch) => { const f = FLOORS[ch]; if (f.spill) rims[ch.charCodeAt(0)] = f.spill.map((q) => pack(q)); });
-  const curbs = {};
-  Object.keys(FLOORS).forEach((ch) => { if (FLOORS[ch].curb) curbs[ch.charCodeAt(0)] = pack(FLOORS[ch].curb); });
 
-  // Pinta, pixel por pixel, as casas em que dois pisos se encontram
-  function paintEdges(out, land, x0, y0, nx, ny, cell) {
+  // Pinta, pixel por pixel, as casas em que dois pisos se encontram. cut: o desenho de um piso numa casa
+  function paintEdges(out, land, x0, y0, nx, ny, cell, cut) {
     const { px, wide, busy } = land;
     if (!busy.some(Boolean)) return;
     const cv = canvas(nx * SIDE, ny * SIDE);
@@ -267,7 +276,7 @@
       const has = busy[y * nx + x];
       if (!has) continue;
       const looks = {};
-      const look = (code) => looks[code] || (looks[code] = tile(String.fromCharCode(code), x + x0, y + y0).px);
+      const look = (code) => looks[code] || (looks[code] = cut(String.fromCharCode(code), x + x0, y + y0).px);
       const under = seen(cell, x + x0, y + y0);
       for (let j = 0; j < SIDE; j++) for (let i = 0; i < SIDE; i++) {
         const at = (y * SIDE + j + HALF) * wide + x * SIDE + i + HALF;
@@ -277,7 +286,7 @@
         const v = (y + y0) * SIDE + j;
         const spot = j * SIDE + i;
         let q = look(me)[spot];
-        if (me === GLASS) { to[(y * SIDE + j) * cv.width + x * SIDE + i] = q; continue; } // o vidro já vem com a moldura dele, e continua transparente
+        if (CLEAR[me]) { to[(y * SIDE + j) * cv.width + x * SIDE + i] = q; continue; } // o vidro já vem com a moldura dele, e continua transparente
         if (KIND[me] === WET) {
           const s = SHORE[String.fromCharCode(me)];
           const bank = has & DRY ? near(at, 4, dry) : 0;
@@ -351,15 +360,24 @@
   /* ---------- 4. PAREDES ----------
      Uma máscara de pixels diz onde há parede. Dela saem o contorno, a luz, a sombra, a emenda entre dois materiais
      e o pé da parede, que reage ao piso: tufo de mato, areia encostada, espuma, clarão da lava. */
-  const LIST = Object.keys(WALLS);
-  const ROUGH = LIST.map((ch) => (WALLS[ch].rough ? 1 : 0));
+  const LIST = []; // na máscara, cada parede é o lugar dela nesta lista, contando do 1
+  const PLACE = new Map(); // letra: esse número
+  const ROUGH = [];
+  const TALL = []; // o tamanho da sombra
+  function enlist(ch) {
+    if (!PLACE.has(ch)) PLACE.set(ch, LIST.push(ch));
+    ROUGH[PLACE.get(ch) - 1] = WALLS[ch].rough ? 1 : 0;
+    TALL[PLACE.get(ch) - 1] = WALLS[ch].up;
+  }
+  Object.keys(WALLS).forEach(enlist);
   const INK = pack(K);
   // O pé da parede em cada piso: cor por cima do contorno, cor no chão ao lado, quanto aparece (0 a 1) e se é em grãos soltos
   const FOOT = {};
+  const stepOn = (ch, [over, beside, much, grain]) => { FOOT[ch.charCodeAt(0)] = { over: over ? pack(over) : 0, beside: pack(beside), soft: pack(beside, 150), much, grain }; };
   Object.entries({
     n: ['#2f6a3a', '#5fa457', 0.4, true], l: ['#5b4430', '#80654a', 0.45], m: ['#b89f70', '#d9c394', 0.6], k: ['#33303d', '#4b4858', 0.3, true], t: ['#5d5751', '#8b857c', 0.35, true],
     o: ['', '#a9dcf2', 0.75], p: ['', '#5fb8d8', 0.75], q: ['#a8391c', '#ffe08a', 0.85], r: ['#1d5a3a', '#a5f5c1', 0.75], s: ['#4a2c8a', '#e6d2ff', 0.8]
-  }).forEach(([ch, [over, beside, much, grain]]) => { FOOT[ch.charCodeAt(0)] = { over: over ? pack(over) : 0, beside: pack(beside), soft: pack(beside, 150), much, grain }; });
+  }).forEach(([ch, foot]) => stepOn(ch, foot));
   function footAt(code, u, v, beside) { // cor do pé da parede neste pixel do mapa, ou 0
     const foot = FOOT[code];
     if (!foot) return 0;
@@ -375,7 +393,7 @@
   }
   // Rocha bruta: a mesma conta da borda dos pisos naturais, com cantos redondos e a beirada torta
   function carve(rows, gaps, mask, wide, x0, y0, nx, ny, edge) {
-    const rock = (x, y) => { const ch = rows[Math.max(edge[1], Math.min(edge[3] - 1, y))][Math.max(edge[0], Math.min(edge[2] - 1, x))]; return isWall(ch) && wallOf(ch).rough ? LIST.indexOf(ch) + 1 : 0; };
+    const rock = (x, y) => { const ch = rows[Math.max(edge[1], Math.min(edge[3] - 1, y))][Math.max(edge[0], Math.min(edge[2] - 1, x))]; return isWall(ch) && wallOf(ch).rough ? PLACE.get(ch) : 0; };
     for (let y = y0; y <= y0 + ny; y++) for (let x = x0; x <= x0 + nx; x++) {
       const four = [rock(x - 1, y - 1), rock(x, y - 1), rock(x - 1, y), rock(x, y)];
       const v = four.find(Boolean);
@@ -393,10 +411,10 @@
     }
     if (gaps) for (let y = y0 - 1; y <= y0 + ny; y++) for (let x = x0 - 1; x <= x0 + nx; x++) if (gaps.has(x + ',' + y) && rock(x, y)) for (let j = 0; j < SIDE; j++) { const i = ((y - y0 + 1) * SIDE + j) * wide + (x - x0 + 1) * SIDE; mask.fill(0, i, i + SIDE); } // na porta a rocha é cortada reta
   }
-  function paintWalls(out, o, x0, y0, nx, ny, land, edge, raw) {
+  function paintWalls(out, o, x0, y0, nx, ny, land, edge, raw, shotOf) {
     const { rows, gaps } = o;
     const wide = (nx + 2) * SIDE;
-    const mask = new Uint8Array(wide * (ny + 2) * SIDE);
+    const mask = new Uint16Array(wide * (ny + 2) * SIDE);
     const fill = (a, b, w, h, v) => { for (let j = b; j < b + h; j++) mask.fill(v, j * wide + a, j * wide + a + w); };
     const extra = [];
     let [any, rocks] = [false, false];
@@ -409,7 +427,7 @@
       any = true;
       if (w.leaves || w.line) { extra.push([w, ch, x, y]); continue; }
       const p = w.pad;
-      const v = LIST.indexOf(ch) + 1;
+      const v = PLACE.get(ch);
       const X = (x - x0 + 1) * SIDE;
       const Y = (y - y0 + 1) * SIDE;
       fill(X + p, Y + p, 16 - p * 2, 16 - p * 2, v);
@@ -428,9 +446,8 @@
     const ctx = cv.getContext('2d');
     const img = ctx.createImageData(cv.width, cv.height);
     const px = new Uint32Array(img.data.buffer);
-    const looks = LIST.map((ch) => pattern(ch));
-    const ups = LIST.map((ch) => WALLS[ch].up);
-    const size = SIDE * PATTERN;
+    const looks = [];
+    const look = (v) => looks[v] || (looks[v] = pattern(LIST[v - 1], shotOf(LIST[v - 1])));
     const shade = [0, pack('#05080e', 120), pack('#05080e', 112), pack('#05080e', 92), pack('#05080e', 60)];
     for (let y = 0; y < cv.height; y++) for (let x = 0; x < cv.width; x++) {
       const i = (y + SIDE) * wide + x + SIDE;
@@ -439,13 +456,13 @@
       const u0 = x0 * SIDE + x;
       const v0 = y0 * SIDE + y;
       if (!v) { // chão: sombra para baixo e para a direita, e o que o piso encosta na parede
-        for (let k = 1; k < 5; k++) { const b = mask[i - k * wide - k] || mask[i - k * wide - k + 1]; if (b && k <= ups[b - 1]) { px[at] = shade[k]; break; } }
+        for (let k = 1; k < 5; k++) { const b = mask[i - k * wide - k] || mask[i - k * wide - k + 1]; if (b && k <= TALL[b - 1]) { px[at] = shade[k]; break; } }
         if (mask[i - 1] || mask[i + 1] || mask[i - wide] || mask[i + wide]) px[at] = footAt(land.px[(y + HALF) * land.wide + x + HALF], u0, v0, true) || px[at];
         continue;
       }
       if (!mask[i - 1] || !mask[i + 1] || !mask[i - wide] || !mask[i + wide]) { px[at] = footAt(land.px[(y + HALF) * land.wide + x + HALF], u0, v0, false) || INK; continue; }
-      const q = looks[v - 1];
-      let tone = q.px[(v0 % size) * size + (u0 % size)];
+      const q = look(v);
+      let tone = q.px[(v0 % q.h) * q.w + (u0 % q.w)];
       if (ROUGH[v - 1]) { // rocha: a luz e a sombra da beirada entram em faixas quebradas
         const deep = 3 + (noise(u0 * 2, v0 * 2 + 70) > 0 ? 1 : 0);
         for (let k = 2; k <= deep; k++) {
@@ -487,7 +504,7 @@
     }
   }
 
-  /* ---------- 5. MINIATURA ---------- */
+  /* ---------- 5. MINIATURA E MATERIAIS NOVOS ---------- */
   const samples = new Map();
   function material(ch) { // piso ou parede, para os botões
     if (!samples.has(ch)) {
@@ -501,5 +518,21 @@
     return samples.get(ch);
   }
 
-  Object.assign(ART, { paintGround, material, hasFoot: (ch) => Boolean(FOOT[ch.charCodeAt(0)]), pieceFoot });
+  /* Um material do Editor de sprites passa a valer nesta letra. Chamar de novo com a mesma letra troca o desenho. Ele não entra na lista de quem
+     percorre FLOORS e WALLS: ali continuam só os do acervo. A margem de um líquido e o pé da parede saem da cor média dele */
+  function addMaterial(ch, def) {
+    const { color, shine } = def;
+    Object.defineProperty(isWall(ch) ? WALLS : FLOORS, ch, { value: def, configurable: true });
+    [tiles, patterns, samples].forEach((map) => map.forEach((_, key) => { if (key[0] === ch) map.delete(key); }));
+    if (isWall(ch)) { enlist(ch); return; }
+    enrol(ch);
+    delete SHORE[ch];
+    delete FOOT[ch.charCodeAt(0)];
+    if (def.liquid) {
+      SHORE[ch] = packed({ foam: tom(shine || color, 0.5), deep: tom(color, -0.45), edge: tom(color, -0.7), soak: tom(color, -0.5), spark: shine && tom(shine, 0.2), power: shine ? 110 : 78, far: shine ? 3 : 2 });
+      stepOn(ch, [shine ? tom(color, -0.3) : '', tom(shine || color, 0.5), 0.75]);
+    } else if (def.spill) stepOn(ch, [def.spill[1], def.spill[0], 0.4, true]);
+  }
+
+  Object.assign(ART, { paintGround, material, addMaterial, hasFoot: (ch) => Boolean(FOOT[ch.charCodeAt(0)]), pieceFoot });
 })();

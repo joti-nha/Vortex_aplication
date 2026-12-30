@@ -336,6 +336,17 @@
       if (e.loud && spot) noise({ f: spot.f, x: spot.x, y: spot.y }, fog.set().noise, { what: 'Explosão', id });
       else if (e.loud) noise(by, fog.set().noise, { what: 'Disparo', by, soft: e.hush, id });
     }
+    /* A condição Escondido que alguém pôs à mão vale a dificuldade comum. Quem se escondeu com um teste manda, do próprio aparelho, a condição e a dificuldade
+       ao mesmo tempo, e a condição pode chegar antes: por isso a pausa */
+    const waits = new Set();
+    function settle(ids) {
+      const wait = setTimeout(() => {
+        waits.delete(wait);
+        const still = tokens().filter((it) => ids.includes(it.id) && !it.hide && isTagged(it));
+        if (still.length) ed.change(still, { hide: { n: DC } }, true);
+      }, 1500);
+      waits.add(wait);
+    }
     let last = new Map(); // peça: como ela estava na última olhada
     let marked = new Map(); // token: se ele tem a condição Escondido
     let quiet = false; // o que desfazer e refazer muda não faz barulho
@@ -357,7 +368,7 @@
         marked = new Map(tokens().map((it) => [it.id, isTagged(it)]));
         const [lost, gained] = [tokens().filter((it) => it.hide && old.get(it.id) && !marked.get(it.id)), tokens().filter((it) => !it.hide && old.get(it.id) === false && marked.get(it.id))];
         if (lost.length) ed.change(lost, { hide: undefined }, true);
-        if (gained.length) ed.change(gained, { hide: { n: DC } }, true);
+        if (gained.length) settle(gained.map((it) => it.id));
         if (!turnNow()) warned.clear();
       }
       sweep();
@@ -506,7 +517,7 @@
 
     return {
       look, turn: sweep, round, heard, happened, tools, more, ground, form, options, layer, at,
-      hush() { quiet = true; }, destroy() { clearTimeout(timer); }
+      hush() { quiet = true; }, destroy() { clearTimeout(timer); waits.forEach(clearTimeout); }
     };
   }
 
