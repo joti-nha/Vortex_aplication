@@ -4220,6 +4220,7 @@ dt.rule-hot:hover, dt.rule-hot:focus-visible { color: var(--mare, #5ef2ff); }
 .mp-form { display: grid; gap: 0.85rem; align-content: start; }
 .mp-row { display: flex; flex-wrap: wrap; align-items: end; gap: 0.6rem; }
 .mp-row > .field { flex: 1 1 6.5rem; min-width: 0; align-self: start; }
+.mp-row > .row__meta { align-self: center; }
 .mp-row--btns { gap: 0.45rem; }
 .mp-row--mid { align-items: center; gap: 1rem; margin-top: 0.75rem; }
 .mp-row--mid > .field { flex: 0 1 auto; }
@@ -4314,9 +4315,10 @@ dt.rule-hot:hover, dt.rule-hot:focus-visible { color: var(--mare, #5ef2ff); }
 @media (hover: hover) { .mp-sheet:hover { border-color: var(--ambar); } }
 .mp-sheet__text { display: grid; min-width: 0; }
 .mp-sheet__text small { color: var(--nevoa-2); font-size: var(--t-s); font-weight: 500; }
-/* recipiente e mochila, lado a lado (mapas-recipientes.js) */
+/* A janela do inventário: de um lado o que foi aberto, do outro com quem trocar (mapas-inventarios.js) */
 .mp-trade { --cell: 4.2rem; }
 .mp-trade__box { display: grid; gap: 0.9rem; margin-top: 0.75rem; }
+.mp-trade__box.is-busy { opacity: 0.6; transition: opacity 0.15s 0.3s; } /* só quando a troca demora */
 .mp-trade__sides { display: grid; gap: 1rem; }
 .mp-trade__side { display: grid; align-content: start; gap: 0.6rem; min-width: 0; }
 .mp-trade__head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.25rem 0.75rem; min-height: 44px; }
@@ -4332,8 +4334,36 @@ dt.rule-hot:hover, dt.rule-hot:focus-visible { color: var(--mare, #5ef2ff); }
   .mp-trade { --cell: 3.55rem; }
   .mp-trade .cell__label { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; } /* o nome inteiro aparece ao tocar */
   .mp-trade__side .bag { max-height: 27vh; max-height: 27dvh; }
-  .mp-trade__pick { position: sticky; z-index: 30; bottom: 3.4rem; margin-inline: -0.25rem; padding: 0.25rem; border-radius: 12px; background: var(--casco); }
+  /* o item escolhido fica embaixo, à vista, e baixo o bastante para os dois lados aparecerem: o nome, quantos e os botões num quadro só */
+  .mp-trade__pick { position: sticky; z-index: 30; bottom: 3.4rem; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 0.5rem 0.6rem; padding: 0.55rem 0.6rem; border: 1px solid var(--linha-forte); border-radius: 12px; background: var(--casco); }
+  .mp-trade__pick .lootbox__pick { display: contents; }
+  .mp-trade__pick .lootbox__pick--none { display: block; grid-column: 1 / -1; padding: 0.2rem; border: 0; background: none; }
+  .mp-trade__pick .lootbox__pickbtns { grid-column: 1 / -1; grid-row: 2; }
+  .mp-trade__pick .btn { padding-inline: 0.7rem; }
+  .mp-trade__pick .field { width: 5rem; }
 }
+.mp-worn { display: flex; flex-wrap: wrap; gap: 0.35rem; }
+.mp-worn__item { display: grid; min-width: 0; min-height: 44px; padding: 0.25rem 0.65rem; border: 1px solid var(--linha); border-radius: 9px; background: rgba(var(--casco2-rgb), 0.5); color: var(--nevoa); font: 600 var(--t-s)/1.25 var(--fonte-ui); text-align: left; overflow-wrap: anywhere; cursor: pointer; }
+.mp-worn__item small { color: var(--nevoa-2); font-size: 0.72rem; }
+.mp-worn__item[aria-pressed="true"] { border-color: var(--ambar); background: rgba(var(--ambar-rgb), 0.16); }
+@media (hover: hover) { .mp-worn__item:hover { border-color: var(--ambar); } }
+/* Os painéis do ícone Inventários (mapas-rastreio.js) */
+.mp-stock, .mp-stock__body { display: grid; gap: 0.75rem; min-width: 0; }
+.mp-stock__list { display: grid; gap: 0.3rem; margin: 0; padding: 0; list-style: none; }
+.mp-stock__row { display: flex; align-items: center; min-width: 0; border: 1px solid var(--linha); border-radius: 10px; background: rgba(var(--casco2-rgb), 0.5); }
+.mp-stock__main { display: flex; flex: 1; align-items: flex-start; gap: 0.6rem; min-width: 0; min-height: 48px; padding: 0.45rem 0.55rem; border: 0; border-radius: 9px; background: none; color: var(--nevoa); font: 500 var(--t-s)/1.35 var(--fonte-ui); text-align: left; }
+button.mp-stock__main { cursor: pointer; }
+@media (hover: hover) { button.mp-stock__main:hover { background: rgba(var(--hover-rgb), 0.8); } }
+.mp-stock__thumb { flex: none; display: grid; place-items: center; width: 34px; height: 34px; }
+.mp-stock__thumb .mp-face { width: 34px; height: 34px; font-size: 0.85rem; }
+.mp-stock__thumb .mp-thumb { max-width: 100%; max-height: 100%; }
+.mp-stock__text { display: grid; flex: 1; gap: 0.1rem; min-width: 0; overflow-wrap: anywhere; }
+.mp-stock__text strong { font-size: 0.95rem; }
+.mp-stock__text small, .mp-stock__time { color: var(--nevoa-2); font-size: 0.8rem; }
+.mp-stock__items { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 3; }
+.mp-stock__items b { color: var(--nevoa-2); font-weight: 600; }
+.mp-stock__time { flex: none; width: 2.6rem; font-variant-numeric: tabular-nums; }
+.mp-stock mark { border-radius: 3px; background: rgba(var(--ambar-rgb), 0.35); color: inherit; }
 .mp-slots { display: grid; grid-template-columns: repeat(var(--cols), 0.5rem); align-content: center; justify-content: center; gap: 2px; }
 .mp-slots i { height: 0.5rem; border: 1px solid var(--linha-forte); border-radius: 2px; background: rgba(var(--mare-rgb), 0.18); }
 
@@ -4570,6 +4600,7 @@ a.mp-ready { text-decoration: none; }
 .mp-roll__total { flex: none; min-width: 2rem; font: 800 1.5rem/1 var(--fonte-titulo); text-align: center; color: var(--ambar-claro); }
 .mp-roll__text { display: grid; min-width: 0; overflow-wrap: anywhere; }
 .mp-roll__text small { color: var(--nevoa-2); }
+.mp-roll--bag .mp-roll__total { min-width: 0; }
 .mp-roll--crit { border-color: var(--ambar); }
 .mp-roll--falha { border-color: var(--erro); }
 .mp-roll--falha .mp-roll__total { color: var(--erro); }
@@ -4579,7 +4610,7 @@ a.mp-ready { text-decoration: none; }
 /* O painel do ícone aberto. No celular ele é uma gaveta entre o mapa e os ícones */
 .mp-side { grid-area: side; display: none; min-width: 0; flex-direction: column; border-top: 1px solid var(--linha); border-radius: 16px 16px 0 0; background: var(--casco); }
 .mp-editor.is-open .mp-side { display: flex; height: 44vh; height: 44dvh; }
-.mp-editor.is-open:is([data-main="lib"], [data-main="people"], [data-main="build"]) .mp-side { height: min(54vh, 100vh - 330px); height: min(54dvh, 100dvh - 330px); } /* a gaveta fecha ao escolher: pode tomar mais do mapa */
+.mp-editor.is-open:is([data-main="lib"], [data-main="people"], [data-main="build"], [data-main="where"], [data-main="moves"], [data-main="own"]) .mp-side { height: min(54vh, 100vh - 330px); height: min(54dvh, 100dvh - 330px); } /* a gaveta fecha ao escolher: pode tomar mais do mapa */
 .mp-side__grip { flex: none; display: grid; place-items: center; height: 24px; padding: 0; border: 0; background: none; cursor: pointer; }
 .mp-side__grip::before { content: ""; width: 44px; height: 5px; border-radius: 3px; background: var(--linha-forte); }
 .mp-side__title { flex: none; margin: 0; padding: 0 0.85rem; font-size: 1.25rem; }

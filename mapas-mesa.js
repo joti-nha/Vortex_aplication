@@ -18,6 +18,7 @@
   const B = window.VORTEX_MAPAS_BANCO;
   const K = window.VORTEX_MAPAS.kit;
   const ROWS = 45000; // caracteres que as regras do banco aceitam nas linhas de um andar
+  const RECENT = 60; // quantas linhas de rolls chegam de cada vez: rolagens e histórico dos inventários
 
   /* ---------- 1. DA CENA PARA O BANCO ---------- */
   const SETTINGS = ['name', 'dark', 'back', 'grid', 'layers', 'groups', 'blocks', 'shown', 'play', 'fog', 'sources', 'credit'];
@@ -98,7 +99,7 @@
     const full = scene.floors.map((f) => tooFull(f, place)).find(Boolean);
     if (full) throw K.fail(full);
     scene.shown = K.mainFloor(scene).id;
-    scene.items.forEach((it) => { delete it.by; }); // tudo passa a ser de quem mestra
+    scene.items.forEach((it) => { delete it.by; if (it.bag) delete it.bag.log; }); // tudo passa a ser de quem mestra, e o que já trocou de mãos noutra mesa não conta aqui
     let code = '';
     do { code = Array.from({ length: 6 }, () => ctx.CODE_ALPHABET[Math.floor(Math.random() * ctx.CODE_ALPHABET.length)]).join(''); } while (await bank.store.get('mapTables/' + code));
     const { owner } = await bank.account();
@@ -134,6 +135,12 @@
     const quit = (text) => { const open = Boolean(ed); drop(); if (!where.alive()) return; if (open) ctx.fullScreen(false); where.message(text); };
     const onFail = (err) => quit(K.friendly(err));
     const isGm = () => (where.gm === undefined ? live.table.owner === live.me : where.gm);
+    const camp = Boolean(where.editor && where.editor.camp);
+    function deliver() { // chegaram rolagens, que na campanha são as dela, e linhas do histórico dos inventários, que só quem mestra vê
+      if (!ed || !live.rolls) return;
+      if (!camp) ed.rolls(live.rolls.filter((r) => r.flag !== 'bag'));
+      if (isGm()) ed.moves(live.rolls.filter((r) => r.flag === 'bag'), live.rolls.length === RECENT);
+    }
     // Lê um documento de andar. O que não mudou continua sendo o mesmo objeto, para não redesenhar o andar
     const read = new Map(); // id: { rows, grid, props, items }
     const openFloor = (d) => {
@@ -205,10 +212,12 @@
         kind: 'table', id: code, gm, scene, me: gm ? live.table.owner : live.me, persist,
         refuse: (ops) => ops.filter((op) => op.t === 'floor' && op.after).map((op) => tooFull(op.after, place)).find(Boolean),
         roll: (r, who) => store.set(base + '/rolls/' + B.newId(), { by: ctx.profile().name || 'Alguém', who: who || '', label: r.label, detail: r.detail, total: r.total, flag: r.flag || '', at: Date.now() }),
-        // Direto no que está gravado, fora do desfazer: o que várias pessoas mudam ao mesmo tempo, como um recipiente
+        // Direto no que está gravado, fora do desfazer: o que várias pessoas mudam ao mesmo tempo, como um inventário
         live: {
-          base, store, owner: live.table.owner, at: () => place.at, raw: rawItem, change: (id, fn) => store.change(base + '/items/' + id, fn), part: (id) => store.part(base + '/items/' + id),
+          base, store, owner: live.table.owner, at: () => place.at, raw: rawItem, change: (id, fn) => store.change(base + '/items/' + id, fn), part: (id) => store.part(base + '/items/' + id), together: store.together,
           secret: (it) => isSecret(it, live.table.layers),
+          note: () => store.part(base + '/rolls/' + B.newId()), // uma linha nova do histórico dos inventários
+          older: (last) => store.list(base + '/rolls', { order: ['at', 'desc'], after: [last.at, last.id], limit: RECENT }), // e as que vêm antes de uma delas, com as rolagens no meio
           fog: { // a memória da névoa (mapas-nevoa.js)
             watch: (cb) => store.watchList(base + '/fog', null, cb, K.report), change: (id, fn) => store.change(base + '/fog/' + id, fn),
             batch: (list) => store.batch(list.map(({ id, data }) => ({ path: base + '/fog/' + id, data })))
@@ -217,7 +226,7 @@
         },
         close: stop
       }, where.editor));
-      if (live.rolls && ed.rolls) ed.rolls(live.rolls);
+      deliver();
       if (where.opened) where.opened(ed, scene, gm);
     };
     function hear() { // o que está no perfil de quem mestra
@@ -238,8 +247,7 @@
       store.watchList(base + '/floors', null, (list) => { live.floors = list.map(openFloor).sort((a, b) => a.order - b.order); sync(); }, onFail),
       store.watchList(base + '/items', null, (list) => { live.items = list; sync(); }, onFail)
     );
-    // na campanha as rolagens são as dela
-    if (!where.editor || !where.editor.camp) stops.push(store.watchList(base + '/rolls', { order: ['at', 'desc'], limit: 30 }, (list) => { live.rolls = list; if (ed) ed.rolls(list); }, onFail));
+    if (!camp || where.gm) stops.push(store.watchList(base + '/rolls', { order: ['at', 'desc'], limit: RECENT }, (list) => { live.rolls = list; deliver(); }, onFail));
     return { destroy: drop, ed: () => ed };
   }
 

@@ -10,7 +10,7 @@
    mapTables/{código da mesa}             ajustes da mesa; dentro dela:
      floors/{id}   piso, parede e móveis de um andar, num documento só
      items/{id}    o que se mexe (token, porta, luz, recipiente, item no chão), desenhos e o que os jogadores puseram
-     rolls/{id}    rolagens
+     rolls/{id}    rolagens e, com flag 'bag', o histórico dos inventários (mapas-inventarios.js)
      signals/{id}  o que um mostra aos outros na hora: apontar, régua, vista e traço
    mapPacks/{id} + /assets/{id}           packs; public = aparece para todos. Com postedAt é um mapa publicado: a id é a do mapa
                                             no perfil de quem publicou, e o conteúdo dele fica em assets/map
@@ -32,7 +32,14 @@
      Gravação de batch(): { path, data, merge }. data null apaga o documento; merge troca só os campos dados, e o campo que
      vem undefined some.
      change(path, fn) parte do que está gravado agora: fn(documento ou null) devolve a gravação { data, merge }, ou nada para
-     deixar como está. part(path) é o mesmo dentro da troca de uma ficha (db.changeSheet, no app.js). */
+     deixar como está. part(path) é um documento dentro de uma troca maior, { read(t), write(t, gravação) }: a de uma ficha
+     (db.changeSheet, no app.js) ou a de together(partes, fn), em que fn([o que está em cada uma]) devolve [a gravação de cada uma]
+     e ou tudo muda, ou nada. */
+  // Várias partes como uma só. No Firestore há uma transação (t); neste aparelho a leitura responde na hora
+  const joined = (parts) => ({
+    read: (t) => (t ? Promise.all(parts.map((p) => p.read(t))) : parts.map((p) => p.read())),
+    write: (t, all) => (t ? parts.forEach((p, i) => p.write(t, all[i])) : Promise.all(parts.map((p, i) => p.write(null, all[i]))))
+  });
   function cloudStore(fs) {
     const query = (path, opts) => {
       let q = fs.collection(path);
@@ -71,6 +78,7 @@
       },
       part,
       change: (path, fn) => fs.runTransaction(async (t) => { const p = part(path); p.write(t, fn(await p.read(t))); }),
+      together: (parts, fn) => fs.runTransaction(async (t) => { const all = joined(parts); all.write(t, fn(await all.read(t))); }),
       watch: (path, cb, fail) => fs.doc(path).onSnapshot((s) => {
         if (!s.exists && s.metadata.fromCache) return; // ainda não chegou do servidor
         cb(s.exists ? toDoc(s) : null);
@@ -111,7 +119,8 @@
       get: async (path) => read(path),
       list: async (path, opts) => list(path, opts),
       async batch(writes) { writes.forEach((w) => write(w.path, w.data && w.merge ? Object.assign({}, read(w.path), w.data) : w.data)); notify(writes.map((w) => w.path)); },
-      part: (path) => ({ read: () => read(path), write: (t, w) => { if (w) store.batch([Object.assign({ path }, w)]); } }),
+      part: (path) => ({ read: () => read(path), write: (t, w) => (w ? store.batch([Object.assign({ path }, w)]) : null) }),
+      async together(parts, fn) { const all = joined(parts); await all.write(null, fn(all.read())); },
       async change(path, fn) { const w = fn(read(path)); if (w) await store.batch([Object.assign({ path }, w)]); },
       set: (path, data) => store.batch([{ path, data }]),
       merge: (path, data) => store.batch([{ path, data, merge: true }]),
@@ -389,5 +398,5 @@
   SEED_PACKS.forEach((p) => { p.seed = true; p.author = 'Vortex'; p.assets.forEach((a, i) => { a.id = p.id + '-' + i; }); });
   const seedOf = (id) => SEED_PACKS.find((p) => p.id === id) || null;
 
-  window.VORTEX_MAPAS_BANCO = { cloudStore, localStore, createBank, shrinkImage, newId, clone, POSTS, TEAM, CATEGORIES, NICHES, SEED_PACKS };
+  window.VORTEX_MAPAS_BANCO = { cloudStore, localStore, joined, createBank, shrinkImage, newId, clone, POSTS, TEAM, CATEGORIES, NICHES, SEED_PACKS };
 })();

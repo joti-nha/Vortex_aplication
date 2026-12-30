@@ -17,10 +17,12 @@
 
   const CUTS = [0, 4, 2, 8, 3, 6, 5, 7]; // em quantos pedaços fica o arco de cada time: ele não depende só da cor
   const LAYERS = { Vida: 'pv', PV: 'pv', Escudo: 'escudo', Blindagem: 'blindagem' }; // a barra de um token solto: a camada na arena
-  const OWN = ['attrs', 'skills', 'bars', 'note', 'tags']; // o que um token deixa de guardar quando os números vêm da arena
+  const OWN = ['attrs', 'skills', 'bars', 'note', 'tags', 'bag']; // o que um token deixa de guardar quando os números e os itens vêm da arena
   const STALLS = { shop: ['Loja', 'balcao'], vault: ['Armazém', 'cofre'], loot: ['Saque', 'bau'] }; // o que uma peça abre: o nome e a peça que entra no mapa
   // Quem é o token na campanha: 'chr:ID', 'foe:ID' ou ''
   const keyOf = (it) => (it.k !== 'token' ? '' : it.foe ? 'foe:' + it.foe : it.char ? 'chr:' + it.char : '');
+  // A ficha de uma criatura com os itens que o token dela guardava
+  const carrying = (values, bag) => Object.assign({}, values, { ficha: Object.assign({}, (values || {}).ficha, { inventory: bag.items.map((x) => Object.assign({ slot: '' }, ctx.items.open(x))) }) });
   const listed = (names, most) => { const some = names.slice(0, most); const left = names.length - some.length; return left ? some.join(', ') + ' e mais ' + left : some.join(', ').replace(/, ([^,]*)$/, ' e $1'); };
 
   /* ---------- 1. QUEM ESTÁ NO MAPA ----------
@@ -43,7 +45,7 @@
       if (seen.has(it)) return seen.get(it);
       const layers = layersOf(p);
       const rec = {
-        sheet: p.sheet, name: it.mask ? it.name : p.name, species: p.species, face: p.img, img: it.foe && it.img ? '' : p.img, layers, bars: K.barsOf(layers), def: p.def, note: p.note, move: p.move, body: p.body, gear: p.gear, tests: p.tests,
+        sheet: p.sheet, name: it.mask ? it.name : p.name, species: p.species, face: p.img, img: it.foe && it.img ? '' : p.img, layers, bars: K.barsOf(layers), def: p.def, note: p.note, move: p.move, body: p.body, gear: p.gear, items: p.items, tests: p.tests,
         state: K.STATE[p.state], down: Boolean(p.state), tags: p.tags, marks: p.tags.map((t) => K.shortOf(t.n)), turn: p.turn,
         color: p.team && p.team.color, cuts: p.team ? CUTS[p.team.at % CUTS.length] : undefined, says: p.team ? 'Time ' + p.team.name : 'Fora do combate',
         side: p.team ? p.team.id : '' // sem time, não é inimigo nem aliado de ninguém
@@ -101,24 +103,32 @@
       const foe = it.foe && C.foe(it.foe);
       if (foe && !onMap().has('foe:' + it.foe)) return null;
       if (!it.hidden && (foe || it.creature)) return join(it, foe);
-      return it.foe ? K.loosened(it, who(it)) : null;
+      return it.foe ? leaving(it) : null;
     }
+    // Como fica o token de quem sai da arena: com os números de lá e os itens, se eles não ficaram com o corpo
+    const leaving = (it) => K.loosened(it, /^loot:/.test(opens(it)) ? Object.assign({}, who(it), { items: [] }) : who(it));
     // Esconder tira da arena quem ainda não está na ordem do combate, e mostrar põe. É a mesma mudança, para desfazer de uma vez
     function adjust(op) {
       const { before: a, after: b } = op;
       if (!C.gm || op.t !== 'item' || !a || !b || !b.creature || b.k !== 'token' || Boolean(a.hidden) === Boolean(b.hidden)) return op;
       const turn = C.turn();
       const fights = turn && turn.list.some((x) => x.id === keyOf(b));
-      const more = !b.hidden ? !b.foe && join(b) : b.foe && !fights && C.foe(b.foe) && K.loosened(b, who(a));
+      const more = !b.hidden ? !b.foe && join(b) : b.foe && !fights && C.foe(b.foe) && leaving(a);
       return more ? Object.assign({}, op, { after: Object.assign({}, b, more) }) : op;
     }
-    async function enter(it) {
-      const doc = gone.get(it.foe);
-      if (doc) { gone.delete(it.foe); await C.addFoe(it.foe, () => Object.assign(doc, { map: code() })); return; }
+    const listOf = (bag) => ((bag || {}).items || []).map((x) => [x.uid, x.qty || 1]).join();
+    async function enter(it, held) { // held: o que o token guardava até agora
+      const back = gone.get(it.foe);
+      if (back) { // voltou por um desfazer. Se alguém mexeu nos itens enquanto eles estavam no token, valem os do token
+        gone.delete(it.foe);
+        const { doc, bag } = back;
+        await C.addFoe(it.foe, () => Object.assign({}, doc, { map: code() }, held && listOf(held) !== listOf(bag) && { values: carrying(doc.values, held) }));
+        return;
+      }
       const { e, name, cur, was } = arriving.get(it.foe);
       arriving.delete(it.foe);
       const found = e || await C.entry(it.creature);
-      if (found) { await C.addFoe(it.foe, () => Object.assign(C.foeFrom(Object.assign({}, found, { name })), { cur, map: code() })); return; }
+      if (found) { await C.addFoe(it.foe, () => Object.assign(C.foeFrom(Object.assign({}, found, { name }, was.bag && { values: carrying(found.values, was.bag) })), { cur, map: code() })); return; }
       const now = ed() && ed().scene().items.find((q) => q.id === it.id);
       if (now && now.foe === it.foe) ed().change([now], Object.assign({ foe: undefined }, was));
       throw K.fail(it.name + ' não está mais no Bestiário: o token ficou fora da arena, com os próprios números.');
@@ -133,8 +143,8 @@
         if (has && had !== has) { left.delete(now.foe); run(C.leaveLoot)(has, code()); }
         const [was, is] = [before && before.foe, now && now.foe];
         if (was === is) return;
-        if (was && !here.has(was) && C.foe(was)) { gone.set(was, C.foe(was)); run(C.removeFoe)(was); }
-        if (is && C.foe(is)) run(C.markFoe)(is, code()); else if (gone.has(is) || arriving.has(is)) run(enter)(now); // desfazer não põe na arena quem já tinha saído dela
+        if (was && !here.has(was) && C.foe(was)) { gone.set(was, { doc: C.foe(was), bag: now && now.bag }); run(C.removeFoe)(was); }
+        if (is && C.foe(is)) run(C.markFoe)(is, code()); else if (gone.has(is) || arriving.has(is)) run(enter)(now, before && before.bag); // desfazer não põe na arena quem já tinha saído dela
       });
     }
 
@@ -192,13 +202,16 @@
     }
 
     const cast = {
-      id: C.id, gm: C.gm, keyOf, who, bump, hurt, fresh, adjust, after, moved, missing, touch, aside, opens, stallForm, otherMaps, send,
+      id: C.id, gm: C.gm, keyOf, who, bump, hurt, fresh, leaving, adjust, after, moved, missing, touch, aside, opens, stallForm, otherMaps, send,
+      entry: C.entry, foePart: C.foePart, stocks: C.stocks, // o que os inventários usam (mapas-inventarios.js e mapas-rastreio.js)
+      goTo: null, // abre outro mapa da campanha numa peça dele, (código, id), só para quem mestra (openCampaign)
       rename: (it, name) => run(C.renameFoe)(it.foe, name), // o nome que todos leem na arena
       turn: C.turn,
       people: C.people, aim: C.aim, zone: C.zone, paces: C.paces, walked: C.walked, redraw: C.redraw, // o que o Assistente de combate usa (mapas-assistente.js)
       mapName: (id) => (otherMaps().find((m) => m[0] === id) || [])[1] || '',
       self: () => (C.gm ? 'Mestre' : (C.people().get('chr:' + C.playing()) || {}).name), // como os outros veem quem está aqui
       stallMark: (ref) => C.stall(ref).mark,
+      stallSays: callOf,
       openStall: C.openStall,
       // Quem joga pode ter de esperar a vez para andar
       halted: () => { const turn = C.turn(); return turn && !turn.mine ? 'Espere a sua vez para andar.' : ''; },
@@ -223,7 +236,7 @@
         if (!C.gm || it.k !== 'token') return [];
         if (!p) return [it.creature && it.hidden && h('p', 'block__hint', 'Escondido, ele fica fora da arena. Entra nela quando você mostrar.'), it.creature && !it.hidden && K.row(primary('Pôr na arena', () => cast.joinAll([it]))), ...stallForm(it)].filter(Boolean);
         const team = p.team && K.field('Time', K.select(C.teams().map((t) => [t.id, t.name]), p.team.id, (v) => run(C.setTeam)(p.id, v)));
-        return [team, ...stallForm(it), it.foe && K.row(ghost('Tirar da arena', () => { aside.add(it.id); ed().change([it], K.loosened(it, who(it))); }))].filter(Boolean);
+        return [team, ...stallForm(it), it.foe && K.row(ghost('Tirar da arena', () => { aside.add(it.id); ed().change([it], leaving(it)); }))].filter(Boolean);
       },
       destroy() { if (unwatch) unwatch(); late.forEach((l, id) => { if (l.timer) flush(id, l); }); }
     };
@@ -500,6 +513,7 @@
     let turn = 0;
     let shelf = null; // a janela Mapas da campanha
     const cast = createCast(C, () => ed, () => code);
+    if (C.gm) cast.goTo = (map, piece) => act({ map, piece });
     let top = null;
 
     function wanted() {
@@ -551,7 +565,7 @@
           ed = now;
           ed.rolls(C.rolls());
           top.draw();
-          if (job) { const todo = job; job = null; act(todo); }
+          if (job) { const todo = job; job = null; run(act)(todo); }
         }
       });
     }
@@ -559,11 +573,12 @@
       if (todo.map) {
         look = todo.map === C.now().map ? '' : todo.map;
         choose();
-        if (!todo.show) return;
+        if (!todo.show && !todo.piece) return;
       }
       if (!ed) { job = todo; return; }
       if (todo.fight) ed.open('fight');
       if (todo.show) top.show(todo.show);
+      if (todo.piece) ed.show(todo.piece);
       if (todo.place) carry(K.search.creatureItem(todo.place));
       if (todo.stall) {
         if (top.find(todo.stall)) { top.show(todo.stall); return; }
