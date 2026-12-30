@@ -3042,13 +3042,14 @@ const FIREBASE_CONFIG = {
     from: (e) => invEntryFrom(e),
     pack(x) {
       if (!x.kind) return { id: x.id, uid: x.uid, qty: x.qty || 1 };
+      x = armorNow(x);
       const own = x.id && BUILTINS.find((e) => e.id === x.id);
       const plainOf = (y) => inOrder(Object.assign({}, y, { uid: 0, qty: 0, slot: 0, src: 0, slots: normSlots(y.slots), thumb: y.thumb || '' }));
       if (own && plainOf(x) === plainOf(invEntryFrom(own))) return { id: x.id, uid: x.uid, qty: x.qty || 1 };
       return Object.assign(deep(x), { slot: '' });
     },
     open(x, name) { // name: o que mostrar se ele não for do catálogo
-      if (x.kind) return x;
+      if (x.kind) return armorNow(x);
       const own = BUILTINS.find((e) => e.id === x.id);
       return Object.assign(own ? invEntryFrom(own) : { id: x.id, kind: 'item-geral', name: name || 'Item que saiu do catálogo', values: {}, bonus: {}, slots: normSlots(null), slot: '' }, { uid: x.uid, qty: x.qty || 1 });
     },
@@ -3201,11 +3202,22 @@ const FIREBASE_CONFIG = {
     return set.has(id);
   }
 
+  /* A tabela de Defesa das armaduras subiu 2 pontos. Fichas, lojas, saques, armazéns, mapas e o banco guardam uma cópia do item: a que é de antes, com
+     o número que a tabela antiga dava, passa para o de agora ao ser lida. Um número próprio, escrito na Oficina, fica como está */
+  function armorNow(e) {
+    if (!e || e.kind !== 'armadura' || (e.values || {}).tabela) return e;
+    const v = Object.assign({}, e.values, { tabela: ITEM_DATA.armaduraTabela });
+    const type = findType(findCategory(e.kind), e.typeId);
+    const now = type && type.defesaPorRaridade[v.raridade];
+    if (now && num(v.armadura) === num(now) - 2) v.armadura = now;
+    return Object.assign({}, e, { values: v });
+  }
+
   /* Catálogo oficial (items.js) + o que as pessoas salvaram no banco */
   function decorate(e) {
     const cat = findCategory(e.kind);
     const type = findType(cat, e.typeId);
-    return Object.assign({ image: '', thumb: '', bonus: {}, slots: null, values: {}, typeId: '' }, e, {
+    return Object.assign({ image: '', thumb: '', bonus: {}, slots: null, values: {}, typeId: '' }, armorNow(e), {
       kindTitle: cat ? cat.title : (e.kindTitle || e.kind),
       typeTitle: type ? type.title : (e.typeTitle || '')
     });
@@ -3589,6 +3601,7 @@ const FIREBASE_CONFIG = {
   };
   const FACT_HI = { defesa: 1, arma: 1, dano: 1, armadura: 1, raridade: 1 };
   function entryFacts(e, seen, bonusNote) {
+    e = armorNow(e);
     const cat = findCategory(e.kind);
     const v = e.values || {};
     seen = seen || new Set(['nome', 'lore']);
@@ -7644,7 +7657,7 @@ const FIREBASE_CONFIG = {
       if (q.estilo) styled[q.id] = true;
       return q;
     });
-    s.inventory = (Array.isArray(r.inventory) ? r.inventory : []).map((i) => Object.assign({ qty: 1, slot: '', values: {}, bonus: {} }, i, { uid: i.uid || uid(), slots: normSlots(i.slots) }));
+    s.inventory = (Array.isArray(r.inventory) ? r.inventory : []).map((i) => Object.assign({ qty: 1, slot: '', values: {}, bonus: {} }, armorNow(i), { uid: i.uid || uid(), slots: normSlots(i.slots) }));
     // mochilas antigas viram uma das três novas: as de espaços pelo tamanho, as de "+X a cada 3" pelo X, as de % pela %
     s.inventory = s.inventory.map((i) => {
       const v = i.values || {};
@@ -7677,7 +7690,7 @@ const FIREBASE_CONFIG = {
     // Simbionte: catálogo de assimilações (tudo que já passou pelo inventário) e presets
     const as = r.assim && typeof r.assim === 'object' ? r.assim : {};
     s.assim = {
-      cat: Array.isArray(as.cat) ? as.cat.filter((x) => x && x.name) : [],
+      cat: Array.isArray(as.cat) ? as.cat.filter((x) => x && x.name).map(armorNow) : [],
       presets: Array.isArray(as.presets) ? as.presets.filter((p) => p && Array.isArray(p.keys)).map((p) => ({ name: String(p.name || 'Preset'), keys: p.keys.filter((k) => typeof k === 'string') })) : []
     };
     s.v = 2;
@@ -9963,9 +9976,11 @@ const FIREBASE_CONFIG = {
           list.length ? tecRows(list) : h('p', 'empty', 'Nada neste catálogo ainda.')));
       });
     }
-    const imps = (window.VORTEX_REGRAS || {}).tecnoImplementos || [];
-    if (imps.length) out.push(h('details', 'tec__std', h('summary', 'pw-sub__title', 'Implementos padrão (todo tecnomante conhece)'),
-      h('ul', 'tec__imps', ...imps.map((x) => h('li', '', h('strong', '', x[0] + ' (' + x[1] + '): '), x[2])))));
+    // o que vale para os três tipos, das mesmas tabelas do capítulo Habilidades
+    const R = window.VORTEX_REGRAS || {};
+    [['Bases de uma operação (todo tecnomante usa)', R.tecnoBases], ['Implementos padrão (todo tecnomante conhece)', R.tecnoImplementos]].forEach(([title, rows]) => {
+      if (rows && rows.length) out.push(h('details', 'tec__std', h('summary', 'pw-sub__title', title), h('ul', 'tec__imps', ...rows.map((x) => h('li', '', h('strong', '', x[0] + ' (' + x[1] + '): '), x[2])))));
+    });
     $('#tec-body').replaceChildren(...out);
   }
 
@@ -11324,7 +11339,7 @@ const FIREBASE_CONFIG = {
           null),
         g.notes.length ? h('ul', 'armory__notes', ...g.notes.map((n) => h('li', '', n))) : null].filter(Boolean));
     } else if (w.kind === 'armadura') {
-      stats.append(stat('Defesa', w.values.armadura), stat('Penalidade', num(w.values.penalidade) ? '–' + Math.abs(num(w.values.penalidade)) : 'nenhuma'),
+      stats.append(stat('Defesa', armorNow(w).values.armadura), stat('Penalidade', num(w.values.penalidade) ? '–' + Math.abs(num(w.values.penalidade)) : 'nenhuma'),
         stat('Carga', fmtNum(parseCarga(w.values.carga))), stat('Núcleo', w.values.nucleo === 'Sim' ? '+' + num(w.values.capacidade) : 'não'));
     } else {
       stats.append(stat('Dano', w.values.dano), stat('Empunhadura', w.values.empunhadura), stat('Carga', fmtNum(parseCarga(w.values.carga))));
