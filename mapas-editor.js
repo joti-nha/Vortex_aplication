@@ -6,7 +6,8 @@
 
    No PC: os ícones principais à esquerda, o mapa no meio e o painel à direita. O painel mostra
    tudo o que o ícone escolhido faz, e só isso. No celular os ícones ficam embaixo e o painel é
-   uma gaveta; com ela fechada, uma barra em cima do mapa resume o que está na mão.
+   uma gaveta; com ela fechada, uma barra em cima do mapa resume o que está na mão. Nos dois, um
+   clique ou um toque num token ou num objeto mostra um menu em cima dele (mapas-flutuantes.js).
    Índice: 1 Ícones e ferramentas · 2 Estado · 3 Vista e desenho · 4 Portas · 5 Carimbo
            6 Mouse e toque · 7 Teclado · 8 Tela · 9 Barra do celular e menu · 10 Peças, lugares e busca rápida
            11 Painéis · 12 Ações do mapa · 13 Ligações
@@ -106,6 +107,7 @@
   ];
   const STEPS = [0.03125, 0.0625, 0.09375, 0.125, 0.1875, 0.25, 0.375, 0.5, 0.75, 1, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10, 12, 14, 18]; // degraus do zoom: pixels da tela para cada pixel do desenho
   const OPTIONS = 60; // altura da barra em cima do mapa, no celular
+  const NAME = 22; // e a do nome escrito embaixo de um token
   const FOUND_FOR = 1800; // ms do anel em volta da peça achada pela busca
   const FACT_FOR = 6000; // ms da plaquinha que diz o que o lugar tocado faz no jogo
   const HOLD = 500; // ms do dedo parado numa peça até abrir as ações rápidas
@@ -254,12 +256,9 @@
       restock();
       renderHead();
       if (LIVE.includes(main)) renderPanel();
-      if (had !== selected.size || inBar !== toolsOfOne()) renderOptions();
+      if (had !== selected.size) renderOptions(); else refloat();
       draw();
     }
-    let inBar = ''; // o que a barra do celular mostra da peça escolhida: o inventário, os radares e a lanterna
-    const toolsFor = (it) => bags.tools(it).concat(senses.tools(it));
-    const toolsOfOne = () => (selected.size === 1 && !wide.matches ? toolsFor(chosen()[0]).map((x) => x.text).join() : '');
     /* O que este aparelho enxerga e ninguém gravou ainda, como atrás de uma porta que alguém abriu. Numa mesa, quem abriu grava logo e cada
        um dos outros espera um tanto, para não gravarem todos a mesma coisa; num mapa do perfil a memória só serve à prévia */
     let late = 0;
@@ -363,7 +362,7 @@
       place: (it, near) => Object.assign({}, it, { l: free(layer('cena')) ? 'cena' : near.l, z: topZ(), by: s.me }), acted() { used = performance.now(); },
       sees, name: () => (s.gm ? 'Mestre' : (s.camp && s.camp.self()) || ctx.profile().name || 'Alguém'),
       commit: (pairs) => commit(pairs.map(([before, after]) => ({ t: 'item', id: (before || after).id, before, after })), Boolean(s.live)),
-      tell(char, text) { if (signals) signals.tell('bag', { to: char, text }); }
+      tell(char, text) { if (signals) signals.tell('bag', { to: char, text }); }, pop
     });
     // O painel Inventários, no mapas-rastreio.js
     const tracker = K.createTracker({ gm: s.gm, live: s.live, camp: s.camp, links, bags, scene: () => scene, choose: (id) => choose(id, true), floating: (node) => announce(node), floorName: (id) => (scene.floors.length > 1 ? floorTitle(floorBy(id)) : '') });
@@ -518,8 +517,9 @@
       if (next) setZoom(next, px === undefined ? canvas.clientWidth / 2 : px, py === undefined ? canvas.clientHeight / 2 : py);
     }
     // Pixels livres em volta do que se enquadra. As alças de um bloco precisam de lugar, longe dos botões de zoom e de andar
+    const lid = () => (s.camp ? s.camp.top.node.offsetHeight : 0); // a ordem do combate, em cima do mapa
     function margins() {
-      const top = (wide.matches || options.hidden || box.classList.contains('is-open') ? 0 : OPTIONS) + (s.camp ? s.camp.top.node.offsetHeight : 0); // a barra do celular e a ordem do combate não podem cobrir o mapa
+      const top = (wide.matches || options.hidden || box.classList.contains('is-open') ? 0 : OPTIONS) + lid(); // ela e a barra do celular não podem cobrir o mapa
       return main === 'size' ? { l: 30, t: top + 30, r: 30 + levels.node.offsetWidth, b: 30 + zoom.offsetHeight } : { l: 6, t: top + 6, r: 6 + vis.beside(), b: 6 };
     }
     function edges() { return Object.assign(margins(), { b: zoom.offsetHeight + 12 }); } // o que os botões cobrem de cada lado do mapa
@@ -553,6 +553,14 @@
     const handles = K.createHandles({ // girar, aumentar e esticar uma peça, no mapas-alcas.js
       view: () => view, loose, label, open() { const e = edges(); return Object.assign(e, { r: canvas.clientWidth - e.r, b: canvas.clientHeight - e.b }); }
     });
+    // O lugar que uma peça toma no mapa, em pixels: { l, t, r, b }, com as alças em volta e o nome embaixo, e o meio dela, x e y. null se ela não aparece na tela
+    function onScreen(id) {
+      const it = lift.get(id) || itemNow({ id });
+      if (!it || !stack().some((f) => f.id === it.f) || !sees(it)) return null;
+      const q = handles.extent(it, tool === 'select' && selected.size === 1 && selected.has(id));
+      if (it.k === 'token') q.b += NAME;
+      return q.r > 0 && q.b > 0 && q.l < canvas.clientWidth && q.t < canvas.clientHeight ? q : null;
+    }
     const css = (name, fallback) => getComputedStyle(canvas).getPropertyValue(name).trim() || fallback;
 
     function setMotion(on) { K.motion.set(on); draw(); }
@@ -659,6 +667,8 @@
       if (signals) signals.place(view, w, hh);
       blips.place(view, eyes(), floor().order);
       if (fact) placeFact(w, hh);
+      if (stairs.aiming() || assist.follows() || assist.placing()) floats.clear(); // quem mira precisa ver o mapa
+      floats.place();
     }
     // Um ponto da régua: o token que a pessoa vê ali ou o chão da casa. null se ela não conhece o lugar. order: a altura em que ele está
     function footAt(p, order) {
@@ -1109,6 +1119,7 @@
       const p = toCell(sp.x, sp.y);
       const cell = cellAt(p);
       hover = p;
+      if (tool !== 'select' && tool !== 'pan') floats.close();
       if (ev.button === 1 || ev.button === 2 || space || tool === 'pan') {
         gesture = { type: 'pan', last: sp, still: true, menu: ev.button === 2 };
         if (signals && !ev.button) whenHeld(ev, sp, () => signals.ping(p));
@@ -1388,6 +1399,9 @@
       if (ev.type === 'pointercancel') { cancelGesture(); return; }
       const p = toCell(screenPoint(ev).x, screenPoint(ev).y);
       const at = cellAt(p);
+      const still = g.still || (g.type === 'box' ? Math.hypot(p.x - g.a.x, p.y - g.a.y) * view.s < 4 : ['move', 'handle'].includes(g.type) && !lift.size);
+      const shut = still ? floats.from() : ''; // um toque no mapa fecha a janela presa a uma peça, e esta é a peça
+      if (shut) floats.close();
       if (g.type === 'paint' || g.type === 'room') { if (g.rows) finishPaint(g.rows, at); } else if (g.type === 'fill') run(pour)(at);
       else if (g.type === 'pile') run(storeys.finish)(g);
       else if (g.type === 'zone') run(vis.finish)(g);
@@ -1401,20 +1415,20 @@
           const under = g.type === 'handle' && !s.gm && usableAt(p, 0);
           const next = pick(p, false, 0);
           if (g.type === 'move' || (twice(it) && M.hits(it, p.x, p.y, 0))) tapItem(it);
-          else if (under) useIt(under);
+          else if (under) { if (under.id !== shut) useIt(under); }
           else if (g.handle === 'rot') turnSelected(1, false);
           else if (next && next.id !== it.id) { selected = new Set([next.id]); tapItem(next); showSelected(); }
         } else if (g.spot && !g.spot.ok) { lift.clear(); ctx.toast('A porta precisa de uma parede.'); } else land(g.items || [g.item], g.spot && g.spot.rows && [floorOp(floorBy(g.spot.f), { rows: g.spot.rows })]);
       } else if (g.type === 'pan' && g.still && g.menu) openMenu(screenPoint(ev), p);
       else if (g.type === 'pan' && g.still && g.block) blocks.tap(at);
       else if (g.type === 'pan' && g.still && g.spot) run(stairs.aiming() ? stairs.tap : assist.tap)(p, tokenAt(p, ev.pointerType === 'mouse' ? 4 : FINGER));
-      else if (g.type === 'pan' && g.still && g.use) { const it = itemNow(g.use); if (it) useIt(it); }
+      else if (g.type === 'pan' && g.still && g.use) { const it = itemNow(g.use); if (it && it.id !== shut) useIt(it); }
       else if (g.type === 'pan' && g.still && g.tap) {
         if (selected.size) { selected = new Set(); showSelected(); }
-        showFact(p);
+        if (!shut) showFact(p);
       } else if (g.type === 'box') {
         showSelected();
-        if (!selected.size && Math.hypot(p.x - g.a.x, p.y - g.a.y) * view.s < 4) showFact(p);
+        if (!selected.size && still && !shut) showFact(p);
       }
       if (touch) { hover = null; if (stamp && !stamp.build) stamp.at = null; }
       draw();
@@ -1423,7 +1437,8 @@
     function tapItem(it) {
       const now = twice(it) && (s.gm || it.k === 'token' || it.k === 'obj') && itemNow(it);
       const done = Boolean(now && flick(now));
-      tapped = tapped || done;
+      const shown = !done && selected.size === 1 && selected.has(it.id) && floats.show(it.id, nameOf(it), () => floatTools(it.id));
+      tapped = tapped || done || shown;
       lastTap = done ? { id: '', at: 0 } : { id: it.id, at: Date.now() };
     }
     // Conta-gotas: o que está embaixo vira a ferramenta certa, já regulada
@@ -1441,12 +1456,13 @@
     /* ---------- 7. TECLADO ---------- */
     function keydown(ev) {
       const t = ev.target;
-      if (!t.closest || document.querySelector('dialog[open]') || t.matches('textarea, input:not([type="checkbox"], [type="range"], [type="color"])')) return; // escrevendo
+      if (!t.closest || t.closest('.mp-pop') || document.querySelector('dialog[open]') || t.matches('textarea, input:not([type="checkbox"], [type="range"], [type="color"])')) return; // escrevendo
       if (!ev.ctrlKey && !ev.metaKey && t.matches('input, select')) return; // setas e letras mexem no próprio campo
       const key = ev.key.toLowerCase();
       const act = (fn) => { ev.preventDefault(); run(fn)(); };
       if (key === 'alt') { setAlt(ev, true); return; }
       if (!/^(arrow|shift)/.test(key)) rest();
+      if (!/^(tab|enter| |shift|control|alt|meta)$/.test(key)) floats.hide();
       if (ev.ctrlKey || ev.metaKey) {
         if (key === 'z') act(ev.shiftKey ? forth : back);
         else if (key === 'y') act(forth);
@@ -1461,7 +1477,7 @@
       if (key === '/') { act(() => openQuick('tudo')); return; }
       if (ev.altKey) return;
       if (key === ' ' && !t.matches('button, a')) { ev.preventDefault(); space = true; stage.classList.add('is-pan'); return; }
-      if (key === 'escape') { act(() => { if (closeMenu() || stairs.cancel() || (s.camp && s.camp.dropAim())) return; cancelGesture(); if (tool === 'block' || tool === 'shift') { setTool('size', true); return; } if (stamp || tool === 'crop' || storeys.tracing() || vis.tracing()) { release(); return; } if (!selected.size && vis.who()) { vis.back(); return; } selected = new Set(); setTool('select'); }); return; }
+      if (key === 'escape') { act(() => { if (closeMenu() || floats.close(true) || stairs.cancel() || (s.camp && s.camp.dropAim())) return; cancelGesture(); if (tool === 'block' || tool === 'shift') { setTool('size', true); return; } if (stamp || tool === 'crop' || storeys.tracing() || vis.tracing()) { release(); return; } if (!selected.size && vis.who()) { vis.back(); return; } selected = new Set(); setTool('select'); }); return; }
       if (key === 'x') { if (stamp) act(() => turnStamp(ev.shiftKey)); else if (tool === 'door') act(() => { opt.doorTurn = (opt.doorTurn + 1) % 4; draw(); }); else if (selected.size) act(() => turnSelected(ev.shiftKey ? 0 : 1, ev.shiftKey)); return; }
       if ((key === 'delete' || key === 'backspace') && selected.size) { act(removeSelected); return; }
       const arrow = { arrowleft: [-1, 0], arrowright: [1, 0], arrowup: [0, -1], arrowdown: [0, 1] }[key];
@@ -1540,6 +1556,16 @@
     const looseB = iconButton('loose', 'Movimento livre ligado. Voltar a encaixar nas casas (.)', () => setLoose(false), true); // só aparece enquanto ele está ligado
     const zoom = h('div', 'mp-zoom', looseB, quickB(), iconButton('minus', 'Afastar', () => stepZoom(-1)), iconButton('fit', 'Ver o mapa todo (0)', () => fit()), iconButton('plus', 'Aproximar', () => stepZoom(1)));
     stage.append(options, feed, levels.node, zoom);
+    const floats = K.createFloats({ // o menu em cima de uma peça e a janela do inventário dela, no mapas-flutuantes.js
+      stage, box: onScreen, free: edges, lid, focus: () => canvas.focus({ preventScroll: true }), view: () => Object.assign({ f: floorId }, view),
+      look({ x, y, s: scale, f }) { goFloor(f); Object.assign(view, { x, y, s: scale }); draw(); },
+      bring(id) { const it = itemNow({ id }); if (it && sees(it)) centerOn(it); }
+    });
+    function pop(ids, name, node, closed) { // no celular a janela toma o lugar da gaveta, que volta quando a pessoa fecha a janela
+      const had = !wide.matches && box.classList.contains('is-open');
+      if (had) showDrawer(false);
+      return floats.open(ids, name, node, (back) => { closed(); if (had && back) showDrawer(true); });
+    }
     const grip = button('', 'mp-side__grip', () => showDrawer(false));
     grip.setAttribute('aria-label', 'Fechar a gaveta');
     const combat = s.camp ? h('div', 'mp-combat') : null; // os painéis da aba Combate: quem desenha é ela
@@ -1663,6 +1689,15 @@
     /* ---------- 9. BARRA DO CELULAR E MENU ---------- */
     let menu = null; // menu de ações rápidas: { node, x, y }
     function closeMenu() { if (!menu) return false; menu.node.remove(); menu = null; return true; }
+    function showMenu(sp, nodes, beside) {
+      const node = h('div', 'mp-menu');
+      node.setAttribute('role', 'group');
+      node.setAttribute('aria-label', 'Ações rápidas');
+      menu = { node, x: sp.x, y: sp.y };
+      stage.append(node);
+      fillMenu(nodes, beside);
+      on(node, 'keydown', (e) => { const step = { ArrowDown: 1, ArrowUp: -1 }[e.key]; if (!step) return; e.preventDefault(); e.stopPropagation(); const all = menuKeys(); all[(all.indexOf(document.activeElement) + step + all.length) % all.length].focus(); });
+    }
     function fillMenu(nodes, beside) { // troca o que o menu mostra, sem passar da borda do mapa. beside: as peças que precisam continuar à vista
       if (!menu || !nodes.length) { closeMenu(); return; }
       const { node } = menu;
@@ -1718,12 +1753,10 @@
       const now = (thumb, name) => { const b = button(thumb, 'mp-mat', () => showDrawer(true)); b.append(h('span', '', name), icon('up')); b.setAttribute('aria-label', name + '. Ver as opções'); return b; };
       const again = (fn) => () => { fn(); renderOptions(); draw(); };
       const one = selected.size === 1 && chosen()[0];
-      const tools = one ? toolsFor(one) : []; // com um deles, Espelhar e Duplicar ficam no menu: a barra é estreita
-      const toolB = (x) => { const b = iconButton(x.icon, x.text, x.fn, x.on); if (x.mark) b.classList.add('mp-mark', 'mp-mark--' + x.mark); return b; };
       if (main === 'fight' && chosen().every((it) => s.camp.has(it))) return s.camp.top.summary(() => showDrawer(true));
       if (selected.size) {
-        return [h('strong', 'mp-opt', one ? nameOf(one) : ctx.plural(selected.size, 'item', 'itens')), ...tools.map(toolB), chosen().some(turns) && iconButton('rotate', 'Girar', () => turnSelected(1, false)), !tools.length && chosen().some(turns) && iconButton('flip', 'Espelhar', () => turnSelected(0, true)),
-          !tools.length && iconButton('copy', 'Duplicar', () => copies(chosen(), 1)), iconButton('trash', 'Apagar', removeSelected), ghost('Ajustar', () => { if (main !== 'fog' || !vis.keeps(chosen())) main = 'move'; showDrawer(true); })].filter(Boolean);
+        return [h('strong', 'mp-opt', one ? nameOf(one) : ctx.plural(selected.size, 'item', 'itens')), chosen().some(turns) && iconButton('rotate', 'Girar', () => turnSelected(1, false)), chosen().some(turns) && iconButton('flip', 'Espelhar', () => turnSelected(0, true)),
+          iconButton('copy', 'Duplicar', () => copies(chosen(), 1)), iconButton('trash', 'Apagar', removeSelected), ghost('Ajustar', () => { if (main !== 'fog' || !vis.keeps(chosen())) main = 'move'; showDrawer(true); })].filter(Boolean);
       }
       if (storeys.tracing()) return [h('span', 'mp-opt', storeys.hint()), ghost(tool === 'struct' ? 'Cancelar' : 'Pronto', release)];
       const kinds = toolsOf(main).filter((t) => !t.loose);
@@ -1744,7 +1777,7 @@
     }
     function renderOptions() {
       const phone = !wide.matches;
-      inBar = toolsOfOne();
+      refloat();
       const nodes = tool === 'stamp' || tool === 'crop' ? inHand() : phone && !box.classList.contains('is-open') ? summary() : [];
       options.replaceChildren(...(phone ? nodes : []));
       hand.replaceChildren(...(phone ? [] : nodes));
@@ -1753,8 +1786,31 @@
       const from = (stamp && stamp.from) || '';
       body.querySelectorAll('.mp-asset').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.id === from)));
     }
+    /* O menu que flutua em cima da peça escolhida, com um clique do botão esquerdo ou um toque nela: o inventário, os radares e a lanterna,
+       esconder e mostrar, para quem mestra, e o caminho para as ações rápidas. Só tem menu a peça que abre alguma coisa */
+    function floatTools(id) {
+      const it = itemNow({ id });
+      const tools = it ? bags.tools(it).concat(senses.tools(it)) : [];
+      if (!tools.length) return [];
+      const veil = { icon: it.hidden ? 'eyeoff' : 'eye', text: it.hidden ? 'Mostrar aos jogadores' : 'Esconder dos jogadores', on: Boolean(it.hidden), fn: () => change([it], { hidden: !it.hidden }) };
+      return tools.concat(s.gm ? veil : [], { icon: 'more', text: 'Mais ações', fn: () => openActs(id) });
+    }
+    function refloat() { // ele fecha quando a peça deixa de ser a escolhida, e acompanha o que muda nela
+      const id = floats.over();
+      if (!id) return;
+      if (K.pressed()) { K.soon(refloat); return; } // alguém está no meio de um clique
+      const it = tool === 'select' && selected.size === 1 && selected.has(id) && itemNow({ id });
+      if (it) floats.show(id, nameOf(it), () => floatTools(id)); else floats.hide();
+    }
+    function openActs(id) { // as ações rápidas ao lado da peça
+      const q = onScreen(id);
+      if (!q) return;
+      showMenu({ x: q.r + 10, y: q.t }, quickActs(id), wide.matches && chosen());
+      if (menu) Object.assign(menu, { x: menu.node.offsetLeft, y: menu.node.offsetTop }); // e a volta de um quadro é para o mesmo lugar
+    }
     // Botão direito, ou o dedo parado em cima de uma peça: as ações rápidas dela. sp: onde o menu abre, em pixels do mapa
     function openMenu(sp, p) {
+      floats.clear();
       const hit = pick(p);
       if (hit && !selected.has(hit.id)) { selected = new Set([hit.id]); tool = 'select'; main = 'move'; refresh(); }
       const ground = [
@@ -1764,14 +1820,7 @@
         clipboard.length > 0 && menuItem('Colar aqui', () => { carryItems(clipboard, { once: true, turned: true }); drop(p); }),
         !hit && ruleItem(factAt(p)[1])
       ].filter(Boolean);
-      if (!hit && !ground.length) return;
-      const node = h('div', 'mp-menu');
-      node.setAttribute('role', 'group');
-      node.setAttribute('aria-label', 'Ações rápidas');
-      menu = { node, x: sp.x, y: sp.y };
-      stage.append(node);
-      fillMenu(hit ? quickActs(hit.id) : ground);
-      on(node, 'keydown', (e) => { const step = { ArrowDown: 1, ArrowUp: -1 }[e.key]; if (!step) return; e.preventDefault(); e.stopPropagation(); const all = menuKeys(); all[(all.indexOf(document.activeElement) + step + all.length) % all.length].focus(); });
+      if (hit || ground.length) showMenu(sp, hit ? quickActs(hit.id) : ground);
     }
     const ruleItem = (does) => { const name = F.ruleIn(does); return name && menuItem('Regra: ' + name, () => { ctx.openTerm(name); }); }; // a regra do livro do que está ali
     const menuItem = (text, fn, red) => button(text, 'mp-menu__item' + (red ? ' mp-menu__item--danger' : ''), () => { closeMenu(); return fn(); });
@@ -2181,9 +2230,9 @@
         if (!items.length) {
           if (tool === 'measure') return [ways('move'), h('p', 'block__hint', 'Arraste de um ponto a outro do mapa.'), signals && check('O grupo vê a medida', sharing, (v) => { sharing = v; })];
           if (tool === 'point') return [ways('move'), h('p', 'block__hint', 'Toque num lugar, e ele pisca na tela de todos. Em Selecionar, segurar parado no chão faz o mesmo.')];
-          return [ways('move'), h('p', 'empty', 'Clique num item do mapa para mexer nele.'), !s.gm && h('p', 'block__hint', 'Você move os tokens aliados e tudo o que você mesmo puser no mapa. Toque numa porta, num recipiente ou num item do chão para usar, com o seu token ao lado. Dois toques no seu token abrem o inventário dele.'),
+          return [ways('move'), h('p', 'empty', 'Clique num item do mapa para mexer nele.'), !s.gm && h('p', 'block__hint', 'Você move os tokens aliados e tudo o que você mesmo puser no mapa. Toque numa porta, num recipiente ou num item do chão para usar, com o seu token ao lado. Um toque no seu token mostra um menu em cima dele, com o inventário.'),
             !wide.matches && h('p', 'block__hint', 'Segure o dedo numa peça para ver o que dá para fazer com ela.'),
-            wide.matches && h('div', 'mp-keys', h('h3', 'mp-sub', 'Atalhos'), h('p', 'block__hint', 'Roda do mouse aproxima. Botão direito arrastado, botão do meio ou Espaço move a vista. Botão direito numa peça mostra o que dá para fazer com ela. Shift soma à seleção e deixa a parede reta. Alt, no meio de um arrasto, solta a peça ou o token da grade, e a tecla . (ponto) deixa o movimento livre ligado.'), h('p', 'block__hint', 'X gira, Shift+X espelha, setas andam uma casa, Enter põe a peça que está no ponteiro, Ctrl+Z desfaz, Ctrl+C e Ctrl+V copiam, Ctrl+D duplica, Delete apaga, Esc solta tudo. A tecla / abre a busca rápida e Ctrl+F procura neste mapa.' + (s.gm ? ' Dois cliques abrem uma porta, acendem uma luz ou mostram o inventário de um token ou de um objeto. Page Up e Page Down trocam de andar.' : '')))];
+            wide.matches && h('div', 'mp-keys', h('h3', 'mp-sub', 'Atalhos'), h('p', 'block__hint', 'Roda do mouse aproxima. Botão direito arrastado, botão do meio ou Espaço move a vista. Botão direito numa peça mostra o que dá para fazer com ela. Shift soma à seleção e deixa a parede reta. Alt, no meio de um arrasto, solta a peça ou o token da grade, e a tecla . (ponto) deixa o movimento livre ligado.'), h('p', 'block__hint', 'X gira, Shift+X espelha, setas andam uma casa, Enter põe a peça que está no ponteiro, Ctrl+Z desfaz, Ctrl+C e Ctrl+V copiam, Ctrl+D duplica, Delete apaga, Esc solta tudo. A tecla / abre a busca rápida e Ctrl+F procura neste mapa.' + (s.gm ? ' Um clique num token ou num objeto mostra um menu em cima dele, com o inventário. Dois cliques já abrem o inventário, abrem uma porta ou acendem uma luz. Page Up e Page Down trocam de andar.' : '')))];
         }
         const one = items.length === 1 ? items[0] : null;
         const parts = [ways('move'), !(one && (links.who(one) || {}).name) && h('h3', 'mp-panel__title', one ? nameOf(one) : ctx.plural(items.length, 'item', 'itens'))]; // a ficha ligada já traz o nome
@@ -2500,7 +2549,7 @@
     });
     on(document, 'keydown', keydown);
     on(document, 'keyup', (ev) => { if (ev.key === 'Alt') setAlt(ev, false); if (ev.key === ' ') { space = false; stage.classList.remove('is-pan'); } });
-    on(document, 'pointerdown', (ev) => { rest(); if (menu && !menu.node.contains(ev.target)) closeMenu(); }, { capture: true });
+    on(document, 'pointerdown', (ev) => { rest(); if (menu && !menu.node.contains(ev.target)) closeMenu(); if (!ev.target.closest('.mp-float')) floats.hide(); }, { capture: true });
     on(wide, 'change', () => showDrawer(false));
 
     (s.mount || root).replaceChildren(box);
@@ -2519,7 +2568,8 @@
       return b ? { x: b.x - 2, y: b.y - 2, w: b.w + 4, h: b.h + 4 } : M.viewOf(scene);
     }
     const watchSize = new ResizeObserver(() => {
-      if (s.camp) stage.style.setProperty('--top', s.camp.top.node.offsetHeight + 'px'); // o que está em cima do mapa empurra a barra do celular
+      if (s.camp) stage.style.setProperty('--top', lid() + 'px'); // o que está em cima do mapa empurra a barra do celular
+      if (!canvas.clientWidth) floats.clear(); // a pessoa foi para outra aba da campanha
       resized();
     });
     watchSize.observe(canvas);
@@ -2553,6 +2603,7 @@
         draw();
         senses.look();
         restock();
+        refloat();
         if (main === 'move' || main === 'fog') renderPanel(); else if (main === 'fight') renderOptions();
         if (shelves.people && s.camp.records().map((x) => x.id).join() !== groupNow) shelves.people.again();
       },
@@ -2587,7 +2638,7 @@
         if (main === 'dice') renderPanel();
       },
       moves: tracker.moves, // chegaram linhas do histórico dos inventários
-      destroy() { rest(); off.abort(); clearTimeout(late); hideFact(); watchSize.disconnect(); tracker.destroy(); bags.destroy(); links.destroy(); fog.destroy(); stairs.cancel(); senses.destroy(); areas.destroy(); vis.destroy(); if (signals) signals.destroy(); K.editors.delete(api); s.close(); }
+      destroy() { rest(); off.abort(); clearTimeout(late); hideFact(); floats.clear(); watchSize.disconnect(); tracker.destroy(); bags.destroy(); links.destroy(); fog.destroy(); stairs.cancel(); senses.destroy(); areas.destroy(); vis.destroy(); if (signals) signals.destroy(); K.editors.delete(api); s.close(); }
     };
     K.editors.add(api);
     return api;

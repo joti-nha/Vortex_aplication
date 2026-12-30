@@ -206,6 +206,17 @@
       };
       return ids.filter((id) => fits[id]).map((id) => { const all = SPOTS[id].map((at) => spot(it, id, at)); return all.find(seen) || all[0]; });
     }
+    // O lugar que uma peça toma na tela, em pixels: { l, t, r, b }, e o meio dela, x e y. held: com as alças em volta
+    function extent(it, held) {
+      const { x, y, s } = ed.view();
+      const b = M.boundsOf(it);
+      const q = { l: x + b.x * s, t: y + b.y * s, r: x + (b.x + b.w) * s, b: y + (b.y + b.h) * s, x: x + it.x * s, y: y + it.y * s };
+      (held ? listOf(it) : []).forEach((k) => {
+        const [u, v, r] = [x + k.x * s, y + k.y * s, radius()];
+        Object.assign(q, { l: Math.min(q.l, u - r), t: Math.min(q.t, v - r), r: Math.max(q.r, u + r), b: Math.max(q.b, v + r) });
+      });
+      return q;
+    }
     function beyond(it, p) { // a que distância da peça o ponto está, em casas. Dentro dela, 0
       const a = -angleOf(it);
       const [dx, dy] = [p.x - it.x, p.y - it.y];
@@ -309,7 +320,7 @@
       if (q.y > it.y) ed.label(c, px, text, it.x, top); else ed.label(c, px, text, it.x, bottom + 38 * px);
     }
 
-    return { pick, grab, pull, paint };
+    return { pick, grab, pull, paint, extent };
   }
 
   Object.assign(K, { short, sizesOf, growTo, alongGrid, sizeForm, turnForm, readyToTurn: ready, resizes, knob, cursorOf, createHandles });
