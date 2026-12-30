@@ -207,9 +207,8 @@
     /* ---------- 4. IMAGEM ---------- */
     // Pixels por casa na imagem: até quatro vezes os da arte e, num pedaço grande, menos, até onde o aparelho aguenta
     function scaleOf(box) {
-      const most = window.matchMedia('(min-width: 1024px)').matches ? 8192 : 4096;
       let s = clamp(Math.floor(4096 / Math.max(box.w, box.h) / ART.SIDE), 1, 4) * ART.SIDE;
-      while (s > 1 && Math.max(box.w, box.h) * s > most) s /= 2;
+      while (s > 1 && Math.max(box.w, box.h) * s > K.mostSide()) s /= 2;
       return s;
     }
     async function picture(box, name, sc) { // o que aparece naquela caixa, visto do andar em que se está

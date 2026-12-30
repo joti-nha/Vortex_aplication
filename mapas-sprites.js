@@ -94,8 +94,7 @@
     }
     return images.get(px);
   }
-  // Os quadros no relógio do mapa, que conta de quarto em quarto de segundo: every é quanto dura cada um
-  const motionOf = ({ frames }, fps) => (frames.length > 1 ? { every: 4 / fps, pick: (t) => Math.floor((t * fps) / 4 + 1e-6) % frames.length } : undefined);
+  const motionOf = ({ frames }, fps) => (frames.length > 1 ? M.reel(frames.length, fps) : undefined);
   function averageOf({ frames: [px] }) { // a cor do conjunto, de longe
     const sum = [0, 0, 0, 0];
     px.forEach((q) => { const a = q >>> 24; sum[3] += a; [0, 8, 16].forEach((bit, i) => { sum[i] += ((q >>> bit) & 255) * a; }); });
@@ -385,11 +384,10 @@
   }
 
   /* ---------- 7. PNG ---------- */
-  function sheetOf(drawing, zoom) { // os quadros lado a lado, cada pixel com zoom pixels de lado
-    const cv = canvas(drawing.w * drawing.frames.length * zoom, drawing.h * zoom);
+  function sheetOf(drawing) { // os quadros lado a lado
+    const cv = canvas(drawing.w * drawing.frames.length, drawing.h);
     const c = cv.getContext('2d');
-    c.imageSmoothingEnabled = false;
-    drawing.frames.forEach((_, n) => c.drawImage(imageOf(drawing, n), n * drawing.w * zoom, 0, drawing.w * zoom, drawing.h * zoom));
+    drawing.frames.forEach((_, n) => c.drawImage(imageOf(drawing, n), n * drawing.w, 0));
     return cv;
   }
   /* Uma imagem do aparelho em pixels: { w, h, px }. Quando ela é pixel art ampliada, volta ao tamanho em que foi desenhada, sem perder nada.

@@ -38,14 +38,15 @@
     const at = (it) => C.people().get(keyOf(it));
     const layersOf = (p) => { const l = late.get(p.id); return l ? p.layers.map((q) => (q.key in l.goal ? Object.assign({}, q, { cur: l.goal[q.key] }) : q)) : p.layers; };
 
-    // O mesmo formato de mapas-fichas.js. A imagem do NPC é a do token; a da arena só entra quando o token não tem nenhuma
+    // O mesmo formato de mapas-fichas.js. A imagem do NPC é a do token; a da arena só entra quando o token não tem nenhuma. A de um personagem é o
+    // retrato dele, a não ser que a pessoa tenha trazido outra
     function who(it) {
       const p = at(it);
       if (!p) return it.foe && C.bodyOf(it.foe) ? { gone: true, name: it.name, layers: [], bars: [], state: K.STATE.morto, down: true, tags: [], marks: [], turn: false } : null; // saiu da arena, mas o corpo ainda guarda o saque
       if (seen.has(it)) return seen.get(it);
       const layers = layersOf(p);
       const rec = {
-        sheet: p.sheet, name: it.mask ? it.name : p.name, species: p.species, face: p.img, img: it.foe && it.img ? '' : p.img, layers, bars: K.barsOf(layers), def: p.def, note: p.note, move: p.move, body: p.body, gear: p.gear, items: p.items, tests: p.tests,
+        sheet: p.sheet, name: it.mask ? it.name : p.name, species: p.species, face: p.img, img: (it.foe && it.img) || K.brought(it) ? '' : p.img, layers, bars: K.barsOf(layers), def: p.def, note: p.note, move: p.move, body: p.body, gear: p.gear, items: p.items, tests: p.tests,
         state: K.STATE[p.state], down: Boolean(p.state), tags: p.tags, marks: p.tags.map((t) => K.shortOf(t.n)), turn: p.turn,
         color: p.team && p.team.color, cuts: p.team ? CUTS[p.team.at % CUTS.length] : undefined, says: p.team ? 'Time ' + p.team.name : 'Fora do combate',
         side: p.team ? p.team.id : '' // sem time, não é inimigo nem aliado de ninguém
@@ -259,7 +260,9 @@
     function faceOf(id, name) {
       const it = tokenOf(id);
       const p = C.people().get(id);
-      return it && M.figureOf(it) ? K.figureThumb(Object.assign({}, it, { rot: 0 }), 34) : K.face(p ? p.img : '', name);
+      if (it && M.figureOf(it)) return K.figureThumb(Object.assign({}, it, { rot: 0 }), 34);
+      if (it && K.brought(it)) return K.assetThumb({ kind: 'token', data: Object.assign({}, it, { rot: 0, color: (p && p.team && p.team.color) || it.color }) });
+      return K.face(p ? p.img : '', name);
     }
     function drawStrip(turn) {
       strip.hidden = !turn;

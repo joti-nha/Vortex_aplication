@@ -19,12 +19,14 @@
   // Sigla de cada condição em cima do token. As que não estão aqui usam as duas primeiras letras
   const SHORT = { 'Em chamas': 'Fo', 'Cobertura parcial': 'C¼', 'Meia cobertura': 'C½', 'Cobertura completa': 'C1', 'No ar': 'Ar', 'Sem movimento': 'Mv', Paralisado: 'Pr' };
   const shortOf = (name) => SHORT[name] || name.slice(0, 2);
+  const brought = (it) => Boolean(it.img) && it.img.indexOf('img:') === 0; // o token mostra uma imagem do aparelho, e não o retrato da ficha
   const barsOf = (layers) => layers.map((l) => ({ key: l.key, name: S.layerName(l.key), now: l.cur, max: l.max, color: COLOR[l.key] }));
 
   /* ---------- 1. LIGAÇÃO ----------
      s: { camp: a campanha, quando o mapa é de uma, change(itens, mudança), changed(): alguma ficha mudou }.
      who(token) devolve o que a ficha dele diz, ou null para um token avulso:
-       { sheet, name, img, layers, bars, def, note, move, body, gear, tags, marks, state, down, gone, ... }. Também é o que o pintor usa.
+       { sheet, name, face, img, layers, bars, def, note, move, body, gear, tags, marks, state, down, gone, ... }. Também é o que o pintor usa.
+     face: o retrato da ficha; img: o que aparece no token quando a pessoa não trouxe uma imagem para ele.
      body: o Corpo; gear: o que a ficha leva para o mapa (mapGear, no app.js) */
   function createLinks(s) {
     const { camp } = s;
@@ -64,7 +66,7 @@
       if (view && !view.gone) {
         const def = S.tagsDef(tags, view.def, view.def);
         const state = S.state(view.layers);
-        rec = { sheet: view.sheet, name: view.name, img: view.img, species: view.species, layers: view.layers, bars: barsOf(view.layers), def: def.def, note: def.note, move: view.move, body: view.body, gear: view.gear, tests: view.tests, state: STATE[state], down: Boolean(state) };
+        rec = { sheet: view.sheet, name: view.name, face: view.img, img: brought(it) ? '' : view.img, species: view.species, layers: view.layers, bars: barsOf(view.layers), def: def.def, note: def.note, move: view.move, body: view.body, gear: view.gear, tests: view.tests, state: STATE[state], down: Boolean(state) };
       } else if (tags.length || view) rec = { gone: Boolean(view) };
       if (rec) Object.assign(rec, { tags, marks: tags.map((t) => shortOf(t.n)) });
       seen.set(it, { view, rec });
@@ -114,12 +116,14 @@
   }
 
   /* ---------- 2. LIGAR E DESLIGAR ---------- */
-  // O token vira o de uma ficha. O tamanho e o boneco dele ficam; nome, retrato e números passam a ser os dela
+  // O token vira o de uma ficha. O tamanho, o boneco e a imagem que a pessoa trouxe ficam; nome, retrato e números passam a ser os dela
   function linked(it, c) {
     const cat = c.type === 'criatura' ? 'Criatura' : 'Aliado';
     const team = Object.values(B.TEAM).includes(it.color) ? B.TEAM[cat] : it.color;
-    return { char: c.id, img: c.image || c.thumb ? 'char:' + c.id : '', name: c.name, species: c.species || undefined, cat, color: team, bars: undefined, attrs: undefined, skills: undefined, note: undefined, creature: undefined, tags: undefined };
+    return { char: c.id, img: brought(it) ? it.img : c.image || c.thumb ? 'char:' + c.id : '', name: c.name, species: c.species || undefined, cat, color: team, bars: undefined, attrs: undefined, skills: undefined, note: undefined, creature: undefined, tags: undefined };
   }
+  // O que a ficha guarda da aparência do token dela, para os próximos mapas
+  const keptLook = (it) => B.clone(Object.assign({ look: it.look || '', dye: it.dye || {} }, it.art && { art: it.art }, brought(it) && { img: it.img, bare: it.bare, crisp: it.crisp, frames: it.frames, fps: it.fps }));
   // Sem a ligação, o token fica com os números que a ficha tinha e, se era alguém da arena, com os itens. Os de um personagem continuam na ficha dele
   function loosened(it, rec) {
     const o = { char: undefined, foe: undefined };
@@ -220,5 +224,5 @@
     if (it.bag && it.bag.items.length) ctx.toast('O token agora usa o inventário da ficha. Os itens que ele guardava voltam quando você desligar a ficha.');
   }
 
-  Object.assign(K, { createLinks, sheetForm, tagRow, linkTo, linked, loosened, face, barsOf, shortOf, STATE });
+  Object.assign(K, { createLinks, sheetForm, tagRow, linkTo, linked, loosened, brought, keptLook, face, barsOf, shortOf, STATE });
 })();

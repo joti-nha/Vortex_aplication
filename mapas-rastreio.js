@@ -59,9 +59,9 @@
     const thumbs = new Map(); // peça: { look, node }, para a lista mudar sem desenhar tudo de novo
     function thumbOf(it) {
       const rec = links.who(it) || {};
-      const face = it.k === 'token' && !M.figureOf(it) && (rec.face || rec.img);
+      const face = it.k === 'token' && !M.figureOf(it) && !K.brought(it) && (rec.face || rec.img);
       const color = rec.color || it.color;
-      const look = JSON.stringify([face, rec.name, it.name, it.a, it.look, it.art, it.dye, it.img, it.emoji, it.tint, it.state, color]);
+      const look = JSON.stringify([face, rec.name, it.name, it.a, it.look, it.art, it.dye, it.img, it.bare, it.frames, it.emoji, it.tint, it.state, color]);
       const old = thumbs.get(it.id);
       if (old && old.look === look) return old.node;
       const node = h('span', 'mp-stock__thumb', face ? K.face(face, it.name) : K.itemThumb(Object.assign({}, it, { rot: 0, color }), SIDE));

@@ -187,11 +187,11 @@
 
   // Boneco para um espécime: o primeiro dos dois visuais dele. Sem desenho para o espécime, uma pessoa qualquer
   const lookOf = (species) => (Object.values(ART.FIGURES).find((f) => f.species && f.species === species) || ART.FIGURES['humano-jaqueta']).id;
-  function sheetItem(c) { // o token de uma ficha: o retrato dela ou o boneco que a pessoa escolheu
+  function sheetItem(c) { // o token de uma ficha: o retrato dela, ou o boneco ou a imagem que a pessoa escolheu
     const picture = c.image || c.thumb;
     const cat = c.type === 'criatura' ? 'Criatura' : 'Aliado';
-    const { look, dye, art } = (c.sheet && c.sheet.figure) || { look: picture ? '' : lookOf(c.species) };
-    return Object.assign({ k: 'token', name: c.name, cat, size: 1, color: B.TEAM[cat], img: picture ? 'char:' + c.id : '', char: c.id, species: c.species, look: look || '', dye: dye || {}, rot: 0 }, art && { art: OWN.clean('token', art) });
+    const { look, dye, art, img, bare, crisp, frames, fps } = (c.sheet && c.sheet.figure) || { look: picture ? '' : lookOf(c.species) };
+    return Object.assign({ k: 'token', name: c.name, cat, size: 1, color: B.TEAM[cat], img: picture ? 'char:' + c.id : '', char: c.id, species: c.species, look: look || '', dye: dye || {}, rot: 0 }, art && { art: OWN.clean('token', art) }, img && { img, bare, crisp, frames, fps });
   }
   const ofSheet = (c) => record('personagem', 'personagem:' + c.id, c.name, { src: 'Meus', char: c, tags: [c.species, c.origin], facts: { especime: c.species, origem: c.origin }, item: () => sheetItem(c) });
   const characters = async () => (await ctx.loadChars(ctx.profile().chars)).map(ofSheet);
@@ -235,6 +235,7 @@
     if (x.mat) return K.materialThumb(x.mat, room);
     const figure = (x.char || x.type === 'token') && x.item();
     if (figure && M.figureOf(figure)) return K.figureThumb(figure, room);
+    if (figure && K.brought(figure)) return K.assetThumb({ kind: 'token', data: figure }, room);
     const src = x.entry ? S.art(x.entry) : x.char ? x.char.thumb || x.char.image : '';
     if (src) { const img = h('img', 'mp-thumb' + (x.char ? ' mp-thumb--round' : ' mp-thumb--px')); img.src = src; img.alt = ''; img.draggable = false; return img; }
     const it = x.item && !x.entry ? x.item() : null;

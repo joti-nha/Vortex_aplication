@@ -255,11 +255,11 @@
     i.addEventListener('cancel', () => resolve([]));
     i.click();
   });
-  async function pickImage(maxSide, transparent) {
+  async function pickImage(maxSide) { // para cobrir um fundo
     const [file] = await pickFiles('image/*');
     if (!file) return null;
     ctx.toast('Enviando a imagem...');
-    return { ref: await bank.addImage(await B.shrinkImage(file, maxSide, transparent)), name: file.name.replace(/\.[^.]+$/, '').slice(0, 60) };
+    return { ref: await bank.addImage(await B.shrinkImage(file, maxSide)), name: file.name.replace(/\.[^.]+$/, '').slice(0, 60) };
   }
 
   // Imagens prontas para desenhar. "char:ID" é o retrato atual de uma ficha do site; "item:ID", a figura de um item ou de uma criatura da Oficina
@@ -274,6 +274,11 @@
     editors.forEach((ed) => ed.draw());
     thumbs.forEach((t) => { if (t.canvas.isConnected) t.paint(); else thumbs.delete(t); });
   });
+  async function arrived(items) { // espera as imagens destas peças. Devolve false se alguma não chegou
+    const here = () => items.every((it) => !it.img || getImage(it.img));
+    for (let i = 0; i < 150 && !here(); i++) await new Promise((next) => setTimeout(next, 100));
+    return here();
+  }
   // Desenho pequeno de peça ou material, sem a margem vazia e ampliado em pixels inteiros da tela para não borrar
   function crisp(cv, room, whole) { // whole: ocupa o quadro inteiro, mesmo que os pixels do desenho não caiam inteiros na tela
     const { width: w, height: hh } = cv;
@@ -322,6 +327,26 @@
   }
   const materialThumb = (ch, room) => crisp(window.VORTEX_MAPAS_ARTE.material(ch), room || 32);
   const drawings = () => window.VORTEX_MAPAS_ARTE.own; // o que é feito no Editor de sprites
+  function paintAsset(canvas, a, side) { // um token, um objeto ou um conjunto, no meio de um quadrado
+    const c = canvas.getContext('2d');
+    const items = a.kind === 'set' ? a.data.items : [Object.assign({}, a.data, { x: 0, y: 0 })];
+    const size = a.kind === 'set' ? Math.max(a.data.w, a.data.h) : a.kind === 'token' ? a.data.size * 0.95 : Math.max(a.data.w || 1, a.data.h || 1);
+    canvas.width = canvas.height = side;
+    const s = (side * 0.9) / size;
+    c.setTransform(s, 0, 0, s, side / 2, side / 2);
+    items.forEach((it) => { c.imageSmoothingEnabled = !M.isSprite(it); M.drawItem(c, it, getImage, { gm: true }); });
+  }
+  // Quem usa uma imagem do aparelho vai para a biblioteca com uma miniatura: sem ela, a lista baixaria a imagem inteira só para mostrar um quadradinho
+  async function withThumb(a) {
+    const items = a.kind === 'set' ? a.data.items : a.kind === 'token' || a.kind === 'obj' ? [a.data] : [];
+    if (!items.length) return a;
+    let thumb = '';
+    if (items.some((it) => (it.img || '').indexOf('img:') === 0) && await arrived(items)) {
+      const canvas = h('canvas', '');
+      thumb = [192, 96].map((side) => { paintAsset(canvas, a, side); return canvas.toDataURL('image/webp', 0.85); }).find((data) => data.length <= 60000) || ''; // o limite das regras do Firebase
+    }
+    return Object.assign({}, a, { thumb });
+  }
   function assetThumb(a, room) { // room: o lado do quadro, em pixels, para a peça e o boneco caberem nele
     if (a.thumb) { const img = h('img', 'mp-thumb'); img.src = a.thumb; img.alt = ''; img.draggable = false; return img; }
     if (a.kind === 'floor' || a.kind === 'wall') return materialThumb(drawings().letterOfAsset(a), room || 64);
@@ -329,17 +354,7 @@
     if (a.kind !== 'set' && M.defOf(a.data)) return pieceThumb(a.data, room);
     if (a.kind !== 'set' && M.figureOf(a.data)) return figureThumb(a.data, room);
     const canvas = h('canvas', 'mp-thumb');
-    const side = canvas.width = canvas.height = 128;
-    const paint = () => {
-      const c = canvas.getContext('2d');
-      const items = a.kind === 'set' ? a.data.items : [Object.assign({}, a.data, { x: 0, y: 0 })];
-      const size = a.kind === 'set' ? Math.max(a.data.w, a.data.h) : a.kind === 'token' ? a.data.size * 0.95 : Math.max(a.data.w || 1, a.data.h || 1);
-      c.setTransform(1, 0, 0, 1, 0, 0);
-      c.clearRect(0, 0, side, side);
-      const s = (side * 0.9) / size;
-      c.setTransform(s, 0, 0, s, side / 2, side / 2);
-      items.forEach((it) => { c.imageSmoothingEnabled = !M.isSprite(it); M.drawItem(c, it, getImage, { gm: true }); });
-    };
+    const paint = () => paintAsset(canvas, a, 128);
     paint();
     thumbs.add({ canvas, paint });
     return canvas;
@@ -423,10 +438,19 @@
     // Item ou criatura que veio da Oficina: a janela de detalhes de lá abre aqui mesmo
     const source = (id, label) => row(ghost(label, async () => { const e = await ctx.search.entry(id); if (!e) throw fail('Não está mais na Oficina.'); ctx.search.open(e); }));
     const live = (key, value, min, max, step) => slider(value, min, max, step, (v) => o.preview({ [key]: v }), (v) => o.change({ [key]: v }));
-    const imageRow = (side) => row(
-      ghost(it.img ? 'Trocar imagem' : 'Pôr imagem', async () => { const img = await pickImage(side, true); if (img) o.change({ img: img.ref }); }),
-      it.img && ghost('Tirar imagem', () => o.change({ img: '' }))
-    );
+    const rec = o.links && o.links.who(it);
+    const mine = o.links && it.char && ctx.profile().chars.includes(it.char);
+    // Muda a aparência. No mapa, a de uma ficha da pessoa vale também nos próximos
+    const dress = (look) => o.change((now) => { if (mine) keepFigure(it.char, kit.keptLook(Object.assign({}, now, look))); return look; });
+    const given = it.img && !(it.char && it.img.indexOf('char:') === 0); // o retrato de uma ficha, no token dela, não é uma imagem que se tira
+    const photo = given && !M.isSprite(it) && getImage(it.img);
+    const imageRow = () => [
+      row(ghost(given ? 'Trocar imagem' : 'Pôr imagem', async () => { const look = await kit.pickLook(it.k); if (look) dress(look); }),
+        given && ghost(it.char ? 'Voltar ao retrato' : 'Tirar imagem', () => dress({ img: it.char && (!rec || rec.face) ? 'char:' + it.char : '', crisp: undefined, bare: undefined, frames: undefined, fps: undefined }))),
+      photo && kit.shotsForm({ img: photo, w: photo.width, h: photo.height, frames: it.frames || 1, crisp: M.isCrisp(it, photo) }, (n) => dress(n > 1 ? { frames: n, fps: it.fps || 4 } : { frames: undefined, fps: undefined })),
+      given && it.frames > 1 && field('Velocidade', select(kit.speeds(), it.fps, (v) => dress({ fps: Number(v) }))),
+      photo && (M.isCrisp(it, photo) || Math.max(photo.width, photo.height) <= 512) && segmented('Ao ampliar a imagem', [[true, 'Pixels nítidos'], [false, 'Suave']], M.isCrisp(it, photo), (v) => dress({ crisp: v }))
+    ];
     const redraw = () => o.sprite && ghost('Editar desenho', o.sprite);
     if (it.k === 'token') {
       const attrs = Object.assign({ corpo: 0, precisao: 0, essencia: 0 }, it.attrs);
@@ -438,12 +462,11 @@
       const add = (key, x) => o.change((now) => ({ [key]: (now[key] || []).concat(x) }));
       const ATTR = [['corpo', 'Corpo'], ['precisao', 'Precisão'], ['essencia', 'Essência']];
       const test = { attr: 'corpo', skill: '' };
-      // Retrato numa moldura ou boneco em pixel art. A escolha de uma ficha da pessoa vale também nos próximos mapas
+      // Retrato numa moldura, imagem do aparelho ou boneco em pixel art
       const figure = M.figureOf(it);
       function wear(choice) { // { look, dye } de um boneco do acervo, { art } de um desenho da pessoa ou nada, que volta ao retrato
         const next = M.figureOf(Object.assign({ k: 'token' }, choice));
-        o.change((now) => Object.assign({ look: '', dye: {}, art: undefined }, choice, next && figure && now.name === figure.name && { name: next.name }));
-        if (it.char && ctx.profile().chars.includes(it.char)) keepFigure(it.char, Object.assign({ look: '', dye: {} }, choice));
+        dress(Object.assign({ look: '', dye: {}, art: undefined }, choice, next && figure && it.name === figure.name && { name: next.name }));
       }
       const pick = figure && button('', 'mp-mat', async () => { const got = await kit.search.pickFigure(it); if (got && (got.art || got.look !== it.look)) wear(got); });
       if (pick) { pick.append(figureThumb(it, 40), h('span', '', figure.name), icon('down')); pick.setAttribute('aria-label', 'Boneco: ' + figure.name + '. Trocar'); }
@@ -451,11 +474,10 @@
         segmented('Aparência', [[false, 'Retrato'], [true, 'Boneco']], Boolean(figure), (v) => wear(v ? { look: kit.search.lookOf(it.species) } : {})),
         figure && row(pick, redraw()),
         figure && !it.art && h('div', 'mp-dyes', ...Object.entries(figure.dyes).map(([part, list]) => group(window.VORTEX_MAPAS_ARTE.DYES[part], swatches(list, (it.dye || {})[part], (i) => wear({ look: it.look, dye: Object.assign({}, it.dye, { [part]: i }) }))))),
-        !figure && !it.char && imageRow(512),
-        !figure && it.img && segmented('Moldura', [[false, 'Redonda'], [true, 'Sem moldura']], Boolean(it.bare), (v) => o.change({ bare: v || undefined })),
+        ...(figure ? [] : imageRow()),
+        !figure && it.img && segmented('Moldura', [[false, 'Redonda'], [true, 'Sem moldura']], Boolean(it.bare), (v) => dress({ bare: v || undefined })),
         ...(M.turns(it) ? kit.turnForm(it, o) : [])
       ];
-      const rec = o.links && o.links.who(it);
       const own = o.links && (it.char || (it.foe && rec && !rec.gone)); // os números são os da ficha ou os da arena
       const moves = (o.stairs ? o.stairs.acts(it) : []).concat(o.senses ? o.senses.tools(it).map((x) => [x.text, x.fn]) : [], o.assist ? o.assist.acts(it) : []);
       return [
@@ -540,7 +562,7 @@
         swap && row(primary('Trocar por ' + M.defOf(swap).name + ' em pixel art', () => o.change((now) => Object.assign(M.fromEmoji(now), { emoji: undefined })))),
         it.item && source(it.item, 'Ver o item'),
         !it.img && field('Emoji', textInput(it.emoji, (v) => o.change({ emoji: v || '📦' }), { max: 12 }), 'Aparece enquanto o objeto não tem imagem.'),
-        imageRow(768),
+        ...imageRow(),
         ...kit.sizeForm(it, o),
         ...(o.heights ? o.heights.form(it, o) : []),
         ...kit.turnForm(it, o),
@@ -698,6 +720,7 @@
       return withStar(card(a, [F.TYPES[x.type].one, a.kind === 'token' ? a.data.cat : '', x.pack ? 'do pack ' + x.pack.name : a.folder].filter(Boolean).join(' · '), open, x.pack ? [ghost('Copiar', () => copyAsset(a, x.pack))] : [
         a.kind === 'build' && ghost('Usar', () => kit.openPlace(kit.ownBuilding(a))),
         a.data.art && !x.mat && ghost('Editar desenho', () => { kit.openSprites({ asset: a, done: again }); }),
+        a.kind !== 'build' && ghost('Baixar imagem', () => kit.takeAsset(a)),
         x.mat && ghost('Pasta', () => moveAsset(a, again)),
         ghost('Pôr num pack', () => sendToPack(a)),
         danger('Excluir', async () => { if (await ctx.askConfirm({ title: 'Excluir ' + a.name + '?', text: 'Some da sua biblioteca. O que já está nos mapas continua lá.', ok: 'Excluir' })) { await bank.removeAsset(a.id); return again(); } })
@@ -749,7 +772,7 @@
         const blob = await (await fetch(vtt.image)).blob();
         const scene = newScene(file.name.replace(/\.[^.]+$/, '').slice(0, 60), M.emptyRows(vtt.cols, vtt.rows));
         scene.sources = ['file'];
-        scene.floors[0].bg = await bank.addImage(await B.shrinkImage(blob, 2600, false));
+        scene.floors[0].bg = await bank.addImage(await B.shrinkImage(blob, 2600));
         scene.items = vtt.lights.concat(vtt.walls).map((l, i) => Object.assign(l, { id: B.newId(), f: 'f1', l: 'cena', z: i }));
         await saveNewMap(scene);
       })]
@@ -851,7 +874,7 @@
     if (a.kind === 'floor' || a.kind === 'wall') { kit.openSprites({ asset: a, pack, done: again }); return; }
     const got = await editAsset(a);
     if (!got) return;
-    const id = await bank.saveAsset(got.asset, pack && pack.id);
+    const id = await bank.saveAsset(await withThumb(got.asset), pack && pack.id);
     if (got.draw) kit.openSprites({ asset: Object.assign({}, got.asset, { id }), pack, done: again });
     await again();
   }
@@ -1123,7 +1146,7 @@
     get ctx() { return ctx; }, get h() { return h; }, get root() { return root; }, get bank() { return bank; },
     pending: null, // construção que espera um mapa abrir: { map, build }
     motion, freeMove, keepArt, bagNews, num, same, plain, fail, report, run, icon, drawIcon, button, primary, ghost, danger, iconButton, field, textInput, numberInput, slider, colorInput, select, check, row, refill, segmented, group, swatches, tiles,
-    pickFiles, pickImage, getImage, pieceThumb, figureThumb, itemThumb, materialThumb, assetThumb, metres, sizeText, sizeOfCard, friendly, modal, ask, soon, pressed: () => pressing, itemForm, keepFigure, loading, newScene, mainFloor, sceneThumb, sceneSize, saveNewMap, storeScene, fetchScene, card, editors
+    pickFiles, pickImage, getImage, arrived, withThumb, pieceThumb, figureThumb, itemThumb, materialThumb, assetThumb, metres, sizeText, sizeOfCard, friendly, modal, ask, soon, pressed: () => pressing, itemForm, keepFigure, loading, newScene, mainFloor, sceneThumb, sceneSize, saveNewMap, storeScene, fetchScene, card, editors
   };
   window.VORTEX_MAPAS = { init, show, leave, ready, removeTables, tokenOn, kit };
 })();

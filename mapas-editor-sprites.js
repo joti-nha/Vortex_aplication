@@ -171,7 +171,7 @@
   const sideName = (w, h2) => w + ' × ' + h2;
   const cellsText = (w, h2) => { const text = (v) => String(Math.round(v * 100) / 100).replace('.', ','); return w === 1 && h2 === 1 ? '1 casa' : text(w) + ' × ' + text(h2) + ' casas'; };
 
-  // O molde: um rascunho, uma tela em branco ou uma peça do acervo, da biblioteca ou de um pack. Devolve um começo, ou nada
+  // O molde: um rascunho, uma tela em branco ou uma peça do acervo, da biblioteca ou de um pack. Devolve um começo, { file: uma imagem do aparelho } ou nada
   function pickMold(o) {
     const F = K.search;
     return new Promise((resolve) => {
@@ -206,7 +206,7 @@
         h('section', 'mp-molds', h('h3', 'mp-sub', 'Continuar'), resume),
         h('section', 'mp-molds', h('h3', 'mp-sub', 'Começar em branco'), blank),
         h('section', 'mp-molds', h('h3', 'mp-sub', 'Partir de uma peça pronta'), box.node)
-      ], (done) => [ghost('Fechar', () => done(null))], resolve);
+      ], (done) => [ghost('Importar PNG', async () => { const [file] = await K.pickFiles('image/*'); if (file) done({ file }); }), ghost('Fechar', () => done(null))], resolve);
       close = made.close;
       resume.parentNode.hidden = !drafts.length;
       made.dlg.classList.add('mp-dialog--pick');
@@ -238,14 +238,26 @@
     });
   }
 
-  // Uma imagem do aparelho vira desenho: { w, h, frames, name }, ou nada
+  /* Uma imagem do aparelho entra como ela é, e vai direto para o mapa ou para a biblioteca, ou é refeita em pixels, para a pessoa desenhar em cima.
+     now: { kind, w, h, over, as: { kind, kinds, name, n, cat, ok }, o que bringImages precisa, ou nada quando ela só pode ser refeita }.
+     Devolve { piece } ou { drawing }, ou nada */
+  const ENTERS = [['whole', 'Como está', 'Na resolução dela, direto para o jogo'], ['pixels', 'Refeita em pixels', 'Até 64 × 64, para desenhar em cima']];
+  async function bringFile(file, now) {
+    let way = now.as && !flat(now.kind) ? 'whole' : 'pixels';
+    for (;;) { // trocar de jeito troca de janela
+      const top = now.as && ((close) => choices('Como a imagem entra', ENTERS, way, (v) => { if (v !== way) close({ way: v }); }));
+      const got = way === 'whole' ? await K.bringImages(Object.assign({ title: 'Importar PNG', files: [file], keep: false, top }, now.as)) : await redrawnFile(file, now, top);
+      if (!got) return null;
+      if (!got.way) return way === 'whole' ? { piece: got[0] } : { drawing: got };
+      way = got.way;
+    }
+  }
+  // A imagem vira desenho: { w, h, frames, name }. top(fechar): o que vai em cima das opções, e que pode fechar a janela com outra resposta
   const SIZED = /[\s_([-]+(\d)\s?[x×]\s?(\d)[)\]]?$/i; // "Barril 2x1.png" já diz o tamanho em casas
-  async function bringPng(now) {
-    const [file] = await K.pickFiles('image/*');
-    if (!file) return null;
-    let img = null;
-    try { img = await window.createImageBitmap(file); } catch (e) { throw fail('Não consegui abrir essa imagem. Use PNG, JPG ou WebP.'); }
+  async function redrawnFile(file, now, top) {
+    const { img, close: shut } = await B.openImage(file);
     const src = OWN.pixelsIn(img);
+    shut();
     const plain = file.name.replace(/\.[^.]+$/, '');
     const told = plain.match(SIZED);
     const cells = told && told.slice(1).map(Number).every((n) => n >= 1 && n <= 4) ? told.slice(1).map(Number) : null;
@@ -260,40 +272,25 @@
     const count = h('p', 'field__hint');
     function show() {
       made = OWN.drawingFrom(src, v);
-      const sheet = OWN.sheetOf(made, 1);
+      const sheet = OWN.sheetOf(made);
       sheet.className = 'mp-spbring__img';
       sheet.style.setProperty('--ratio', sheet.width / sheet.height);
       view.replaceChildren(sheet);
       count.textContent = src.w + ' × ' + src.h + ' pixels viraram ' + sideName(made.w, made.h) + ', com ' + ctx.plural(OWN.colorsIn(made.frames).size, 'cor', 'cores') + '.';
     }
     show();
-    const ok = await new Promise((resolve) => {
-      const { dlg } = modal('Importar PNG', [h('div', 'mp-bring', h('div', 'mp-bring__left', view, count), h('div', 'mp-form',
+    let close = null;
+    const got = await new Promise((resolve) => {
+      const box = modal('Importar PNG', [h('div', 'mp-bring', h('div', 'mp-bring__left', view, count), h('div', 'mp-form', top && top((v2) => close(v2)),
         group('Tamanho', tiles(SIDES.flatMap((h2) => SIDES.map((w) => ({ id: w + ',' + h2, name: sideName(w, h2), thumb: () => K.footprint([w / SIDE, h2 / SIDE]) }))), v.w + ',' + v.h, (id) => { [v.w, v.h] = id.split(',').map(Number); show(); }, 'mp-tiles--four')),
         segmented('Cores', [[true, 'Paleta do Vortex'], [false, 'As da imagem']], Boolean(v.list), (on) => { v.list = on ? OWN.VORTEX : null; show(); }),
         segmented('Quadros lado a lado na imagem', [1, 2, 3, 4].map((n) => [n, String(n)]), v.frames, (n) => { v.frames = n; show(); }))
-      )], (done) => [ghost('Cancelar', () => done(false)), primary('Usar esta imagem', () => done(true))], resolve);
-      dlg.classList.add('mp-dialog--wide');
+      )], (done) => [ghost('Cancelar', () => done(null)), primary('Usar esta imagem', () => done({}))], resolve);
+      close = box.close;
+      box.dlg.classList.add('mp-dialog--wide');
     });
-    if (img.close) img.close();
     const name = (told ? plain.slice(0, told.index) : plain).replace(/_+/g, ' ').trim().slice(0, 60);
-    return ok ? Object.assign({ name }, made) : null;
-  }
-
-  // O desenho em PNG, de fundo transparente, com o tamanho em casas no nome do arquivo
-  function takePng(drawing, name, cells) {
-    const v = { zoom: 4, all: drawing.frames.length > 1 };
-    const says = h('p', 'field__hint');
-    const show = () => { says.textContent = 'A imagem sai com ' + sideName(drawing.w * v.zoom * (v.all ? drawing.frames.length : 1), drawing.h * v.zoom) + ' pixels.'; };
-    show();
-    const { close } = modal('Exportar PNG', [h('div', 'mp-form',
-      segmented('Tamanho', [1, 4, 8].map((n) => [n, n + '×']), v.zoom, (n) => { v.zoom = n; show(); }),
-      drawing.frames.length > 1 && segmented('Quadros', [[true, 'Os ' + drawing.frames.length + ' lado a lado'], [false, 'Só o que está na tela']], v.all, (on) => { v.all = on; show(); }), says)],
-    () => [ghost('Cancelar', () => close(null)), primary('Baixar', async () => {
-      const sheet = OWN.sheetOf(v.all ? drawing : Object.assign({}, drawing, { frames: [drawing.frames[drawing.at]] }), v.zoom);
-      K.saveFile(await new Promise((resolve) => sheet.toBlob(resolve, 'image/png')), name + (cells.every((n) => n >= 1 && n % 1 === 0) ? ' ' + cells.join('x') : '') + '.png');
-      close(null);
-    })]);
+    return got && !got.way ? Object.assign({ name }, made) : got;
   }
 
   /* ---------- 5. PRÉVIA NO LUGAR ----------
@@ -441,7 +438,8 @@
   };
 
   /* ---------- 7. GUARDAR ----------
-     feito é o desenho pronto: { kind, name, art, data: o que vai para a biblioteca ou para o mapa, asset: a id de quem ele muda na biblioteca } */
+     feito é o desenho pronto: { kind, name, art, data: o que vai para a biblioteca ou para o mapa, asset: a id de quem ele muda na biblioteca }. Uma imagem que
+     entrou como está vem sem art e com folder, a pasta dela */
   const teamOf = (cat) => B.TEAM[cat] || B.TEAM.Aliado;
   function made(kind, name, art, more) {
     const def = OWN.defOf(kind === 'item' ? 'obj' : kind, art);
@@ -450,11 +448,11 @@
         : Object.assign({ k: 'obj', art, name, w: def.w * more.scale, h: def.h * more.scale, rot: 0 }, more.scale !== 1 && { scale: more.scale });
     return { kind, name, art, data, asset: more.asset };
   }
-  // O desenho novo por cima de uma peça que já existe: muda o que vem do desenho e deixa o resto (barras, anotações, inventário) como estava
+  // O desenho novo, ou a imagem, por cima de uma peça que já existe: muda a aparência e o tamanho e deixa o resto (barras, anotações, inventário) como estava
+  const LOOK = ['art', 'a', 'look', 'dye', 'img', 'bare', 'crisp', 'frames', 'fps', 'emoji', 'tint', 'seed', 'scale'];
   function redrawn(old, data) {
-    const next = Object.assign({}, old, { art: data.art, name: data.name }, data.k === 'token' ? { size: data.size, cat: data.cat, color: old.cat === data.cat ? old.color : data.color } : { w: data.w, h: data.h, scale: data.scale });
-    ['look', 'dye', 'a', 'img', 'emoji', 'tint', 'seed'].forEach((key) => { delete next[key]; }); // a aparência de antes
-    if (!next.scale) delete next.scale;
+    const next = Object.assign({}, old, { name: data.name }, data.k === 'token' ? { size: data.size, cat: data.cat, color: old.cat === data.cat ? old.color : data.color } : { w: data.w, h: data.h });
+    LOOK.forEach((key) => { if (data[key] === undefined) delete next[key]; else next[key] = data[key]; });
     return next;
   }
   // other: guarda como outro, e o de antes fica como está. pack: um pack da pessoa, quando é nele que o desenho mora
@@ -462,8 +460,9 @@
     const home = pack ? pack.id : undefined;
     const old = it.asset && !other && (await K.bank.assets(home)).find((a) => a.id === it.asset);
     const data = repeats(it.kind) ? it.data : Object.assign(old && old.kind === it.kind ? redrawn(old.data, it.data) : Object.assign({}, it.data), { name: it.name });
-    it.asset = await K.bank.saveAsset(Object.assign({ folder: SHELF }, old, { kind: it.kind, name: it.name, thumb: '', data }), home);
-    ctx.toast(it.name + (old ? ' mudou ' : ' está ') + (pack ? 'no pack ' + pack.name : old ? 'na sua biblioteca' : 'na sua biblioteca, na pasta ' + SHELF) + '.');
+    const folder = it.folder || SHELF;
+    it.asset = await K.bank.saveAsset(await K.withThumb(Object.assign({ folder }, old, { kind: it.kind, name: it.name, thumb: '', data })), home);
+    ctx.toast(it.name + (old ? ' mudou ' : ' está ') + (pack ? 'no pack ' + pack.name : old ? 'na sua biblioteca' : 'na sua biblioteca, na pasta ' + folder) + '.');
   }
   // A figura de um item da Oficina: um quadrado de side pixels, com o desenho no meio, ampliado sem borrar
   function figureOf(art, side) {
@@ -501,9 +500,10 @@
   /* ---------- 8. A TELA ----------
      openSprites(o) abre a tela por cima da página ou do mapa, uma de cada vez. De onde o desenho parte: draft (um rascunho), asset (da biblioteca), item
      (uma peça ou um token), mat (a letra de um piso ou de uma parede) ou, sem nada disso, uma tela em branco do tipo kind. ask: já abre perguntando o
-     molde. kinds: os tipos que valem, quando não são todos. ok: o nome do botão de guardar. checks: [{ id, text, on }], escolhas ao lado dele.
-     pack: o pack da pessoa em que o asset está, quando não é na biblioteca. save(feito, escolhas): quem guarda, quando não é nenhum dos dois; se
-     devolver false, a tela continua aberta. done(feito, escolhas): avisado depois de fechar. */
+     molde. kinds: os tipos que valem, quando não são todos. ok: o nome do botão de guardar. whole: o do botão de uma imagem que entra como está, quando não é
+     o mesmo. checks: [{ id, text, on }], escolhas ao lado do botão de guardar. pack: o pack da pessoa em que o asset está, quando não é na biblioteca.
+     save(feito, escolhas): quem guarda, quando não é nenhum dos dois; se devolver false, a tela continua aberta. done(feito, escolhas): avisado depois
+     de fechar. */
   const wide = window.matchMedia('(min-width: 1024px)');
   const touch = window.matchMedia('(pointer: coarse)');
   const ZOOMS = [2, 3, 4, 6, 8, 10, 12, 16, 20, 24, 32, 40, 48, 64]; // pixels da tela para cada pixel do desenho
@@ -543,6 +543,7 @@
     const dataNow = () => doc.data[doc.kind] || PLAIN[doc.kind];
     const round = () => repeats(doc.kind); // um piso continua do outro lado
     const cells = () => [doc.w, doc.h].map((n) => ((n - doc.over * 2) / SIDE) * (doc.kind === 'obj' ? doc.scale : 1));
+    const zoom = () => (doc.kind === 'token' ? doc.size / Math.max(...cells()) : doc.kind === 'obj' ? doc.scale : 1); // quantas vezes ele aparece ampliado no mapa
     const sideText = () => sideName(doc.w - doc.over * 2, doc.h - doc.over * 2);
     function ofKind(d, kind) { // o mesmo desenho para outro uso. Quem não passa da casa perde a sobra
       const size = flat(kind) && d.over ? { w: d.w - d.over * 2, h: d.h - d.over * 2, over: 0 } : null;
@@ -765,18 +766,28 @@
     }
     async function remold(title) {
       stop();
-      const start = await pickMold({ kind: doc.kind, title, not: now.id });
-      if (start && !gone) load(start);
-      return Boolean(start);
+      for (;;) {
+        const start = await pickMold({ kind: doc.kind, title, not: now.id });
+        if (!start || gone) return Boolean(start);
+        if (!start.file) { load(start); return true; }
+        if (await bring(start.file)) return true; // desistiu da imagem: volta para os moldes
+      }
     }
-    async function bring() {
+    const pickFile = async () => { stop(); const [file] = await K.pickFiles('image/*'); if (file) await bring(file); };
+    async function bring(file) { // uma imagem do aparelho. Devolve false se a pessoa desistiu dela
       stop();
-      const got = await bringPng({ kind: doc.kind, w: doc.w, h: doc.h, over: doc.over });
-      if (!got || gone) return;
-      if (got.name && Object.values(NEW).includes(now.name)) rename(got.name);
+      const { kind, w, h: hh, over } = doc;
+      const fresh = Object.values(NEW).includes(now.name); // o desenho ainda não tem nome
+      const uses = kinds.filter((k) => k === 'token' || k === 'obj');
+      const as = uses.length > 0 && Object.assign({ kind: uses.includes(kind) ? kind : 'obj', kinds: uses, ok: o.whole || saveText('obj') }, !fresh && { name: now.name }, (now.asset || o.item) && { n: kind === 'token' ? doc.size : Math.max(1, Math.round(Math.max(...cells()))), cat: doc.cat });
+      const got = await bringFile(file, { kind, w, h: hh, over, as });
+      if (!got || gone) return false;
+      if (got.piece) return deliver(Object.assign({ asset: now.asset }, got.piece));
+      if (got.drawing.name && fresh) rename(got.drawing.name);
       sel = null;
-      commit({ w: got.w, h: got.h, over: 0, frames: got.frames, at: 0, from: Array.from(new Set(doc.from.concat('png'))) });
+      commit({ w: got.drawing.w, h: got.drawing.h, over: 0, frames: got.drawing.frames, at: 0, from: Array.from(new Set(doc.from.concat('png'))) });
       renderPanel();
+      return true;
     }
     async function save() {
       if (stroke) finish();
@@ -785,13 +796,16 @@
       const sent = doc;
       const it = made(doc.kind, now.name, artNow(doc.frames), { cat: doc.cat, size: doc.size, scale: doc.scale, asset: now.asset });
       saveB.disabled = true;
-      let after = null;
-      try { after = await (o.save ? o.save(it, picks) : it.kind === 'item' ? intoItem(it) : intoLibrary(it, { other: picks.other, pack: o.pack })); } finally { saveB.disabled = false; }
-      if (after === false) return;
-      if (doc === sent) { touched = false; dropDraft(now.id); } // o que foi pintado enquanto guardava fica em Continuar
+      try { await deliver(it, sent); } finally { saveB.disabled = false; }
+    }
+    async function deliver(it, sent) { // entrega o que ficou pronto e fecha. sent: o desenho que foi guardado; uma imagem que entrou como está não vem dele
+      const after = await (o.save ? o.save(it, picks) : it.kind === 'item' ? intoItem(it) : intoLibrary(it, { other: picks.other, pack: o.pack }));
+      if (after === false) return false;
+      if (doc === sent) { touched = false; dropDraft(now.id); } // o que foi pintado enquanto guardava, ou o que ficou para trás, fica em Continuar
       close();
       if (typeof after === 'function') after();
       if (o.done) o.done(it, picks);
+      return true;
     }
 
     /* ----- A vista ----- */
@@ -1073,7 +1087,7 @@
       const size = button(label, 'btn btn--ghost btn--sm mp-spsize', resize);
       size.append(icon('down'));
       size.title = 'Mudar o tamanho da tela';
-      return [size, ghost('Trocar molde', () => remold()), ghost('Importar PNG', bring)];
+      return [size, ghost('Trocar molde', () => remold()), ghost('Importar PNG', pickFile)];
     };
     const undoB = iconButton('undo', 'Desfazer (Ctrl+Z)', undo);
     const redoB = iconButton('redo', 'Refazer (Ctrl+Y)', redo);
@@ -1244,6 +1258,7 @@
     const body = h('div', 'mp-side__body');
     const slim = h('div', 'mp-spmakers mp-spslim', ...makers()); // no celular, o que não cabe no cabeçalho
     const saveB = primary('', save);
+    const saveText = (kind) => o.ok || (kind === 'item' ? 'Pôr num item' : o.pack ? 'Guardar no pack' : 'Guardar na biblioteca');
     const foot = h('div', 'mp-spfoot');
     function renderPanel() {
       if (gone) return;
@@ -1252,10 +1267,10 @@
       renderInks();
       renderGame();
       refill(body, opt.tab === 'draw' ? [slim, preview.node, toolBox, inkBox, kindBox, quickBox] : [preview.node, kindBox, formBox]);
-      saveB.textContent = o.ok || (doc.kind === 'item' ? 'Pôr num item' : o.pack ? 'Guardar no pack' : 'Guardar na biblioteca');
+      saveB.textContent = saveText(doc.kind);
       const pick = (id, text) => check(text, picks[id], (v) => { picks[id] = v; });
       refill(foot, [...(o.checks || []).map((x) => pick(x.id, x.text)), now.asset && !o.save && doc.kind !== 'item' && pick('other', 'Guardar como outro, sem mexer neste'), saveB,
-        ghost('Exportar PNG', () => { stop(); takePng(doc, now.name, cells()); })].filter(Boolean));
+        ghost('Exportar PNG', () => { stop(); K.takeImage({ title: 'Exportar PNG', name: now.name, looks: [['', K.lookOfDrawing(doc, zoom())]], at: doc.at, still: 'Só o que está na tela' }); })].filter(Boolean));
       preview.show();
     }
     function renderAll() { renderHead(); renderBar(); renderFrames(); renderPanel(); renderAim(); says(); draw(); }
@@ -1314,6 +1329,9 @@
       stepZoom(wheel < 0 ? 1 : -1, at.x, at.y);
       wheel = 0;
     }, { passive: false });
+    const carriesFiles = (ev) => Array.from(ev.dataTransfer.types).includes('Files');
+    on(box, 'dragover', (ev) => { if (!carriesFiles(ev)) return; ev.preventDefault(); ev.dataTransfer.dropEffect = 'copy'; });
+    on(box, 'drop', (ev) => { if (!carriesFiles(ev)) return; ev.preventDefault(); const [file] = ev.dataTransfer.files; if (file) run(bring)(file); });
     on(document, 'keydown', keydown);
     on(document, 'keyup', (ev) => { if (ev.key === ' ') { space = false; if (!hand) stage.classList.remove('is-pan'); } });
     on(window, 'hashchange', close);

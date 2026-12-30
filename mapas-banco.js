@@ -14,7 +14,8 @@
      signals/{id}  o que um mostra aos outros na hora: apontar, régua, vista e traço
    mapPacks/{id} + /assets/{id}           packs; public = aparece para todos. Com postedAt é um mapa publicado: a id é a do mapa
                                             no perfil de quem publicou, e o conteúdo dele fica em assets/map
-   mapImages/{id}                         { data } imagem reduzida, só criada, nunca trocada
+   mapImages/{id}                         { data } imagem, só criada, nunca trocada. A que não cabe num documento vai em partes, cada uma com
+                                            o mesmo começo ("data:image/webp;base64,"), e a referência leva a id de todas: "img:ID.ID"
 
    owner é um id sorteado por perfil. Mesas e packs são lidos por outras pessoas,
    então o código do perfil nunca vai neles.
@@ -64,6 +65,8 @@
       write: (t, w) => { if (w) put(t, path, w); }
     });
     return {
+      parts: 4, // em quantos documentos uma imagem grande pode ir
+      shelf: true, // vale a pena guardar no aparelho o que já foi baixado
       get: async (path) => { const s = await fs.doc(path).get(); return s.exists ? toDoc(s) : null; },
       list: async (path, opts) => (await query(path, opts).get()).docs.map(toDoc),
       set: (path, data) => fs.doc(path).set(clone(data)),
@@ -116,6 +119,8 @@
     window.addEventListener('storage', (ev) => { if (ev.key && ev.key.indexOf(PRE) === 0) notify([ev.key.slice(PRE.length)]); }); // outras abas
     const watch = (path, run) => { const w = { path, run }; watchers.add(w); setTimeout(() => { if (watchers.has(w)) run(); }); return () => watchers.delete(w); };
     const store = {
+      parts: 1,
+      shelf: false,
       get: async (path) => read(path),
       list: async (path, opts) => list(path, opts),
       async batch(writes) { writes.forEach((w) => write(w.path, w.data && w.merge ? Object.assign({}, read(w.path), w.data) : w.data)); notify(writes.map((w) => w.path)); },
@@ -281,13 +286,29 @@
       async saveCard(id, patch) { await store.merge(home + 'mapAssets/' + id, patch); lists.delete('maps'); }, // só o cartão: a pasta
       async removeMap(id) { await store.batch([{ path: home + 'mapAssets/' + id, data: null }, { path: home + 'mapBodies/' + id, data: null }]); lists.delete('maps'); },
 
-      async addImage(data) { const id = newId(); await store.set('mapImages/' + id, { data }); images.set(id, data); return 'img:' + id; },
+      async addImage(data) {
+        const head = data.slice(0, data.indexOf(',') + 1);
+        const [body, size] = [data.slice(head.length), MAX_BODY - head.length];
+        const ids = Array.from({ length: Math.max(1, Math.ceil(body.length / size)) }, newId);
+        await store.batch(ids.map((id, i) => ({ path: 'mapImages/' + id, data: { data: head + body.slice(i * size, (i + 1) * size) } })));
+        const id = ids.join('.');
+        images.set(id, data);
+        if (store.shelf) shelf.put(id, data);
+        return 'img:' + id;
+      },
       async imageData(ref) { // "img:ID" vira o conteúdo; endereço comum passa direto
         if (ref.indexOf('img:') !== 0) return ref;
         const id = ref.slice(4);
-        if (!images.has(id)) { const d = await store.get('mapImages/' + id); images.set(id, d ? d.data : ''); }
-        return images.get(id);
+        const here = images.get(id) || (store.shelf && await shelf.get(id));
+        if (here) return here;
+        const parts = await Promise.all(id.split('.').map((x) => store.get('mapImages/' + x)));
+        if (!parts.every(Boolean)) return '';
+        const data = parts.map((d, i) => (i ? d.data.slice(d.data.indexOf(',') + 1) : d.data)).join('');
+        if (store.shelf) shelf.put(id, data);
+        return data;
       },
+      // Guarda no banco uma imagem aberta com openImage. Devolve { ref, w, h: a medida com que ela ficou }
+      async keepImage(q) { const { data, w, h } = await keptImage(q, store.parts); return { ref: await bank.addImage(data), w, h }; },
 
       myPacks: async () => (await published()).filter((p) => !p.postedAt),
       publicPacks: () => kept('packs/public', () => store.list('mapPacks', { where: ['public', true], limit: 100 })),
@@ -342,29 +363,117 @@
     return bank;
   }
 
-  /* Reduz uma imagem do aparelho até caber num documento. transparent: guarda o fundo transparente */
-  async function shrinkImage(file, maxSide, transparent) {
-    const url = URL.createObjectURL(file);
+  /* ---------- 3. IMAGENS ----------
+     Um sprite entra como ele é, na resolução em que veio (openImage e keepImage). Um fundo, que só precisa cobrir o mapa, encolhe (shrinkImage). */
+  const FAR = 4096; // lado maior de uma imagem guardada: passando disso, há celular que não a desenha
+  const VECTOR = 1024; // um SVG não tem resolução: vira uma imagem com este lado
+  const TINY = 64; // até este lado, é pixel art
+  const LIGHT = 200000; // uma imagem que cabe nisto sem perder nada não perde nada
+
+  // O que já foi baixado fica no aparelho, até SHELF caracteres, e sai o mais velho. Uma imagem nunca muda, então basta baixar uma vez. Sem lugar para guardar, ela vem do banco
+  const SHELF = 120e6;
+  const quiet = (fn) => async (...args) => { try { return await fn(await window.caches.open('vortex-mapas'), ...args); } catch (e) { return ''; } };
+  const shelf = {
+    get: quiet(async (box, id) => { const kept = await box.match('/mapImages/' + id, { ignoreSearch: true }); return kept ? kept.text() : ''; }),
+    put: quiet(async (box, id, data) => { // o tamanho de cada uma vai no endereço dela
+      let left = SHELF - data.length;
+      for (const old of (await box.keys()).reverse()) { left -= Number(old.url.split('?')[1]); if (left < 0) await box.delete(old); }
+      await box.put('/mapImages/' + id + '?' + data.length, new window.Response(data));
+    })
+  };
+
+  const drawnAt = (img, w, h) => {
+    const cv = document.createElement('canvas');
+    cv.width = Math.max(1, Math.round(w));
+    cv.height = Math.max(1, Math.round(h));
+    const c = cv.getContext('2d');
+    c.imageSmoothingQuality = 'high';
+    c.drawImage(img, 0, 0, cv.width, cv.height);
+    return cv;
+  };
+  // Pixel art tem poucas cores e a beirada seca. Numa pintura ou numa foto quase todo pixel tem uma cor só dele, e a beirada some aos poucos
+  function looksCrisp(img, w, h) {
+    if (Math.max(w, h) <= TINY) return true;
+    const [cw, ch] = [Math.min(FAR, w), Math.min(64, h)]; // uma faixa no meio, de um lado ao outro, já diz
+    const cv = document.createElement('canvas');
+    cv.width = cw;
+    cv.height = ch;
+    const c = cv.getContext('2d', { willReadFrequently: true });
+    c.drawImage(img, Math.round((cw - w) / 2), Math.round((ch - h) / 2), w, h);
+    const px = new Uint32Array(c.getImageData(0, 0, cw, ch).data.buffer);
+    const inks = new Set();
+    let [soft, dry] = [0, 0]; // pixels meio transparentes, e beiradas em que o cheio encosta no vazio
+    px.forEach((q, i) => {
+      const a = q >>> 24;
+      if (a > 9) inks.add(q);
+      if (a > 9 && a < 246) soft++;
+      if (i % cw && (a > 9) !== (px[i - 1] >>> 24 > 9)) dry++;
+    });
+    return inks.size <= (dry ? 256 : 64) && soft * 4 <= dry;
+  }
+  // Abre uma imagem do aparelho: { img, w, h: a medida dela, src: o endereço, para mostrar, crisp: é pixel art, close(): solta o endereço }
+  async function openImage(file) {
+    const src = URL.createObjectURL(file);
+    const close = () => URL.revokeObjectURL(src);
+    const img = new Image();
     try {
-      const img = new Image();
-      await new Promise((resolve, reject) => { img.onload = resolve; img.onerror = () => reject(Object.assign(new Error('Não consegui abrir essa imagem. Use JPG, PNG ou WebP.'), { shown: true })); img.src = url; });
-      const [w, hh] = [img.naturalWidth || 512, img.naturalHeight || 512]; // SVG pode vir sem tamanho
-      let side = Math.min(maxSide, Math.max(w, hh));
+      await new Promise((resolve, reject) => { img.onload = resolve; img.onerror = () => reject(Object.assign(new Error('Não consegui abrir essa imagem. Use JPG, PNG ou WebP.'), { shown: true })); img.src = src; });
+    } catch (e) { close(); throw e; }
+    const [w, h] = [img.naturalWidth || 512, img.naturalHeight || 512]; // SVG pode vir sem tamanho
+    if (file.type === 'image/svg+xml') { const k = VECTOR / Math.max(w, h); const cv = drawnAt(img, w * k, h * k); return { img: cv, w: cv.width, h: cv.height, src, crisp: false, close }; }
+    return { img, w, h, src, crisp: looksCrisp(img, w, h), close };
+  }
+
+  // Um canvas em texto, ou '' se o navegador não escreve nesse formato: o Safari não escreve WebP
+  const written = (cv, type, quality) => new Promise((resolve) => {
+    cv.toBlob((blob) => {
+      if (!blob || blob.type !== type) { resolve(''); return; }
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result);
+      reader.readAsDataURL(blob);
+    }, type, quality);
+  });
+  const hasHoles = (cv) => drawnAt(cv, 64, 64).getContext('2d').getImageData(0, 0, 64, 64).data.some((v, i) => i % 4 === 3 && v < 250);
+  /* O conteúdo de uma imagem aberta, para o banco: { data, w, h }. Ela fica na resolução em que veio, e a pixel art não perde nada. Só encolhe se passa de
+     FAR ou se, mesmo em partes, não cabe. Escrever de novo também deixa para trás o que a câmera anota numa foto, como o lugar.
+     ways: [formato, qualidade, até quantos caracteres serve], do melhor para o mais leve */
+  async function keptImage({ img, w, h, crisp }, parts) {
+    const room = (MAX_BODY - 40) * parts; // 40: o começo de cada parte
+    const webp = (await written(drawnAt(img, 1, 1), 'image/webp', 0.9)) !== '';
+    for (let fit = Math.min(1, FAR / Math.max(w, h)); ; fit *= 0.8) {
+      const cv = drawnAt(img, w * fit, h * fit);
+      const whole = crisp && fit === 1;
+      const paint = webp ? 'image/webp' : hasHoles(cv) ? '' : 'image/jpeg';
+      const ways = [
+        (whole || cv.width * cv.height <= 512 * 512) && ['image/png', 1, whole ? room : LIGHT],
+        paint && [paint, 0.92, MAX_BODY],
+        paint && [paint, 0.85, room],
+        paint && [paint, 0.7, room],
+        !paint && ['image/png', 1, room]
+      ].filter(Boolean);
+      for (const [type, quality, most] of ways) {
+        const data = await written(cv, type, quality);
+        if (data && data.length <= most) return { data, w: cv.width, h: cv.height };
+      }
+    }
+  }
+
+  // Encolhe uma imagem do aparelho até caber num documento, em JPEG
+  async function shrinkImage(file, maxSide) {
+    const { img, w, h, close } = await openImage(file);
+    try {
+      let side = Math.min(maxSide, Math.max(w, h));
       let quality = 0.85;
       for (;;) {
-        const fit = side / Math.max(w, hh);
-        const cv = document.createElement('canvas');
-        cv.width = Math.max(1, Math.round(w * fit));
-        cv.height = Math.max(1, Math.round(hh * fit));
-        cv.getContext('2d').drawImage(img, 0, 0, cv.width, cv.height);
-        const data = cv.toDataURL(!transparent ? 'image/jpeg' : side <= 256 ? 'image/png' : 'image/webp', quality); // figura pequena costuma ser pixel art, que o WebP borra
+        const fit = side / Math.max(w, h);
+        const data = drawnAt(img, w * fit, h * fit).toDataURL('image/jpeg', quality);
         if (data.length <= MAX_BODY) return data;
         if (quality > 0.6) quality -= 0.12; else side = Math.round(side * 0.8);
       }
-    } finally { URL.revokeObjectURL(url); }
+    } finally { close(); }
   }
 
-  /* ---------- 3. PACKS INICIAIS ---------- */
+  /* ---------- 4. PACKS INICIAIS ---------- */
   const TEAM = { Aliado: '#2b7896', Inimigo: '#b8433f', NPC: '#b9792a', Criatura: '#7a4cd0' }; // de que lado um token está, e a cor de cada lado
   const CATEGORIES = Object.keys(TEAM);
   const NICHES = ['Fantasia', 'Masmorra', 'Natureza', 'Cidade', 'Sci-fi', 'Horror'];
@@ -410,5 +519,5 @@
   SEED_PACKS.forEach((p) => { p.seed = true; p.author = 'Vortex'; p.assets.forEach((a, i) => { a.id = p.id + '-' + i; }); });
   const seedOf = (id) => SEED_PACKS.find((p) => p.id === id) || null;
 
-  window.VORTEX_MAPAS_BANCO = { cloudStore, localStore, joined, createBank, shrinkImage, newId, clone, POSTS, TEAM, CATEGORIES, NICHES, SEED_PACKS };
+  window.VORTEX_MAPAS_BANCO = { cloudStore, localStore, joined, createBank, openImage, shrinkImage, FAR, newId, clone, POSTS, TEAM, CATEGORIES, NICHES, SEED_PACKS };
 })();
