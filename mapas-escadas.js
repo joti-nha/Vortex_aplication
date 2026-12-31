@@ -147,7 +147,7 @@
       const sc = ed.scene();
       const size = token.size || 1;
       const { f, land, box, rows } = fog.level(goal.order);
-      const grid = Object.assign({}, sc.grid, { snap: true });
+      const grid = M.byCells(sc.grid);
       const ground = (x, y) => (land.ground ? land.ground[V.spotIn(box, x, y)] : 0);
       const [door] = goal.cells.slice().sort((a, b) => Math.hypot(a[0] + 0.5 - goal.tip.x, a[1] + 0.5 - goal.tip.y) - Math.hypot(b[0] + 0.5 - goal.tip.x, b[1] + 0.5 - goal.tip.y));
       const at = goal.ground === undefined ? ground(...door) : goal.ground;
@@ -297,7 +297,7 @@
       const { feet } = A.feetOf(sc, token);
       const { f, box, base, ground } = fieldOf(order);
       const climb = { from: null, to: ground, max: 0, z: feet + jump.high - base }; // passa por cima do que é mais baixo do que o salto
-      const grid = Object.assign({}, sc.grid, { snap: true });
+      const grid = M.byCells(sc.grid);
       const others = tokens().filter((q) => q.id !== token.id && (gm || fog.sight(q, 'me')));
       const known = (n, x, y) => gm || !fog.on() || fog.knows('me', n, x, y) > 0;
       const clear = (p) => {
@@ -483,7 +483,7 @@
       return goals.flatMap(({ order }) => {
         const f = M.floorAt(sc, ...cellOf(it), order);
         if (!f || !shown(f)) return [];
-        const ladder = it.a === 'escotilha' && Object.assign(M.pieceItem('escada-mao', true), M.snap(Object.assign({}, sc.grid, { snap: true }), it.x, it.y, 1, 2), { l: it.l, z: it.z });
+        const ladder = it.a === 'escotilha' && Object.assign(M.pieceItem('escada-mao', true), M.snap(M.byCells(sc.grid), it.x, it.y, 1, 2), { l: it.l, z: it.z });
         return [ed.newOp(Object.assign({}, ladder || it, !kind.lift && !ladder && { state: wayOf(it) > 0 ? 'down' : 'up' }, { id: B.newId(), f: f.id, by: ed.me }))];
       });
     }

@@ -59,9 +59,10 @@
     const thumbs = new Map(); // peça: { look, node }, para a lista mudar sem desenhar tudo de novo
     function thumbOf(it) {
       const rec = links.who(it) || {};
-      const face = it.k === 'token' && !M.figureOf(it) && !K.brought(it) && (rec.face || rec.img);
+      const face = it.k === 'token' && !M.figureOf(it) && !K.brought(it) && rec.face;
       const color = rec.color || it.color;
-      const look = JSON.stringify([face, rec.name, it.name, it.a, it.look, it.art, it.dye, it.img, it.bare, it.frames, it.emoji, it.tint, it.state, color]);
+      const as = M.worn(it);
+      const look = JSON.stringify([face, rec.name, it.name, it.a, as.look, as.art, as.dye, face ? '' : as.img, as.bare, as.frames, it.emoji, it.tint, it.state, color]);
       const old = thumbs.get(it.id);
       if (old && old.look === look) return old.node;
       const node = h('span', 'mp-stock__thumb', face ? K.face(face, it.name) : K.itemThumb(Object.assign({}, it, { rot: 0, color }), SIDE));
@@ -79,7 +80,7 @@
     const openIt = (id) => () => { const it = now(id); if (!it) throw K.fail('Essa peça já não está no mapa.'); bags.open(it); };
     const rowOf = (it) => ({
       key: it.id, name: stock.nameOf(it), thumb: () => thumbOf(it), open: openIt(it.id), go: gm ? () => s.choose(it.id) : null, packs: packsOf(it),
-      meta: [gm && s.floorName(it.f), stock.hiddenFor(it) || stock.sumOf(it), it.bag && it.bag.shut && 'trancado', gm && it.hidden && 'escondido']
+      meta: [gm && s.floorName(it.f), stock.hiddenFor(it) || stock.sumOf(it), it.bag && it.bag.shut && 'trancado', gm && it.hidden && 'oculto']
     });
 
     /* ---------- 2. ONDE ESTÁ ---------- */
@@ -91,7 +92,7 @@
       s.scene().items.forEach((it) => {
         const kind = stock.kindOf(it);
         if (kind === 'sheet') group.push(rowOf(it));
-        else if (kind === 'loose') ground.push(Object.assign(rowOf(it), { name: stock.itemsOf(it).map((x) => said([x.name, x.qty])).join(', '), packs: [], meta: [s.floorName(it.f), it.hidden && 'escondido'] }));
+        else if (kind === 'loose') ground.push(Object.assign(rowOf(it), { name: stock.itemsOf(it).map((x) => said([x.name, x.qty])).join(', '), packs: [], meta: [s.floorName(it.f), it.hidden && 'oculto'] }));
         else if (kind && it.k === 'token') { if (stock.hiddenFor(it) || stock.itemsOf(it).length) tokens.push(rowOf(it)); else bare++; } else if (kind && it.bag) objects.push(rowOf(it));
       });
       return { groups: [['Grupo', group], ['Criaturas e outros tokens', tokens], ['Objetos', objects], ['No chão', ground]], bare };
@@ -125,7 +126,7 @@
           const rows = open.concat(hidden).map((o) => M.fullItem(o)).filter((it) => !it.char && !it.foe && (it.item || (it.bag && (it.k === 'obj' || it.bag.items.length)))).map((it) => {
             const items = it.bag ? it.bag.items.map((x) => I.open(x)) : [I.open({ id: it.item }, it.name)];
             const go = () => camp.goTo(code, it.id);
-            return { key: code + it.id, name: it.name || 'Objeto', meta: [!items.length && 'vazio', it.hidden && 'escondido'], packs: [['', pairs(items)]], thumb: () => h('span', 'mp-stock__thumb', K.itemThumb(Object.assign({}, it, { rot: 0 }), SIDE)), open: go, go: null };
+            return { key: code + it.id, name: it.name || 'Objeto', meta: [!items.length && 'vazio', it.hidden && 'oculto'], packs: [['', pairs(items)]], thumb: () => h('span', 'mp-stock__thumb', K.itemThumb(Object.assign({}, it, { rot: 0 }), SIDE)), open: go, go: null };
           });
           return { code, name, rows: rows.sort(byName), lines: rolls.filter((d) => d.flag === 'bag').map((d) => lineOf(d, { code, name })) };
         }));

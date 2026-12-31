@@ -18,8 +18,8 @@
   const exact = (v) => Math.round(v * 1e4) / 1e4;
   const radians = (deg) => ((deg || 0) * Math.PI) / 180;
   const defOf = (it) => M.defOf(it) || {};
-  // Token, objeto, escada e o que mais fica no chão. Numa porta de parede quem manda no tamanho e no lado é a parede
-  const resizes = (it) => it.k === 'token' || it.k === 'obj' || (it.k === 'door' && !defOf(it).wall);
+  // Token, objeto, escada e o que mais fica no chão. Numa porta de parede quem manda no tamanho e no lado é a parede, a não ser que ela esteja solta da grade
+  const resizes = (it) => it.k === 'token' || it.k === 'obj' || (it.k === 'door' && (!defOf(it).wall || Boolean(it.loose)));
 
   /* ---------- 1. TAMANHO ---------- */
   const TIMES = [0.5, 1, 1.5, 2, 3, 4]; // quantas vezes o tamanho original
@@ -140,7 +140,7 @@
   /* ---------- 4. AS ALÇAS ----------
      Ficam do lado de fora da moldura, para não taparem a peça: girar, em cima; aumentar, no canto; esticar, nos lados. A que cairia fora
      da tela passa para o lado oposto. Cada uma é { id, at: de que lado da peça ela está, x, y em casas, turn: para onde é o lado de fora }.
-     ed: o que o editor empresta: { view(): { x, y, s }, open(): a parte livre da tela, { l, t, r, b } em pixels, loose(): sem encaixar na grade,
+     ed: o que o editor empresta: { view(): { x, y, s }, open(): a parte livre da tela, { l, t, r, b } em pixels, loose(peça): ela não encaixa na grade,
      label(c, px, texto, x, y, alinhamento) } */
   const SPOTS = { rot: [[0, -1], [0, 1]], size: [[1, 1], [-1, 1], [1, -1], [-1, -1]], x: [[1, 0], [-1, 0]], y: [[0, 1], [0, -1]], reach: [[1, 0], [-1, 0], [0, 1], [0, -1]] };
   const SAYS = { rot: 'Girar', size: 'Arraste para aumentar', x: 'Arraste para esticar', y: 'Arraste para esticar', reach: 'Arraste para mudar o alcance' };
@@ -237,7 +237,7 @@
     // O que muda na peça com o ponteiro em p
     function pull(g, p) {
       const it = g.item;
-      const loose = ed.loose();
+      const loose = ed.loose(it);
       if (g.handle === 'rot') return turned(it, near((it.rot || 0) + ((bearing(it, p) - g.from) * 180) / Math.PI, loose ? 1 : it.k === 'token' ? 45 : 15));
       const out = gap(g.handle) / ed.view().s;
       const step = loose ? 1 / SIDE : 0.5;

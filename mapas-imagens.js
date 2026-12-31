@@ -417,7 +417,8 @@
     build();
   }
   // Uma peça, ou várias, como estão no mapa e de fundo transparente
-  async function takePieces(items, name) {
+  async function takePieces(list, name) {
+    const items = list.map(M.worn);
     if (!items.every((it) => !it.img || K.getImage(it.img))) K.ctx.toast('Abrindo a imagem...');
     if (!await K.arrived(items)) throw fail('A imagem não chegou. Veja a internet e tente de novo.');
     const framed = items.some((it) => it.k === 'token' && (it.img || M.figureOf(it)));

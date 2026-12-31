@@ -23,13 +23,14 @@
 
   /* ---------- 1. AJUSTES ----------
      mode: 'off' | 'manual' | 'tokens' | 'explore' · memory (quem lembra): 'none' | 'each' | 'group' · absent e guest (o que vê quem
-     não tem token em cena e quem só assiste): 'none' | 'group' | 'all' · live: a vista acompanha o arrasto · warn: o pincel avisa
-     quem vai aparecer · color, back e image: a cor, a textura e a imagem do que nunca foi visto · tint e keep: a cor e a força do que é
-     lembrado · edge: 'dots' | 'straight' · veil: a névoa na tela do mestre, em % · ghosts: marca da última posição · age: em quantas
-     rodadas a memória some (0 nunca) · fade: segundos para a luz geral mudar · walls: false deixa quem joga atravessar parede ·
-     cut: os circuitos de luz desligados · clear: quanta luz é preciso para ver alguém com nitidez, em % · sky: 'roof' (o dia não entra embaixo de
-     um teto) | 'all' · test: o radar pede teste · stay: até quando um sinal fica, 'turn' (o próximo turno de quem achou), um número de rodadas ou
-     'gm' (quem mestra apaga) · noise: a que distância se ouve um disparo, em metros */
+     não tem token em cena e quem só assiste): 'none' | 'group' | 'all' · live (a vista muda): false, ao soltar o token; true, durante o
+     arrasto; 'known', o híbrido, que acompanha o arrasto só pelo que já se conhecia · warn: o pincel avisa quem vai aparecer · color, back
+     e image: a cor, a textura e a imagem do que nunca foi visto · tint e keep: a cor e a força do que é lembrado · edge: 'dots' |
+     'straight' · veil: a névoa na tela do mestre, em % · ghosts: marca da última posição · age: em quantas rodadas a memória some (0
+     nunca) · fade: segundos para a luz geral mudar · walls: false deixa quem joga atravessar parede · cut: os circuitos de luz desligados ·
+     clear: quanta luz é preciso para ver alguém com nitidez, em % · sky: 'roof' (o dia não entra embaixo de um teto) | 'all' · test: o
+     radar pede teste · stay: até quando um sinal fica, 'turn' (o próximo turno de quem achou), um número de rodadas ou 'gm' (quem mestra
+     apaga) · noise: a que distância se ouve um disparo, em metros */
   const PLAIN = { mode: 'off', memory: 'group', absent: 'group', guest: 'group', live: false, warn: true, color: '#080b12', back: 'lines', image: '', tint: '#8a8f98', keep: 35, edge: 'dots', veil: 45, ghosts: true, age: 0, fade: 3, walls: true, cut: [], clear: 25, sky: 'roof', test: true, stay: 'turn', noise: 30 };
   const fogOf = (scene) => (scene.fog ? Object.assign({}, PLAIN, scene.fog) : PLAIN);
   const GROUP = 'grupo'; // quem enxerga pelos aliados que não são ficha de ninguém
@@ -241,23 +242,30 @@
     const setNow = () => fogOf(s.scene());
 
     /* ---------- 4. QUEM ENXERGA ---------- */
-    // Tudo o que vale para a conta de agora. Muda alguma parte, e ela recomeça
-    let now = { key: [], n: 0 };
+    /* Tudo o que vale para a conta de agora. Muda alguma parte, e ela recomeça. São duas: still, com cada um no seu lugar, e aloft, com os tokens
+       de um arrasto que a vista acompanha */
+    const sums = { still: { key: [] }, aloft: { key: [] } };
+    let made = 0; // quantas contas já foram feitas, que é o número da última
     let touched = 0; // sobe quando uma ficha ou a campanha muda
     let lifted = null; // tokens fora do lugar, quando a vista acompanha o arrasto
+    const flying = () => Boolean(lifted && lifted.size);
     function fresh() {
       const sc = s.scene();
-      const key = [sc.items, sc.floors, sc.groups, sc.blocks, sc.layers, sc.fog, sc.dark, memory.n, touched, lifted ? Array.from(lifted.values(), (it) => it.x + ',' + it.y + ',' + it.rot).join() : ''];
-      if (key.some((v, i) => v !== now.key[i])) {
+      const which = flying() ? 'aloft' : 'still';
+      const key = [sc.items, sc.floors, sc.groups, sc.blocks, sc.layers, sc.fog, sc.dark, memory.n, touched, flying() ? Array.from(lifted.values(), (it) => it.x + ',' + it.y + ',' + it.rot).join() : ''];
+      if (key.some((v, i) => v !== sums[which].key[i])) {
         const e = M.extentOf(sc);
         const [x, y] = [Math.floor(e.x / 8) * 8, Math.floor(e.y / 8) * 8]; // de oito em oito, para não recomeçar a cada casa pintada na beira
         const [X, Y] = [Math.ceil((e.x + e.w) / 8) * 8, Math.ceil((e.y + e.h) / 8) * 8];
         const hidden = new Set(sc.layers.filter((l) => l.hidden).map((l) => l.id));
-        now = { key, n: now.n + 1, scene: sc, set: fogOf(sc), box: { x, y, w: X - x, h: Y - y }, secret: (it) => it.hidden || hidden.has(it.l), states: new Map(), masks: new Map(), sight: new Map(), viewers: new Map(), looks: new Map(), lids: new Map(), feet: new Map(), levels: null };
-        now.items = lifted ? K.ride(sc.items.map((it) => lifted.get(it.id) || it)) : sc.items;
+        const now = { key, n: ++made, scene: sc, set: fogOf(sc), box: { x, y, w: X - x, h: Y - y }, secret: (it) => it.hidden || hidden.has(it.l), states: new Map(), masks: new Map(), sight: new Map(), viewers: new Map(), looks: new Map(), lids: new Map(), feet: new Map(), levels: null };
+        now.items = flying() ? K.ride(sc.items.map((it) => lifted.get(it.id) || it)) : sc.items;
+        sums[which] = now;
       }
-      return now;
+      return sums[which];
     }
+    function settled(fn) { const was = lifted; lifted = null; try { return fn(); } finally { lifted = was; } } // uma conta com cada um no seu lugar, mesmo no meio do arrasto
+    const halfway = () => flying() && setNow().live === 'known'; // no híbrido, o arrasto não mostra nada que já não se conhecesse
     // Os itens de cada altura, já separados pelo que interessa aqui
     function levelsNow() {
       const q = fresh();
@@ -503,6 +511,7 @@
         if (v.key !== 'none') put('open', q.set.mode === 'manual' ? show : (i) => { state[i] = Math.max(state[i], 1); });
         put('show', show);
         put('hide', (i) => { state[i] = sight[i] = 0; });
+        if (halfway()) settled(() => stateOf(v, order)).forEach((was, i) => { if (!was) state[i] = sight[i] = 0; else if (was === 2 && !state[i] && remembers(q.set)) state[i] = 1; });
       }
       q.states.set(key, { state, sight });
       return q.states.get(key);
@@ -536,7 +545,7 @@
     }
     const isOn = () => setNow().mode !== 'off';
     const belongs = (v, it) => hero(it) && v.ids.includes(it.char);
-    const own = (v, it) => it.k === 'token' && (belongs(v, it) || (!v.all && !it.foe && forWhom(v, it)) || (v === viewer('me') && !s.gm && it.by === s.me));
+    const own = (v, it) => it.k === 'token' && (belongs(v, it) || (!v.all && !it.foe && forWhom(v, it)) || (!s.gm && it.by === s.me && v.key === viewer('me').key));
     const ally = (it) => Boolean(it.char) || (it.cat === 'Aliado' && !it.foe);
     const found = (v, it) => !it.hide || ally(it) || (it.hide.found || []).some((id) => v.group || id === GROUP || v.ids.includes(id)); // quem se esconde só aparece para quem passou no teste
     // Quanto alguém vê de um token agora: 0, V.HAZY (um vulto) ou V.CLEAR
@@ -547,7 +556,7 @@
       if (!found(v, it)) return 0;
       if (!q.looks.has(v.key)) q.looks.set(v.key, new Map());
       const looks = q.looks.get(v.key);
-      if (!looks.has(it)) looks.set(it, lookAt(v, it));
+      if (!looks.has(it)) looks.set(it, Math.min(lookAt(v, it), halfway() ? settled(() => sightOn(v, it)) : V.CLEAR));
       return looks.get(it);
     }
     function lookAt(v, it) {
@@ -833,7 +842,8 @@
       const { box, items } = fresh();
       const top = topOf(order);
       const here = (o, it) => o === order || Boolean(top && top.map[cellIn(it)] === o); // quem se vê daqui no próprio lugar
-      const marks = isOn() && setNow().ghosts ? Array.from(follow(v).values()).filter((g) => g.on && here(g.order, g.it)).map((g) => ({ it: g.it, alpha: 0.45, dim: g.dim })) : [];
+      const lost = (g) => g.on || (halfway() && !sightOn(v, g.it)); // no híbrido, as marcas são as de antes do arrasto, mais quem saiu da vista nele
+      const marks = isOn() && setNow().ghosts ? Array.from((halfway() ? settled(() => follow(v)) : follow(v)).values()).filter((g) => lost(g) && here(g.order, g.it)).map((g) => ({ it: g.it, alpha: 0.45, dim: g.dim })) : [];
       return marks.concat(items.flatMap((raw) => {
         const got = raw.k === 'token' ? sightOn(v, raw) : 0;
         if (!got) return [];

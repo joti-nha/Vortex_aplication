@@ -2,7 +2,7 @@
    VORTEX | mapas-blocos.js
    O espaço de trabalho no editor. Em volta do mapa não há borda: cada área é um bloco, e um bloco não precisa encostar no outro.
    Daqui saem a lista de blocos, a moldura e as alças deles no mapa e o que se faz com um só: mudar a medida, mover, girar,
-   duplicar, esconder, baixar a imagem, virar outro mapa ou uma mesa.
+   duplicar, ocultar, baixar a imagem, virar outro mapa ou uma mesa.
    As contas (o que é um bloco, tirar e pôr um pedaço do mapa) são do mapas-motor.js, seção 6.
    Só é baixado quando alguém abre a aba Mapas (quem pede é o mapas.js).
    Índice: 1 Moldura justa · 2 Consultas · 3 Mudanças num bloco · 4 Imagem · 5 No mapa · 6 Painel
@@ -229,7 +229,7 @@
       const base = seen.floors.find((f) => f.id === flat().id);
       const cards = h('div', 'mp-sizecards mp-blockcards',
         ...all.map((b) => card(b.name, b.w + ' × ' + b.h, plan(b), () => picture(boxOf(b), b.name))),
-        card('O mapa todo', whole.w + ' × ' + whole.h + (seen === ed.scene() ? '' : ' · sem os escondidos'), K.planOf(base.rows, seen.items.filter((it) => it.f === base.id && it.k === 'obj'), whole, M.blocksOf(seen)), () => picture(whole, '', seen)),
+        card('O mapa todo', whole.w + ' × ' + whole.h + (seen === ed.scene() ? '' : ' · sem os ocultos'), K.planOf(base.rows, seen.items.filter((it) => it.f === base.id && it.k === 'obj'), whole, M.blocksOf(seen)), () => picture(whole, '', seen)),
         card('Uma parte', 'marcada no mapa', icon('outline'), part));
       const { close } = K.modal('O que vai na imagem?', [cards], (done) => [ghost('Cancelar', () => done(null))], (fn) => { if (fn) K.run(fn)(); });
       return null;
@@ -292,7 +292,7 @@
       };
       const tint = (b, color) => { c.save(); c.globalAlpha = 0.16; c.fillStyle = color; c.fillRect(b.x, b.y, b.w, b.h); c.restore(); };
       const many = list().length > 1;
-      list().forEach((b) => { if (b.id !== on.id) frame(b, quiet, 2, true, b.name + (b.hidden ? ' (escondido)' : '')); });
+      list().forEach((b) => { if (b.id !== on.id) frame(b, quiet, 2, true, b.name + (b.hidden ? ' (oculto)' : '')); });
       const grow = own && own.grow;
       const box = grow ? { x: on.x - grow.l, y: on.y - grow.t, w: on.w + grow.l + grow.r, h: on.h + grow.t + grow.b } : own && own.mode === 'shift' ? M.shiftBox(boxOf(on), own.dx, own.dy) : on;
       const color = box === on || roomy(box, on) ? accent : bad;
@@ -313,7 +313,7 @@
         });
       }
       const grips = ed.tool() === 'size';
-      frame(box, color, many ? 3 : 2, false, many && on.name + (on.hidden ? ' (escondido)' : ''), grips && 11);
+      frame(box, color, many ? 3 : 2, false, many && on.name + (on.hidden ? ' (oculto)' : ''), grips && 11);
       if (grow) ed.label(c, px, box.w + ' × ' + box.h, box.x + box.w / 2, box.y + box.h / 2);
       if (grips) edgesOf(on, gripSize(px, wide), grow).forEach((q) => K.knob(c, px, q, wide ? 11 : 14, own && own.edge ? q.id === own.edge.id : q.id === hot, accent));
       if (ed.tool() !== 'block') return;
@@ -331,9 +331,9 @@
     const toggle = (id) => ed.setTool(ed.tool() === id ? 'size' : id);
     function blockRow(b, many) {
       return K.floorRow({
-        name: b.name, plan: ed.planOf(flat(), b), on: b.id === now().id, off: b.hidden, note: b.w + ' × ' + b.h + (b.hidden ? ' · escondido' : ''),
+        name: b.name, plan: ed.planOf(flat(), b), on: b.id === now().id, off: b.hidden, note: b.w + ' × ' + b.h + (b.hidden ? ' · oculto' : ''),
         pick() { pick(b); ed.refresh(); ed.fit(b); },
-        after: many ? [iconButton(b.hidden ? 'eyeoff' : 'eye', (b.hidden ? 'Mostrar ' : 'Esconder ') + b.name + (b.hidden ? ' aos jogadores' : ' dos jogadores'), () => hide(b))] : []
+        after: many ? [iconButton(b.hidden ? 'eyeoff' : 'eye', (b.hidden ? 'Mostrar ' : 'Ocultar ') + b.name + (b.hidden ? ' aos jogadores' : ' dos jogadores'), () => hide(b))] : []
       });
     }
     function fresh() { // as opções de um bloco novo

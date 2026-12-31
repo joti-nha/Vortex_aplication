@@ -34,19 +34,19 @@
     const arriving = new Map(); // NPC a caminho da arena: { e: a ficha dele, se já está aqui; name, cur: o que já perdeu, was: os números do token }
     const aside = new Set(); // criaturas que o mestre deixou fora da arena por querer: o aviso não fala delas
     let seen = new WeakMap(); // token: o que ele mostra, refeito quando algo muda
-    const touch = () => { seen = new WeakMap(); if (ed()) ed().changed(); };
+    const learn = () => C.people().forEach((p) => { if (p.char) K.learnLook({ id: p.char, image: p.img, species: p.species, sheet: p.sheet }); }); // como cada personagem aparece
+    const touch = () => { seen = new WeakMap(); learn(); if (ed()) ed().changed(); };
     const at = (it) => C.people().get(keyOf(it));
     const layersOf = (p) => { const l = late.get(p.id); return l ? p.layers.map((q) => (q.key in l.goal ? Object.assign({}, q, { cur: l.goal[q.key] }) : q)) : p.layers; };
 
-    // O mesmo formato de mapas-fichas.js. A imagem do NPC é a do token; a da arena só entra quando o token não tem nenhuma. A de um personagem é o
-    // retrato dele, a não ser que a pessoa tenha trazido outra
+    // O mesmo formato de mapas-fichas.js. A imagem do NPC é a do token; a da arena só entra quando o token não tem nenhuma
     function who(it) {
       const p = at(it);
       if (!p) return it.foe && C.bodyOf(it.foe) ? { gone: true, name: it.name, layers: [], bars: [], state: K.STATE.morto, down: true, tags: [], marks: [], turn: false } : null; // saiu da arena, mas o corpo ainda guarda o saque
       if (seen.has(it)) return seen.get(it);
       const layers = layersOf(p);
       const rec = {
-        sheet: p.sheet, name: it.mask ? it.name : p.name, species: p.species, face: p.img, img: (it.foe && it.img) || K.brought(it) ? '' : p.img, layers, bars: K.barsOf(layers), def: p.def, note: p.note, move: p.move, body: p.body, gear: p.gear, items: p.items, tests: p.tests,
+        sheet: p.sheet, name: it.mask ? it.name : p.name, species: p.species, face: p.img, img: it.foe && !it.img ? p.img : '', layers, bars: K.barsOf(layers), def: p.def, note: p.note, move: p.move, body: p.body, gear: p.gear, items: p.items, tests: p.tests,
         state: K.STATE[p.state], down: Boolean(p.state), tags: p.tags, marks: p.tags.map((t) => K.shortOf(t.n)), turn: p.turn,
         color: p.team && p.team.color, cuts: p.team ? CUTS[p.team.at % CUTS.length] : undefined, says: p.team ? 'Time ' + p.team.name : 'Fora do combate',
         side: p.team ? p.team.id : '' // sem time, não é inimigo nem aliado de ninguém
@@ -162,6 +162,7 @@
       if (!list.length) return [];
       return [K.field('Abre', K.select([['', 'Nada']].concat(list.map((ref) => [ref, callOf(ref)])), it.opens && C.stall(it.opens) ? it.opens : '', (v) => ed().change([it], { opens: v || undefined })), 'Quem chega ao lado toca aqui e abre.')];
     }
+    learn();
     // Os tokens do mapa mudaram, aqui ou em outro aparelho
     const moved = () => { if (cast.top) cast.top.renew(); };
 
@@ -235,7 +236,7 @@
       form(it) {
         const p = at(it);
         if (!C.gm || it.k !== 'token') return [];
-        if (!p) return [it.creature && it.hidden && h('p', 'block__hint', 'Escondido, ele fica fora da arena. Entra nela quando você mostrar.'), it.creature && !it.hidden && K.row(primary('Pôr na arena', () => cast.joinAll([it]))), ...stallForm(it)].filter(Boolean);
+        if (!p) return [it.creature && it.hidden && h('p', 'block__hint', 'Oculto, ele fica fora da arena. Entra nela quando você mostrar.'), it.creature && !it.hidden && K.row(primary('Pôr na arena', () => cast.joinAll([it]))), ...stallForm(it)].filter(Boolean);
         const team = p.team && K.field('Time', K.select(C.teams().map((t) => [t.id, t.name]), p.team.id, (v) => run(C.setTeam)(p.id, v)));
         return [team, ...stallForm(it), it.foe && K.row(ghost('Tirar da arena', () => { aside.add(it.id); ed().change([it], leaving(it)); }))].filter(Boolean);
       },
@@ -260,9 +261,7 @@
     function faceOf(id, name) {
       const it = tokenOf(id);
       const p = C.people().get(id);
-      if (it && M.figureOf(it)) return K.figureThumb(Object.assign({}, it, { rot: 0 }), 34);
-      if (it && K.brought(it)) return K.assetThumb({ kind: 'token', data: Object.assign({}, it, { rot: 0, color: (p && p.team && p.team.color) || it.color }) });
-      return K.face(p ? p.img : '', name);
+      return (it && K.tokenThumb(it, 34, p && p.team && p.team.color)) || K.face(p ? p.img : '', name);
     }
     function drawStrip(turn) {
       strip.hidden = !turn;
@@ -446,7 +445,7 @@
     const F = K.search;
     let close = null;
     const list = F.panel({
-      compact: true, hint: 'Buscar mapa', empty: own ? 'Você ainda não fez nenhum mapa.' : 'Nenhum mapa salvo ainda.', types: ['meu', 'exemplo'],
+      hint: 'Buscar mapa', empty: own ? 'Você ainda não fez nenhum mapa.' : 'Nenhum mapa salvo ainda.', types: ['meu', 'exemplo'],
       sources: own ? [{ when: 'now', get: async () => (await F.myMaps()).filter((x) => !x.card.by) }] : [{ when: 'now', get: F.myMaps }, { when: 'now', get: async () => F.examples() }],
       sections: (all, still) => (still ? [['Seus mapas', all.filter((x) => x.type === 'meu')], ['Exemplos', all.filter((x) => x.type === 'exemplo')]].filter(([, some]) => some.length) : [['', all]]),
       act: run(async (x) => { close(); await done(x.type === 'meu' ? await K.fetchScene(x.card.id) : F.sceneOf(x.def).scene, x.card); }),

@@ -36,7 +36,8 @@
      mapas-nevoa.js                  o que cada um vê, o que só lembra e o que nunca viu
      mapas-areas.js                  fumaça, escuridão, perigo, alarme, passagem e texto em casas do mapa
      mapas-pinceis.js                as formas que se marcam no mapa: a névoa, uma área, a regra de uma parede
-     mapas-visibilidade.js           o painel Visibilidade, as regras das paredes e das portas e o Ver como
+     mapas-visibilidade.js           as abas Névoa e Luz, as regras das paredes e das portas e o Ver como
+     mapas-ocultos.js                a aba Ocultos: o que está no mapa e quem joga não vê
      mapas-relevo.js                 o painel Altura: o relevo, os tetos, o pé-direito dos andares e a altura de cada peça
      mapas-escadas.js                escada, elevador, escotilha e buraco, que levam um token a outra altura; a queda, o salto e o empurrão
      mapas-sentidos.js               os radares, o barulho, quem se esconde, a lanterna e o nome que os outros leem
@@ -51,7 +52,7 @@
   const M = window.VORTEX_MAPAS_MOTOR;
   const B = window.VORTEX_MAPAS_BANCO;
   const { clamp } = M;
-  const PARTS = ['mapas-arte.js', 'mapas-terreno.js', 'mapas-pecas.js', 'mapas-encaixe.js', 'mapas-tokens.js', 'mapas-sprites.js', 'mapas-altura.js', 'mapas-prancheta.js', 'mapas-geradores.js', 'mapas-prontos.js', 'mapas-construcoes.js', 'mapas-busca.js', 'mapas-medidas.js', 'mapas-andares.js', 'mapas-blocos.js', 'mapas-camadas.js', 'mapas-alcas.js', 'mapas-flutuantes.js', 'mapas-imagens.js', 'mapas-editor-sprites.js', 'mapas-novo.js', 'mapas-publicados.js', 'mapas-mesa.js', 'mapas-campanha.js', 'mapas-fichas.js', 'mapas-inventarios.js', 'mapas-recipientes.js', 'mapas-rastreio.js', 'mapas-sinais.js', 'mapas-visao.js', 'mapas-nevoa.js', 'mapas-areas.js', 'mapas-pinceis.js', 'mapas-visibilidade.js', 'mapas-relevo.js', 'mapas-escadas.js', 'mapas-sentidos.js', 'mapas-assistente.js', 'mapas-editor.js'];
+  const PARTS = ['mapas-arte.js', 'mapas-terreno.js', 'mapas-pecas.js', 'mapas-encaixe.js', 'mapas-tokens.js', 'mapas-sprites.js', 'mapas-altura.js', 'mapas-prancheta.js', 'mapas-geradores.js', 'mapas-prontos.js', 'mapas-construcoes.js', 'mapas-busca.js', 'mapas-medidas.js', 'mapas-andares.js', 'mapas-blocos.js', 'mapas-camadas.js', 'mapas-alcas.js', 'mapas-flutuantes.js', 'mapas-imagens.js', 'mapas-editor-sprites.js', 'mapas-novo.js', 'mapas-publicados.js', 'mapas-mesa.js', 'mapas-campanha.js', 'mapas-fichas.js', 'mapas-inventarios.js', 'mapas-recipientes.js', 'mapas-rastreio.js', 'mapas-sinais.js', 'mapas-visao.js', 'mapas-nevoa.js', 'mapas-areas.js', 'mapas-pinceis.js', 'mapas-visibilidade.js', 'mapas-ocultos.js', 'mapas-relevo.js', 'mapas-escadas.js', 'mapas-sentidos.js', 'mapas-assistente.js', 'mapas-editor.js'];
   const VERSION = document.currentScript.src.split('?')[1] || ''; // o mesmo ?v= da página
   let ctx = null; // utilitários do site
   let h = null;
@@ -94,8 +95,8 @@
     box: 'M4 7.8l8-4.3 8 4.3v8.4l-8 4.3-8-4.3zM4 7.8l8 4.4 8-4.4M12 12.2v8.3', bag: 'M6 20.5V10.8a6 6 0 0 1 12 0v9.7zM9.7 5.2V3h4.6v2.2M9 20.5V14h6v6.5M10.2 10h3.6', shop: 'M4 9.5L5.5 4h13L20 9.5zM5.5 9.5v11h13v-11M10 20.5v-6h4v6', pieces: 'M4 4h7v7H4zM14 4h6v7h-6zM4 14h7v6H4zM14 14h6v6h-6z', people: 'M9 11a3.5 3.5 0 1 0-.01 0zM2.5 20c0-3.5 3-5.8 6.5-5.8s6.5 2.3 6.5 5.8M15.5 11a3.3 3.3 0 1 0-1-6.3M18 14.6c2.2.7 3.5 2.7 3.5 5.4',
     image: 'M4 5h16v14H4zM4 16.5l5-5 4 4 2.5-2.5 4.5 4.5M15.5 9.3v.01', map: 'M9 4L3 6.5V20l6-2.5 6 2.5 6-2.5V4l-6 2.5zM9 4v13.5M15 6.5V20',
     eye: 'M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12zM12 9a3 3 0 1 0 .01 0z', eyeoff: 'M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12zM4 4l16 16',
-    search: 'M10.5 4a6.5 6.5 0 1 0 .01 0zM15.3 15.3L21 21', star: 'M12 3.5l2.6 5.4 6 .8-4.4 4.1 1.1 5.9-5.3-2.9-5.3 2.9 1.1-5.9-4.4-4.1 6-.8z', clock: 'M12 3.5a8.5 8.5 0 1 0 .01 0zM12 7.5V12l3.2 2', filter: 'M3.5 5h17l-6.6 7.6v6l-3.8 1.9v-7.9z', bolt: 'M13 2.5L5 13.5h6l-.5 8L19 10.5h-6.5z',
-    lock: 'M6 11h12v9H6zM8 11V8a4 4 0 0 1 8 0v3', unlock: 'M6 11h12v9H6zM8 11V8a4 4 0 0 1 7.5-2', up: 'M6 15l6-6 6 6', down: 'M6 9l6 6 6-6', left: 'M15 6l-6 6 6 6', right: 'M9 6l6 6-6 6', trash: 'M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13',
+    search: 'M10.5 4a6.5 6.5 0 1 0 .01 0zM15.3 15.3L21 21', star: 'M12 3.5l2.6 5.4 6 .8-4.4 4.1 1.1 5.9-5.3-2.9-5.3 2.9 1.1-5.9-4.4-4.1 6-.8z', clock: 'M12 3.5a8.5 8.5 0 1 0 .01 0zM12 7.5V12l3.2 2', bolt: 'M13 2.5L5 13.5h6l-.5 8L19 10.5h-6.5z',
+    lock: 'M6 11h12v9H6zM8 11V8a4 4 0 0 1 8 0v3', unlock: 'M6 11h12v9H6zM8 11V8a4 4 0 0 1 7.5-2', tag: 'M3.5 11.2V4h7.2l9.6 9.6a1.4 1.4 0 0 1 0 2l-4.9 4.9a1.4 1.4 0 0 1-2 0zM7.6 8.1h.01', up: 'M6 15l6-6 6 6', down: 'M6 9l6 6 6-6', left: 'M15 6l-6 6 6 6', right: 'M9 6l6 6-6 6', trash: 'M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13',
     fight: 'M4 4l10.5 10.5M4 4v3.5L12.5 16M4 4h3.5L16 12.5M11 17.5l6.5-6.5M15.5 15.5L20 20M20 4L13.5 10.5M20 4v3.5L15 12.5M20 4h-3.5L11.5 9M8.5 15.5L4 20M6 13l5 5',
     floors: 'M3 20.5h4.7v-4.7h4.6v-4.6h4.7V6.5H21', layers: 'M12 3.5l9 4.7-9 4.7-9-4.7zM3.5 12.3l8.5 4.4 8.5-4.4M3.5 16.3l8.5 4.4 8.5-4.4', size: 'M9.5 4H4v5.5M4 4l6.5 6.5M14.5 20H20v-5.5M20 20l-6.5-6.5', dice: 'M5 5h14v14H5zM9 9h.01M15 9h.01M12 12h.01M9 15h.01M15 15h.01', line: 'M5 19L19 5',
     top: 'M5 4.5h14M12 20V8.5M7 13l5-5 5 5', bottom: 'M5 19.5h14M12 4v11.5M7 11l5 5 5-5', grip: 'M4 8h16M4 12h16M4 16h16', outline: 'M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5M8.5 8.5h7v7h-7z', merge: 'M12 3v9M8.5 8.5L12 12l3.5-3.5M4 16h16M4 20h16', clear: 'M8 20h12M5.5 14.5l9-9 5 5L11 19H8.5l-3-3a1 1 0 0 1 0-1.5zM10 10l5 5',
@@ -317,13 +318,19 @@
     const [w, hh] = M.drawnOf(it);
     return thumbOf(M.defOf(it), it, { w, h: hh, keep: it.keep, tint: it.k === 'door' ? '#8d99a9' : it.tint, seed: it.seed || 0, state: it.state, gm: true }, room, whole);
   }
-  const figureThumb = (it, room, whole) => thumbOf(M.figureOf(it), it, { dye: it.dye }, room, whole);
+  const figureThumb = (it, room, whole) => thumbOf(M.figureOf(it), it, { dye: M.worn(it).dye }, room, whole);
   function itemThumb(it, px) { // a peça como está no mapa, com o lado maior dela neste tamanho na tela
     if (M.defOf(it)) return pieceThumb(it, px, true);
     if (M.figureOf(it)) return figureThumb(it, px, true);
     const t = assetThumb({ kind: it.k, data: it });
     t.style.width = t.style.height = px / 0.9 + 'px'; // uma imagem deixa margem em volta
     return t;
+  }
+  // O rosto de um token: o boneco ou a imagem que ele usa no mapa, de frente. color: a cor do time. Quem está com o retrato ou as iniciais não tem: null
+  function tokenThumb(it, room, color) {
+    const front = Object.assign({}, it, { rot: 0 });
+    if (M.figureOf(front)) return figureThumb(front, room);
+    return kit.brought(front) ? assetThumb({ kind: 'token', data: Object.assign(front, color && { color }) }) : null;
   }
   const materialThumb = (ch, room) => crisp(window.VORTEX_MAPAS_ARTE.material(ch), room || 32);
   const drawings = () => window.VORTEX_MAPAS_ARTE.own; // o que é feito no Editor de sprites
@@ -421,12 +428,6 @@
     });
   }
 
-  // Guarda na ficha como ela aparece nos mapas. Espera a pessoa parar de trocar as cores
-  const figureWait = new Map();
-  function keepFigure(id, figure) {
-    clearTimeout(figureWait.get(id));
-    figureWait.set(id, setTimeout(() => ctx.saveFigure(id, figure).catch(report), 1200));
-  }
   /* Campos de um item, usados no painel do editor e na biblioteca.
      o: change(patch) grava (patch pode ser uma função do item atual); preview(patch) só mostra; roll(resultado) publica um teste.
      Só no editor: links, a ligação dos tokens com as fichas (mapas-fichas.js), link(token, mudança), que liga um deles,
@@ -439,17 +440,17 @@
     const source = (id, label) => row(ghost(label, async () => { const e = await ctx.search.entry(id); if (!e) throw fail('Não está mais na Oficina.'); ctx.search.open(e); }));
     const live = (key, value, min, max, step) => slider(value, min, max, step, (v) => o.preview({ [key]: v }), (v) => o.change({ [key]: v }));
     const rec = o.links && o.links.who(it);
-    const mine = o.links && it.char && ctx.profile().chars.includes(it.char);
-    // Muda a aparência. No mapa, a de uma ficha da pessoa vale também nos próximos
-    const dress = (look) => o.change((now) => { if (mine) keepFigure(it.char, kit.keptLook(Object.assign({}, now, look))); return look; });
-    const given = it.img && !(it.char && it.img.indexOf('char:') === 0); // o retrato de uma ficha, no token dela, não é uma imagem que se tira
-    const photo = given && !M.isSprite(it) && getImage(it.img);
+    const as = M.worn(it); // como ele aparece: o token de uma ficha tem a aparência que ela diz
+    const sheeted = as !== it && Boolean(rec && rec.sheet); // e é nela que a aparência muda
+    const dress = (look) => (sheeted ? o.links.wear(it, look) : o.change(look));
+    const given = sheeted ? kit.brought(it) : as.img; // o retrato de uma ficha não é uma imagem que se tira
+    const photo = given && !M.isSprite(as) && getImage(as.img);
     const imageRow = () => [
       row(ghost(given ? 'Trocar imagem' : 'Pôr imagem', async () => { const look = await kit.pickLook(it.k); if (look) dress(look); }),
-        given && ghost(it.char ? 'Voltar ao retrato' : 'Tirar imagem', () => dress({ img: it.char && (!rec || rec.face) ? 'char:' + it.char : '', crisp: undefined, bare: undefined, frames: undefined, fps: undefined }))),
-      photo && kit.shotsForm({ img: photo, w: photo.width, h: photo.height, frames: it.frames || 1, crisp: M.isCrisp(it, photo) }, (n) => dress(n > 1 ? { frames: n, fps: it.fps || 4 } : { frames: undefined, fps: undefined })),
-      given && it.frames > 1 && field('Velocidade', select(kit.speeds(), it.fps, (v) => dress({ fps: Number(v) }))),
-      photo && (M.isCrisp(it, photo) || Math.max(photo.width, photo.height) <= 512) && segmented('Ao ampliar a imagem', [[true, 'Pixels nítidos'], [false, 'Suave']], M.isCrisp(it, photo), (v) => dress({ crisp: v }))
+        given && ghost(sheeted ? 'Voltar ao retrato' : 'Tirar imagem', () => dress({ img: '', crisp: undefined, bare: undefined, frames: undefined, fps: undefined }))),
+      photo && kit.shotsForm({ img: photo, w: photo.width, h: photo.height, frames: as.frames || 1, crisp: M.isCrisp(as, photo) }, (n) => dress(n > 1 ? { frames: n, fps: as.fps || 4 } : { frames: undefined, fps: undefined })),
+      given && as.frames > 1 && field('Velocidade', select(kit.speeds(), as.fps, (v) => dress({ fps: Number(v) }))),
+      photo && (M.isCrisp(as, photo) || Math.max(photo.width, photo.height) <= 512) && segmented('Ao ampliar a imagem', [[true, 'Pixels nítidos'], [false, 'Suave']], M.isCrisp(as, photo), (v) => dress({ crisp: v }))
     ];
     const redraw = () => o.sprite && ghost('Editar desenho', o.sprite);
     if (it.k === 'token') {
@@ -466,16 +467,20 @@
       const figure = M.figureOf(it);
       function wear(choice) { // { look, dye } de um boneco do acervo, { art } de um desenho da pessoa ou nada, que volta ao retrato
         const next = M.figureOf(Object.assign({ k: 'token' }, choice));
-        dress(Object.assign({ look: '', dye: {}, art: undefined }, choice, next && figure && it.name === figure.name && { name: next.name }));
+        dress(Object.assign({ look: '', dye: {}, art: undefined }, choice, !sheeted && next && figure && it.name === figure.name && { name: next.name }));
       }
-      const pick = figure && button('', 'mp-mat', async () => { const got = await kit.search.pickFigure(it); if (got && (got.art || got.look !== it.look)) wear(got); });
+      const pick = figure && button('', 'mp-mat', async () => { const got = await kit.search.pickFigure(as); if (got && (got.art || got.look !== as.look)) wear(got); });
       if (pick) { pick.append(figureThumb(it, 40), h('span', '', figure.name), icon('down')); pick.setAttribute('aria-label', 'Boneco: ' + figure.name + '. Trocar'); }
-      const face = [
+      const looks = () => [
         segmented('Aparência', [[false, 'Retrato'], [true, 'Boneco']], Boolean(figure), (v) => wear(v ? { look: kit.search.lookOf(it.species) } : {})),
+        sheeted && h('p', 'field__hint', 'É o token da ficha: o que mudar aqui muda em todos os mapas.'),
         figure && row(pick, redraw()),
-        figure && !it.art && h('div', 'mp-dyes', ...Object.entries(figure.dyes).map(([part, list]) => group(window.VORTEX_MAPAS_ARTE.DYES[part], swatches(list, (it.dye || {})[part], (i) => wear({ look: it.look, dye: Object.assign({}, it.dye, { [part]: i }) }))))),
+        figure && !as.art && h('div', 'mp-dyes', ...Object.entries(figure.dyes).map(([part, list]) => group(window.VORTEX_MAPAS_ARTE.DYES[part], swatches(list, (as.dye || {})[part], (i) => wear({ look: as.look, dye: Object.assign({}, as.dye, { [part]: i }) }))))),
         ...(figure ? [] : imageRow()),
-        !figure && it.img && segmented('Moldura', [[false, 'Redonda'], [true, 'Sem moldura']], Boolean(it.bare), (v) => dress({ bare: v || undefined })),
+        !figure && as.img && segmented('Moldura', [[false, 'Redonda'], [true, 'Sem moldura']], Boolean(as.bare), (v) => dress({ bare: v || undefined }))
+      ];
+      const face = [
+        ...(!it.char || (rec && rec.gone) || (sheeted && o.links.wears(it)) ? looks() : [h('p', 'field__hint', 'A aparência é a do token feito na ficha.')]),
         ...(M.turns(it) ? kit.turnForm(it, o) : [])
       ];
       const own = o.links && (it.char || (it.foe && rec && !rec.gone)); // os números são os da ficha ou os da arena
@@ -629,7 +634,7 @@
     return {
       v: 2, name, dark: 0, back: '', shown: 'f1',
       grid: { show: true, type: 'square', color: '#ffffff', alpha: 0.14, snap: true, unit: 1.5 },
-      layers: [{ id: 'cena', name: 'Cenário' }, { id: 'tokens', name: 'Personagens' }, { id: 'segredos', name: 'Segredos', hidden: true }],
+      layers: [{ id: 'chao', name: 'Tapetes e marcas' }, { id: 'portas', name: 'Portas e escadas' }, { id: 'cena', name: 'Objetos' }, { id: 'tokens', name: 'Personagens' }, { id: 'segredos', name: 'Segredos', hidden: true }],
       floors: [{ id: 'f1', name: M.autoName(0), order: 0, rows, bg: '', ox: 0, oy: 0 }],
       groups: [], items: [], sources: ['blank']
     };
@@ -749,7 +754,7 @@
     const sources = [['', F.myMaps], ['mesas', F.tables], ['biblioteca', F.library], ['packs', known]];
     const panel = F.panel({
       memory: memories[tab] = memories[tab] || {}, hint: o.hint || 'Buscar em mapas, mesas, biblioteca e packs', empty: o.empty,
-      types: ['meu', 'publicado', 'mesa', 'token', 'objeto', 'piso', 'parede', 'conjunto', 'construcao', 'pack', 'gerador', 'exemplo'], rest: o.rest, order: o.order, more: o.more, folded: o.kind === 'publicado',
+      types: ['meu', 'publicado', 'mesa', 'token', 'objeto', 'piso', 'parede', 'conjunto', 'construcao', 'pack', 'gerador', 'exemplo'], rest: o.rest, order: o.order, more: o.more,
       sources: [{ when: 'now', get: o.get }].concat(sources.filter(([id]) => id !== tab).map(([, get]) => ({ when: 'use', get })), { when: 'use', get: F.generators }, { when: 'use', get: F.examples },
         { when: 'text', get: F.askPosts }, { when: 'marks', get: F.markedPosts }),
       draw: (x, act) => homeCard(x, act, again), act: (x) => openResult(x, again),
@@ -1138,6 +1143,7 @@
   const lessMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
   const motion = choice('vortex.maps.motion', () => !lessMotion.matches); // água, fogo e telas se mexem. Começa como o "reduzir movimento" do aparelho
   const freeMove = choice('vortex.maps.free', () => false); // peças e tokens param em qualquer lugar, sem encaixar nas casas
+  const holds = { map: choice('vortex.maps.hold.map', () => false), table: choice('vortex.maps.hold.table', () => false) }; // um clique só pega nos tokens: uma escolha para montar e outra para jogar
   const keepArt = choice('vortex.maps.keep', () => true); // a peça girada com a mão continua com o mesmo desenho
   const bagNews = choice('vortex.maps.bags', () => true); // quem mestra vê no canto do mapa quando um item muda de mãos
 
@@ -1145,8 +1151,8 @@
   const kit = {
     get ctx() { return ctx; }, get h() { return h; }, get root() { return root; }, get bank() { return bank; },
     pending: null, // construção que espera um mapa abrir: { map, build }
-    motion, freeMove, keepArt, bagNews, num, same, plain, fail, report, run, icon, drawIcon, button, primary, ghost, danger, iconButton, field, textInput, numberInput, slider, colorInput, select, check, row, refill, segmented, group, swatches, tiles,
-    pickFiles, pickImage, getImage, arrived, withThumb, pieceThumb, figureThumb, itemThumb, materialThumb, assetThumb, metres, sizeText, sizeOfCard, friendly, modal, ask, soon, pressed: () => pressing, itemForm, keepFigure, loading, newScene, mainFloor, sceneThumb, sceneSize, saveNewMap, storeScene, fetchScene, card, editors
+    motion, freeMove, holds, keepArt, bagNews, num, same, plain, fail, report, run, icon, drawIcon, button, primary, ghost, danger, iconButton, field, textInput, numberInput, slider, colorInput, select, check, row, refill, segmented, group, swatches, tiles,
+    pickFiles, pickImage, getImage, arrived, withThumb, pieceThumb, figureThumb, itemThumb, tokenThumb, materialThumb, assetThumb, metres, sizeText, sizeOfCard, friendly, modal, ask, soon, pressed: () => pressing, itemForm, loading, newScene, mainFloor, sceneThumb, sceneSize, saveNewMap, storeScene, fetchScene, card, editors
   };
   window.VORTEX_MAPAS = { init, show, leave, ready, removeTables, tokenOn, kit };
 })();

@@ -221,7 +221,7 @@
       const got = scan(token, kinds, total, true);
       if (!got.length) return;
       const many = got.length > 1;
-      areas.card([bold(token), ' alcança ' + listed(got.map(nameOf)) + ' com o ' + titleOf(kinds) + '. Você escondeu ' + (many ? 'esses tokens' : 'esse token') + ' de quem joga.'], [
+      areas.card([bold(token), ' alcança ' + listed(got.map(nameOf)) + ' com o ' + titleOf(kinds) + '. Você ocultou ' + (many ? 'esses tokens' : 'esse token') + ' de quem joga.'], [
         primary(many ? 'Mostrar os sinais' : 'Mostrar o sinal', () => signal(token, got.map(pointOf), { id: 'rd' + token.id + sourceOf(kinds) + 'x', src: sourceOf(kinds), who: openName(token), ids: shared(heirs(token)), token })),
         ghost('Agora não', () => {})
       ], 'rx' + token.id);
@@ -321,7 +321,7 @@
       if (mine) ctx.toast(news.length ? (news.length > 1 ? 'Você achou alguns escondidos: ' : 'Você achou ') + listed(news.map(openName)) + '.' : 'Você não percebeu nada de novo.');
       if (!gm) { ed.tell('seek', { token: token.id, total }); return; }
       const kept = total >= DC ? tokens().filter((it) => it.hidden && metresOf(token, it) <= 30 && near(it)) : [];
-      if (kept.length) areas.card([bold(token), ' tirou ' + total + ' em Perceber. Em linha reta está ' + listed(kept.map((it) => nameOf(it) + ' (' + A.text(metresOf(token, it)) + ')')) + ', que você escondeu de quem joga.'],
+      if (kept.length) areas.card([bold(token), ' tirou ' + total + ' em Perceber. Em linha reta está ' + listed(kept.map((it) => nameOf(it) + ' (' + A.text(metresOf(token, it)) + ')')) + ', que você ocultou de quem joga.'],
         [primary('Mostrar', () => ed.change(kept, { hidden: false })), ghost('Agora não', () => {})], 'rx' + token.id);
     }
     // O que a arena acabou de resolver (mapas-editor.js). id: o da rolagem
