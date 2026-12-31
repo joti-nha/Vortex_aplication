@@ -118,7 +118,6 @@ window.VORTEX_ITEMS = {
     especiais: [['Laser', 'laser'], ['Lançador', 'lancador'], ['Gravitacional', 'gravitacional'], ['Portal', 'portal'], ['Híbrida', 'hibrida'], ['Escolhe qualquer um ou inventa', '']]
   },
   armaduraBase: 6, // a armadura básica de todos os seres
-  armaduraTabela: '2', // a tabela de Defesa em vigor, que cada armadura guarda em "tabela". A de antes dava 2 a menos, e as armaduras dela não têm o campo
 
   /* Proficiências: 4 iniciais, entre tipos de arma e de armadura */
   proficiencias: [
@@ -294,11 +293,10 @@ window.VORTEX_ITEMS = {
     {
       id: 'armadura', title: 'Armadura', group: 'Proteção', inventory: true, slots: 'armadura', image: true, bonus: true,
       hint: 'Escolha o tipo: a Defesa muda sozinha com a raridade; penalidade e carga vêm das regras.',
-      defaults: { tabela: '2' },
       types: [
-        { id: 'leve', title: 'Leve', sub: 'Sem penalidade · 1 carga', rule: 'armaduras/armadura-leve', defaults: { penalidade: '0', carga: '1' }, defesaPorRaridade: { 'Comum': '7', 'Incomum': '7', 'Rara': '8', 'Epica': '8', 'Lendária': '9' } },
-        { id: 'media', title: 'Média', sub: 'Penalidade –1 (–2 sem proficiência) · 3 cargas', rule: 'armaduras/armadura-media', defaults: { penalidade: '1', carga: '3' }, defesaPorRaridade: { 'Comum': '8', 'Incomum': '8', 'Rara': '9', 'Epica': '9', 'Lendária': '11' } },
-        { id: 'pesada', title: 'Pesada', sub: 'Penalidade –2 (–4 sem proficiência) · 5 cargas', rule: 'armaduras/armadura-pesada', defaults: { penalidade: '2', carga: '5' }, defesaPorRaridade: { 'Comum': '10', 'Incomum': '10', 'Rara': '11', 'Epica': '11', 'Lendária': '13' } }
+        { id: 'leve', title: 'Leve', sub: 'Sem penalidade · 1 carga', rule: 'armaduras/armadura-leve', defaults: { penalidade: '0', carga: '1' }, defesaPorRaridade: { 'Comum': '5', 'Incomum': '5', 'Rara': '6', 'Epica': '6', 'Lendária': '7' } },
+        { id: 'media', title: 'Média', sub: 'Penalidade –1 (–2 sem proficiência) · 3 cargas', rule: 'armaduras/armadura-media', defaults: { penalidade: '1', carga: '3' }, defesaPorRaridade: { 'Comum': '6', 'Incomum': '6', 'Rara': '7', 'Epica': '7', 'Lendária': '9' } },
+        { id: 'pesada', title: 'Pesada', sub: 'Penalidade –2 (–4 sem proficiência) · 5 cargas', rule: 'armaduras/armadura-pesada', defaults: { penalidade: '2', carga: '5' }, defesaPorRaridade: { 'Comum': '8', 'Incomum': '8', 'Rara': '9', 'Epica': '9', 'Lendária': '11' } }
       ],
       fields: [
         { key: 'nome', label: 'Nome do item', kind: 'text', big: true },
@@ -307,7 +305,6 @@ window.VORTEX_ITEMS = {
         { key: 'raridade', label: 'Raridade', kind: 'rarity', options: 'raridades' },
         { key: 'preco', label: 'Preço (Cronos)', kind: 'text', placeholder: 'Ex.: 1.000' },
         { key: 'armadura', label: 'Defesa', kind: 'number', min: 0, step: 1, auto: { from: 'raridade', table: 'defesaPorRaridade' }, hint: 'Vem do tipo e da raridade; muda sozinha quando a raridade muda.' },
-        { key: 'tabela', hidden: true }, // armaduraTabela
         { key: 'penalidade', label: 'Penalidade (com proficiência; sem, dobra)', kind: 'number', min: 0, step: 1 },
         { key: 'carga', label: 'Carga (só conta quando transportada)', kind: 'number', min: 0, step: 0.25 },
         { key: 'nucleo', label: 'Tem núcleo?', kind: 'select', options: 'simNao' },
@@ -774,28 +771,28 @@ window.VORTEX_ITEMS = {
   /* Armaduras Tnnak: [nome, tipo, raridade, armadura, penalidade, carga, preço, especial] */
   var TIPO_ARMADURA = { 'Leve': 'leve', 'Média': 'media', 'Pesada': 'pesada' };
   [
-    ['Tnnaks Jackt', 'Leve', 'Comum', 7, 0, 1, '1.000'],
-    ['Tnnak Blazer', 'Média', 'Comum', 8, 1, 3, '3.000'],
-    ['Tnnak Parka', 'Pesada', 'Comum', 10, 2, 5, '5.000'],
-    ['Tnnak Guard-L', 'Leve', 'Incomum', 7, 0, 1, '2.000', 'Propriedade: 1'],
-    ['Tnnak Guard-M', 'Média', 'Incomum', 8, 1, 3, '6.000', 'Propriedade: 1'],
-    ['Tnnak Guard-H', 'Pesada', 'Incomum', 10, 2, 5, '10.000', 'Propriedade: 1'],
-    ['Tnnak Shalt-L', 'Leve', 'Rara', 8, 0, 1, '3.500'],
-    ['Tnnak Ki-l-l-M', 'Média', 'Rara', 9, 1, 3, '10.500'],
-    ['Tnnak Siege-H', 'Pesada', 'Rara', 11, 2, 5, '17.500'],
-    ['Tnnak Teclack', 'Leve', 'Epica', 8, 0, 1, '6.500', 'Propriedade: 1'],
-    ['Tnnak Umbra & Flex', 'Média', 'Epica', 9, 1, 3, '19.500', 'Propriedade: 1'],
-    ['Tnnak Brut', 'Pesada', 'Epica', 11, 2, 5, '32.500', 'Propriedade: 1'],
-    ['Mirage', 'Leve', 'Lendária', 9, 0, 1, '12.000',
+    ['Tnnaks Jackt', 'Leve', 'Comum', 5, 0, 1, '1.000'],
+    ['Tnnak Blazer', 'Média', 'Comum', 6, 1, 3, '3.000'],
+    ['Tnnak Parka', 'Pesada', 'Comum', 8, 2, 5, '5.000'],
+    ['Tnnak Guard-L', 'Leve', 'Incomum', 5, 0, 1, '2.000', 'Propriedade: 1'],
+    ['Tnnak Guard-M', 'Média', 'Incomum', 6, 1, 3, '6.000', 'Propriedade: 1'],
+    ['Tnnak Guard-H', 'Pesada', 'Incomum', 8, 2, 5, '10.000', 'Propriedade: 1'],
+    ['Tnnak Shalt-L', 'Leve', 'Rara', 6, 0, 1, '3.500'],
+    ['Tnnak Ki-l-l-M', 'Média', 'Rara', 7, 1, 3, '10.500'],
+    ['Tnnak Siege-H', 'Pesada', 'Rara', 9, 2, 5, '17.500'],
+    ['Tnnak Teclack', 'Leve', 'Epica', 6, 0, 1, '6.500', 'Propriedade: 1'],
+    ['Tnnak Umbra & Flex', 'Média', 'Epica', 7, 1, 3, '19.500', 'Propriedade: 1'],
+    ['Tnnak Brut', 'Pesada', 'Epica', 9, 2, 5, '32.500', 'Propriedade: 1'],
+    ['Mirage', 'Leve', 'Lendária', 7, 0, 1, '12.000',
       'Propriedade: 1 + Especial: OVER-R.E.S\nA armadura é equipada com módulo de radar (todos), módulo de I.A (Combate), e módulo perito (Mira), por fim, módulo de rede. Esses módulos não dependem de núcleo e funcionam em qualquer condição, menos quando o equipamento for destruído, essa armadura pode assumir a forma de outras roupas comuns.'],
-    ['Heavy-Metal', 'Média', 'Lendária', 11, 1, 3, '36.000',
+    ['Heavy-Metal', 'Média', 'Lendária', 9, 1, 3, '36.000',
       'Propriedade: 1 + Especial: Hora do Show!\nUtilize 5 PE. Pelo restante da cena, sua Armadura aumenta em +3, você entra em chamas e se torna Imune a Fogo.\nEnquanto estiver sob este efeito, qualquer criatura que realizar um ataque contra você a uma distância adjacente recebe 2d6 de dano de fogo.\nAlém disso, todos os seus ataques passam a causar dano de fogo adicional e aplicam o efeito Incendiar. O dano causado por esta fonte pode se acumular normalmente.\nDurante a duração, você possui vantagem em testes realizados com armas ou instrumentos que possuam as palavras-chave Ritmo ou Musical.'],
-    ['Juggernaut', 'Pesada', 'Lendária', 13, 2, 5, '60.000',
+    ['Juggernaut', 'Pesada', 'Lendária', 11, 2, 5, '60.000',
       'Propriedade: 1 + Especial: Steamroller\nSempre que se desloca em linha reta. Você recebe +1 no próximo ataque ou manobra para cada 3 metros percorridos, até um máximo igual ao seu Corpo.\nAo mesmo tempo, recebe um bônus de Armadura igual ao valor acumulado, que permanece até o início do seu próximo turno.\nSe utilizar esse impulso durante uma queda e atingir uma criatura ao aterrissar, você pode transferir a queda e seu dano para o alvo escolhido em vez de sofrê-lo.']
   ].forEach(function (a) {
     cat.push({
       id: 'of-arm-' + slug(a[0]), kind: 'armadura', typeId: TIPO_ARMADURA[a[1]], name: a[0],
-      values: { fabricante: 'Tnnaks', modelo: 'Tnnak', raridade: a[2], preco: a[6], armadura: String(a[3]), tabela: window.VORTEX_ITEMS.armaduraTabela, penalidade: String(a[4]), carga: String(a[5]), nucleo: 'Não', especial: a[7] || '' }
+      values: { fabricante: 'Tnnaks', modelo: 'Tnnak', raridade: a[2], preco: a[6], armadura: String(a[3]), penalidade: String(a[4]), carga: String(a[5]), nucleo: 'Não', especial: a[7] || '' }
     });
   });
 

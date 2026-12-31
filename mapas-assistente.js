@@ -1,15 +1,15 @@
 /* =====================================================================
    VORTEX | mapas-assistente.js
    O Assistente de combate: o que o mapa mede e sugere enquanto a arena luta. A distância e a faixa, a cobertura, quem está numa área, quem está
-   flanqueado e até onde dá para andar e avançar. As contas são as do livro (regras.js), e as linhas do tiro vêm da névoa (mapas-nevoa.js). A ficha
-   é da arena (app.js): ela pergunta daqui e mostra a sugestão para a mesa confirmar.
+   flanqueado, até onde dá para andar e avançar, e quem pode reagir quando alguém sai do alcance dele. As contas são as do livro (regras.js), e
+   as linhas do tiro vêm da névoa (mapas-nevoa.js). A ficha é da arena (app.js): ela pergunta daqui e mostra a sugestão para a mesa confirmar.
 
-   Quem mestra liga e desliga em cada mapa, em scene.play.assist: { on, move, range, cover, area, flank, ask }. Desligado, nada daqui aparece.
+   Quem mestra liga e desliga em cada mapa, em scene.play.assist: { on, move, range, cover, area, flank, react, ask }. Desligado, nada daqui aparece.
    Um mapa em que ninguém escolheu começa como o último da campanha, assim que um combate abre nele.
    Um token guarda só quanto já andou na vez dele, para todos os aparelhos contarem igual: walk: { k: o combate, a rodada e a vez, m: metros,
    over: quantos passaram do que ele podia }. O flanqueado não se guarda: cada aparelho vê pelos tokens que enxerga.
-   Índice: 1 As escolhas · 2 Quem luta · 3 O tiro · 4 Área · 5 Flanqueado · 6 Andar · 7 Quanto já andou · 8 Avançar · 9 No mapa ·
-   10 O cartão da mira · 11 Painel
+   Índice: 1 As escolhas · 2 Quem luta · 3 O tiro · 4 Área · 5 Flanqueado · 6 Andar · 7 Quanto já andou · 8 Avançar · 9 Sair do alcance · 10 No mapa ·
+   11 O cartão da mira · 12 Painel
    ===================================================================== */
 (function () {
   'use strict';
@@ -23,9 +23,9 @@
 
   /* ---------- 1. AS ESCOLHAS ----------
      move: 'warn' avisa quem passa do deslocamento, 'stop' barra quem joga e '' não mede · range: a faixa sai da distância · cover: a cobertura sai
-     das linhas do tiro · area: quem uma granada ou uma ação em área pega · flank: a marca de flanqueado · ask: a mesa confirma
-     antes de cada tiro. O mapa guarda on e o que não é igual a isto */
-  const PLAIN = { on: false, move: 'warn', range: true, cover: true, area: true, flank: true, ask: true };
+     das linhas do tiro · area: quem uma granada ou uma ação em área pega · flank: a marca de flanqueado · react: o aviso do ataque de oportunidade ·
+     ask: a mesa confirma antes de cada tiro. O mapa guarda on e o que não é igual a isto */
+  const PLAIN = { on: false, move: 'warn', range: true, cover: true, area: true, flank: true, react: false, ask: true };
   const pickedIn = (scene) => (scene.play || {}).assist; // undefined: quem mestra ainda não escolheu
   const assistOf = (scene) => Object.assign({}, PLAIN, pickedIn(scene));
   const PARTS = [
@@ -33,12 +33,13 @@
     ['range', 'range', 'Alcance', 'Mede a distância até o alvo e escolhe a faixa.'],
     ['cover', 'shield', 'Cobertura', 'Traça quatro linhas até o alvo e deixa pronta a CD da Acuidade.'],
     ['area', 'blast', 'Área', 'Mostra a área de uma granada ou de uma ação e marca quem está nela.'],
-    ['flank', 'flank', 'Flanqueado', 'Marca quem tem inimigos adjacentes em lados opostos.']
+    ['flank', 'flank', 'Flanqueado', 'Marca quem tem inimigos adjacentes em lados opostos.'],
+    ['react', 'react', 'Ataque de oportunidade', 'Avisa quem pode reagir quando alguém sai do alcance dele.']
   ];
   const BANDS = [10, 100, 1000, 5000]; // onde acabam Curto, Médio, Longo e Muito longo, em metros. Daí em diante é Horizonte
   const STILL = ['Imóvel', 'Agarrado', 'Inconsciente', 'Paralisado']; // não anda por conta própria
   const SLOW = ['Agarrando', 'Afetado: pernas']; // metade do deslocamento
-  const OUT = ['Inconsciente', 'Paralisado']; // não age, então não flanqueia nem barra
+  const OUT = ['Inconsciente', 'Paralisado']; // não age, então não flanqueia, não barra e não reage
   const [NEAR, WIDE] = [30, 120]; // até quantos metros se procura um caminho: primeiro perto, que é rápido
   const AROUND = [[1, 0], [0, 1], [-1, 0], [0, -1], [1, 1], [-1, 1], [-1, -1], [1, -1]];
   const [COS, SIN] = [2 / Math.sqrt(5), 1 / Math.sqrt(5)]; // o cone tem a largura igual à distância
@@ -66,7 +67,7 @@
     const on = (part) => { if (!ed.live || !camp) return false; const a = set(); return a.on && (!part || Boolean(a[part])); };
     function save(patch) {
       const next = Object.assign(set(), patch);
-      const assist = Object.fromEntries(Object.keys(PLAIN).filter((key) => key === 'on' || next[key] !== PLAIN[key]).map((key) => [key, next[key]]));
+      const assist = Object.fromEntries(Object.entries(next).filter(([key, v]) => key === 'on' || v !== PLAIN[key]));
       ed.setScene({ play: Object.assign({}, ed.scene().play, { assist }) });
       try { localStorage.setItem(LAST, JSON.stringify(assist)); } catch (e) { /* sem espaço: o próximo mapa pergunta de novo */ }
     }
@@ -93,12 +94,13 @@
     const able = (it) => !rec(it).down && !tagged(it, OUT);
     const against = (a, b) => { const [p, q] = [rec(a).side, rec(b).side]; return Boolean(p && q) && p !== q; };
     const riseOf = (a, b) => A.riseTo(ed.scene(), a, b);
-    const near = (a, b) => M.cellsBetween(a, b, ed.scene().grid) <= 1 && Math.abs(riseOf(a, b)) < TALL;
+    const beside = (a, b) => M.cellsBetween(a, b, ed.scene().grid) <= 1;
+    const near = (a, b) => beside(a, b) && Math.abs(riseOf(a, b)) < TALL;
     // De quem é a vez, e o nome dela, que não se repete: { id, key }, ou null sem combate
     function turnNow() {
       const t = camp.turn();
       const x = t && t.list.find((q) => q.now);
-      return x ? { id: x.id, key: [t.sid, t.round, t.at].join(':') } : null;
+      return x ? { id: x.id, key: [t.sid, t.round, t.at].join(':'), round: t.round } : null;
     }
 
     /* ---------- 3. O TIRO ----------
@@ -375,12 +377,13 @@
     /* ---------- 7. QUANTO JÁ ANDOU ----------
        Anotado no token de quem está na vez, na mesma mudança que move ele: assim desfazer devolve os metros junto */
     const walkOf = (token, key) => (token.walk && token.walk.k === key ? token.walk : { m: 0, over: 0 });
+    const counts = () => on('move') || on('react');
     const tolls = new Map(); // token: quantos metros vale a próxima mudança dele, quando ele não vai andando: a escada, o salto, o empurrão
     const toll = (id, metres) => { tolls.set(id, metres); };
     const moved = (a, b) => a.x !== b.x || a.y !== b.y || a.f !== b.f;
     // ops: as mudanças do editor. Devolve elas com os metros de quem está na vez
     function count(ops) {
-      const now = on('move') ? turnNow() : null;
+      const now = counts() ? turnNow() : null;
       const out = !now ? ops : ops.map((op) => {
         const { before: a, after: b } = op;
         if (op.t !== 'item' || !a || !b || b.k !== 'token' || !moved(a, b) || idOf(b) !== now.id) return op;
@@ -389,7 +392,7 @@
         const { all } = budget(a);
         const m = Math.round((walkOf(a, now.key).m + metres) * 10) / 10;
         const over = Math.round((m - all) * 10) / 10;
-        return Object.assign({}, op, { after: Object.assign({}, b, { walk: Object.assign({ k: now.key, m }, over > 0 && { over }) }) });
+        return Object.assign({}, op, { after: Object.assign({}, b, { walk: Object.assign({ k: now.key, m }, on('move') && over > 0 && { over }) }) });
       });
       tolls.clear();
       return out;
@@ -420,7 +423,7 @@
       if (z && z.at && tokenOf(z.of.id) && listOf(caught(z.of, z.at)) !== z.got) place(z, z.at); // alguém entrou ou saiu dela
       const old = was;
       const mine = new Set(hands);
-      was = on('move') ? new Map(tokens().map((it) => [it.id, it])) : null;
+      was = counts() ? new Map(tokens().map((it) => [it.id, it])) : null;
       hands.clear();
       const now = was && turnNow();
       const token = now && tokenOf(now.id);
@@ -428,10 +431,11 @@
       const { m, over } = walkOf(token, now.key);
       const used = Math.ceil((m - 0.05) / (moveOf(token) || Infinity)); // deslocamentos inteiros
       const news = [now.key, m, used].join(' ');
-      if (told !== news) { told = news; camp.walked(now.id, used, mine.has(token.id)); }
+      if (on('move') && told !== news) { told = news; camp.walked(now.id, used, mine.has(token.id)); }
       const a = old && old.get(token.id);
       if (!a || !moved(a, token) || m <= walkOf(a, now.key).m) return;
       if (over && over > (walkOf(a, now.key).over || 0)) overrun(token, a, over, mine.has(token.id));
+      if (on('react')) leaving(token, a, now);
     }
     // Andou mais do que podia: quem moveu fica sabendo, e quem mestra pode levar de volta
     function overrun(token, back, over, here) {
@@ -516,7 +520,32 @@
       return true;
     }
 
-    /* ---------- 9. NO MAPA ----------
+    /* ---------- 9. SAIR DO ALCANCE ----------
+       Um passo que deixa de ser adjacente a um inimigo de pé pode levar um ataque de oportunidade. O mapa só avisa quem pode reagir */
+    const spent = new Set(); // quem já reagiu: 'rodada id'
+    function provoked(token, way) { // way: as casas do caminho dele
+      const [cx, cy] = cellOf(token);
+      const steps = way.map(([x, y]) => Object.assign({}, token, { x: token.x + x - cx, y: token.y + y - cy }));
+      const { round } = turnNow() || {};
+      return tokens().filter((q) => q.id !== token.id && against(token, q) && able(q) && seen(q) && level(q) === level(token) && !spent.has(round + ' ' + idOf(q)) && Math.abs(riseOf(token, q)) < TALL &&
+        steps.some((p, i) => i > 0 && beside(steps[i - 1], q) && !beside(p, q)));
+    }
+    function leaving(token, a, now) {
+      if (!seen(token)) return;
+      const { way } = level(a) === level(token) ? wayTo(a, token) : {};
+      const all = provoked(a, way || [cellOf(a), cellOf(token)]);
+      const own = all.filter((q) => links.mine(q));
+      if (!gm) { if (own.length) areas.note([bold(token), ' saiu do alcance de ' + people(own) + ', que pode reagir.']); return; }
+      const show = (list) => {
+        if (!list.length) return;
+        const card = areas.card([bold(token), ' saiu do alcance de ' + people(list) + '. ' + (list.length > 1 ? 'Cada um pode' : 'Pode') + ' reagir com um ataque corpo a corpo.'],
+          list.map((q) => ghost(nameOf(q) + ' reagiu', () => { spent.add(now.round + ' ' + idOf(q)); show(list.filter((x) => x !== q)); })), 'react' + token.id);
+        setTimeout(() => card.remove(), 30000);
+      };
+      show(all);
+    }
+
+    /* ---------- 10. NO MAPA ----------
        px: um pixel da tela, em casas · hover: onde está o ponteiro, ou null */
     let shade = null; // o que está pintado em volta do token: { field, now, more, fills: [], lines: [] }
     function shadeOf(token, b) {
@@ -569,6 +598,7 @@
         c.setLineDash([]);
         const says = total <= b.first + 0.05 ? A.text(total) + ' de ' + A.text(b.first) : total <= b.all + 0.05 ? A.text(total) + ' de ' + A.text(b.all) + ' · com a ação padrão' : A.text(total) + ' · ' + A.text(total - b.all) + ' a mais';
         ed.label(c, px, says, to.x, to.y - M.tokenRadius(to) - 4 * px);
+        if (on('react')) provoked(token, way || [cellOf(token), cellOf(to)]).forEach((q) => ed.label(c, px, 'Pode reagir', q.x, q.y - M.tokenRadius(q) - 4 * px));
       }
       c.restore();
     }
@@ -624,7 +654,7 @@
       if (token) drawWalk(c, px, token);
     }
 
-    /* ---------- 10. O CARTÃO DA MIRA ----------
+    /* ---------- 11. O CARTÃO DA MIRA ----------
        A arena diz o que está em jogo, e o cartão mostra cada escolha em desenho, com um ponto no que o mapa mediu:
        { title, text: [], warns: [], rows: os alvos marcados [{ id, name, says, on, out }], pick(id), range: a régua das faixas
          [{ v, name, says, cost: quanto tira do ataque, on, met }] ou null, setRange(v), cover: [{ v, name, on, met }] ou null, setCover(v),
@@ -696,7 +726,7 @@
       return a.shape === 'circle' ? { key, points: [a.self ? by : at], room: far + 0.5 } : { key, points: [by, { x: by.x + Math.cos(turn) * far, y: by.y + Math.sin(turn) * far }], room: 2 };
     }
 
-    /* ---------- 11. PAINEL ---------- */
+    /* ---------- 12. PAINEL ---------- */
     let open = false; // as partes estão à vista
     let node = null; // o quadro em cima do Combate, para quem mestra
     const word = (a, id) => (id === 'move' ? { warn: 'Avisa', stop: 'Bloqueia', '': 'Desligado' }[a.move] : a[id] ? 'Ligado' : 'Desligado');
@@ -751,7 +781,7 @@
       const now = gm && it.k === 'token' && camp && on('move') ? turnNow() : null;
       return now && now.id === idOf(it) && walkOf(it, now.key).m > 0 ? [['Zerar o que andou', () => ed.commit([ed.itemOp(ed.itemNow(it), { walk: undefined })])]] : [];
     };
-    const commands = () => (gm && camp && ed.live ? [[on() ? 'Desligar o Assistente de combate' : 'Ligar o Assistente de combate', 'assistente combate deslocamento alcance cobertura area flanqueado medir', () => { save({ on: !on() }); ctx.toast(on() ? 'Assistente de combate ligado.' : 'Assistente de combate desligado.'); }, 'fight']] : []);
+    const commands = () => (gm && camp && ed.live ? [[on() ? 'Desligar o Assistente de combate' : 'Ligar o Assistente de combate', 'assistente combate deslocamento alcance cobertura area flanqueado oportunidade medir', () => { save({ on: !on() }); ctx.toast(on() ? 'Assistente de combate ligado.' : 'Assistente de combate desligado.'); }, 'fight']] : []);
 
     return {
       on, facts, called, named, stamp, rush, card, spot, placing, follows, tap, mark, count, toll, limit, look, turned, draw, panel, drawPanel, notice, form, acts, commands,

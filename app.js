@@ -3202,14 +3202,15 @@ const FIREBASE_CONFIG = {
     return set.has(id);
   }
 
-  /* A tabela de Defesa das armaduras subiu 2 pontos. Fichas, lojas, saques, armazéns, mapas e o banco guardam uma cópia do item: a que é de antes, com
-     o número que a tabela antiga dava, passa para o de agora ao ser lida. Um número próprio, escrito na Oficina, fica como está */
+  /* Na virada de 30 para 31/12/2026 a tabela de Defesa das armaduras esteve 2 pontos maior. Fichas, lojas, saques, armazéns, mapas e o banco guardam uma
+     cópia do item, e a que foi guardada nesse tempo tem o campo "tabela": ela volta ao número da tabela ao ser lida. Um número próprio fica como está */
   function armorNow(e) {
-    if (!e || e.kind !== 'armadura' || (e.values || {}).tabela) return e;
-    const v = Object.assign({}, e.values, { tabela: ITEM_DATA.armaduraTabela });
+    if (!e || e.kind !== 'armadura' || !(e.values || {}).tabela) return e;
+    const v = Object.assign({}, e.values);
+    delete v.tabela;
     const type = findType(findCategory(e.kind), e.typeId);
     const now = type && type.defesaPorRaridade[v.raridade];
-    if (now && num(v.armadura) === num(now) - 2) v.armadura = now;
+    if (now && num(v.armadura) === num(now) + 2) v.armadura = now;
     return Object.assign({}, e, { values: v });
   }
 
