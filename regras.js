@@ -89,7 +89,7 @@ const LUTA_ESTILOS = [
       ['Contra-ataque', '1 (guardado)', 'Guarde um ataque: quando um inimigo errar um ataque corpo a corpo em você (não passar da sua Defesa), golpeie-o como reação.'],
       ['Areia nos olhos', '2', 'Enganação contra Reflexos do alvo; se vencer, ele fica Cego até o fim do próximo turno dele.'],
       ['Rasteira', '1', 'Se o golpe acertar, o alvo fica Caído (Corpo + Luta contra a Resistência ou os Reflexos dele, o melhor).'],
-      ['Saída suja', '1 por 3 m', 'Você se afasta 3 m por ataque gasto sem provocar o ataque de oportunidade de quem está adjacente.']
+      ['Saída suja', '1 por 6 m', 'Como o Passo marcial, mas 6 m por ataque gasto, quando você se afasta de um inimigo adjacente.']
     ] }
 ];
 /* Tecnomancia: o poder principal dos tecnomantes. Cada nível compra um modo de ação e uma lista de componentes.
@@ -110,10 +110,11 @@ const TECNO_LISTAS = [
   ['Mods', 'Mods de armas e armaduras.'],
   ['Próteses e módulos', 'Próteses e módulos.']
 ];
-// Bases de uma operação
+// Bases de uma operação. Consertar Escudo é a ação efetiva que todo tecnomante conhece
 const TECNO_BASES = [
   ['Ataque', 'Grátis', 'Ataque de toque, sem multiplicador de dano. Teste: 2d6 + atributo chave + Operações contra a Defesa do alvo. Dano = ataque – Defesa, do tipo Energia.'],
   ['Ação efetiva', 'Grátis', 'Causa um efeito em algo ou alguém. Se o alvo resistir, a CD é 6 + atributo chave.'],
+  ['Ação efetiva: Consertar Escudo', 'Grátis', 'Todo tecnomante conhece, seja qual for o tipo. Recarrega o Escudo de um alvo, seguindo a regra de Cura: teste de atributo chave + Operações contra a CD; o alvo recupera a diferença.'],
   ['Item', 'Raridade + custo do item', 'Usa um item conhecido como base: paga o PE da raridade + qualquer custo original do item. Próteses e módulos não têm raridade: custam +1 PE por CC do tipo (Suporte 1, Operacional 2, Mecânico 3).']
 ];
 // PE por raridade de um componente (base Item ou implemento especial)
@@ -122,7 +123,7 @@ const TECNO_RARIDADE = [['Comum', '+1 PE'], ['Incomum', '+2 PE'], ['Rara', '+3 P
 const TECNO_IMPLEMENTOS = [
   ['Alcance', '+1 PE', 'Sobe uma categoria de alcance: toque, Curto (até 10 m), Médio, Longo...'],
   ['Área', '+2 PE', 'O efeito vira uma área de 3 m de raio, dentro do alcance. Cada repetição soma +3 m de raio.'],
-  ['Intensificar', '+1 PE', 'Multiplica o dano como a cadência: cada Intensificar conta como um disparo a mais na tabela das Regras de Cadência (multiplicador e penalidade).'],
+  ['Intensificar', '+1 PE', 'Multiplica o dano como a cadência: cada Intensificar conta como um disparo a mais nas Regras de Cadência, sempre pela coluna Cadência perita. Um Intensificar dá –2 no ataque e dano ×2; dois dão –3 e ×3.'],
   ['Modificador', '+1 PE', '+1 no teste da operação (ataque, cura ou efeito).'],
   ['CD', '+1 PE', '+1 na CD que o alvo precisa vencer para resistir ao efeito (a CD padrão é 6 + atributo chave).'],
   ['Alvo extra', '+1 PE', 'Mais um alvo, cada um com o seu teste.'],
@@ -136,8 +137,7 @@ const TECNO_TIPOS = [
       ['Componentes conhecidos', 'Em cada lista, você conhece um número de componentes igual a atributo chave + Operações. Eles servem de base Item ou de implementos especiais.'],
       ['Retroativo', 'O número de conhecidos de cada lista usa os valores atuais: quando o atributo chave ou Operações sobem, ele sobe junto em todos os níveis já comprados, e você escolhe os componentes novos.'],
       ['Repetir uma lista', 'Escolher de novo uma lista que já tem dá mais atributo chave + Operações componentes conhecidos dela.'],
-      ['Limite de implementos', 'Numa operação, o número de implementos é no máximo o seu atributo chave.'],
-      ['Consertar Escudo (exclusivo do Engenheiro)', 'Uma ação efetiva pode recarregar o Escudo de um alvo, seguindo a regra de Cura: teste de atributo chave + Operações contra a CD; o alvo recupera a diferença.']
+      ['Limite de implementos', 'Numa operação, o número de implementos é no máximo o seu atributo chave.']
     ] },
   { name: 'Patrocinado', cost: 0, resumo: 'Uma companhia patrocina você: a cada nível de Tecnomancia, recebe um catálogo inteiro dela.',
     passivas: [
@@ -456,8 +456,7 @@ window.VORTEX_REGRAS = {
           ['Ação livre', 'Algo feito espontaneamente ou junto com as outras ações. Não há limite de ações livres por turno.'],
           ['Reação', 'Uma resposta à ação de outra pessoa. Não há limite de reações por rodada, mas cada uma responde a um gatilho só.']
         ]],
-        ['p', '**Escada de ações.** Livre → Bônus → Movimento → Padrão → Completa. Quando uma regra manda uma ação subir uma categoria (Sobrecarga, Akimbo), ela passa para o degrau seguinte.'],
-        ['p', '**Ataque de oportunidade.** Sair do alcance corpo a corpo de um inimigo, sem ser empurrado, deixa ele usar a reação para um ataque corpo a corpo contra você (uma vez por rodada para cada inimigo).']
+        ['p', '**Escada de ações.** Livre → Bônus → Movimento → Padrão → Completa. Quando uma regra manda uma ação subir uma categoria (Sobrecarga, Akimbo), ela passa para o degrau seguinte.']
       ]
     },
 
@@ -574,7 +573,7 @@ window.VORTEX_REGRAS = {
         ['p', 'É necessário um **Kit Médico** (ou outro item médico).'],
         ['formula', 'Teste', '2d6 + Precisão + Ofício (Medicina)'],
         ['h3', 'Escudo (E)'],
-        ['p', 'É necessário um **Carregador de Energia**, como o Carregador de Campo LS-3.'],
+        ['p', 'É necessário um **Carregador de Energia**, como o Carregador de Campo LS-3. Um tecnomante também recarrega sem ele, com a operação Consertar Escudo (veja [Tecnomancia](habilidades#Tecnomancia)).'],
         ['formula', 'Teste', '2d6 + Essência + Operações'],
         ['h3', 'Blindagem (BL)'],
         ['p', 'É necessário um **Kit Técnico** ou **Componentes Mecânicos**. Vale o melhor dos dois testes.'],
@@ -1015,31 +1014,31 @@ window.VORTEX_REGRAS = {
         ['card', 'Armadura Leve', [
           ['p', 'Sem penalidade. Ocupa 1 de carga.'],
           ['table', ['Modelo genérico', 'Armadura', 'Extra'], [
-            ['Comum', '5', ''],
-            ['Incomum', '5', 'uma Propriedade'],
-            ['Rara', '6', ''],
-            ['Épica', '6', 'uma Propriedade'],
-            ['Lendária', '7', 'uma grande Propriedade']
+            ['Comum', '7', ''],
+            ['Incomum', '7', 'uma Propriedade'],
+            ['Rara', '8', ''],
+            ['Épica', '8', 'uma Propriedade'],
+            ['Lendária', '9', 'uma grande Propriedade']
           ]]
         ], 3],
         ['card', 'Armadura Média', [
           ['p', 'Penalidade de **–1** (**–2** sem proficiência). Ocupa 3 de carga.'],
           ['table', ['Modelo genérico', 'Armadura', 'Penalidade', 'Extra'], [
-            ['Comum', '6', '–1', ''],
-            ['Incomum', '6', '–1', 'uma Propriedade'],
-            ['Rara', '7', '–1', ''],
-            ['Épica', '7', '–1', 'uma Propriedade'],
-            ['Lendária', '9', '–1', 'uma grande Propriedade']
+            ['Comum', '8', '–1', ''],
+            ['Incomum', '8', '–1', 'uma Propriedade'],
+            ['Rara', '9', '–1', ''],
+            ['Épica', '9', '–1', 'uma Propriedade'],
+            ['Lendária', '11', '–1', 'uma grande Propriedade']
           ]]
         ], 3],
         ['card', 'Armadura Pesada', [
           ['p', 'Penalidade de **–2** (**–4** sem proficiência). Ocupa 5 de carga.'],
           ['table', ['Modelo genérico', 'Armadura', 'Penalidade', 'Extra'], [
-            ['Comum', '8', '–2', ''],
-            ['Incomum', '8', '–2', 'uma Propriedade'],
-            ['Rara', '9', '–2', ''],
-            ['Épica', '9', '–2', 'uma Propriedade'],
-            ['Lendária', '11', '–2', 'uma grande Propriedade']
+            ['Comum', '10', '–2', ''],
+            ['Incomum', '10', '–2', 'uma Propriedade'],
+            ['Rara', '11', '–2', ''],
+            ['Épica', '11', '–2', 'uma Propriedade'],
+            ['Lendária', '13', '–2', 'uma grande Propriedade']
           ]]
         ], 3],
 
@@ -1406,7 +1405,6 @@ window.VORTEX_REGRAS = {
           ['p', '**Engenheiro.** Característica do Engenheiro: a primeira coisa que ele escolhe é o atributo chave, **Precisão ou Essência**, que vale para toda a sua Tecnomancia (todas as listas e níveis). A cada nível de Tecnomancia, escolha uma lista de componentes. Você conhece um número de componentes da lista igual a atributo chave + Operações, e eles servem de base Item ou de implementos especiais. Escolher de novo uma lista que já tem dá mais atributo chave + Operações componentes dela.'],
           ['example', 'O Engenheiro compra Tecnomancia: escolhe Precisão como atributo chave, o modo Instantâneo e a lista Equipamento. Com Precisão 2 e Operações 1, conhece 3 itens (por exemplo, uma armadura, uma arma e uma granada).'],
           ['p', '**É retroativo:** o número de conhecidos usa os valores atuais. Quando o atributo chave ou Operações sobem, ele sobe junto em todas as listas e níveis já comprados, e você escolhe os componentes novos.'],
-          ['p', '**Consertar Escudo (exclusivo do Engenheiro).** Uma ação efetiva do Engenheiro pode recarregar o Escudo de um alvo, seguindo a regra de Cura: teste de atributo chave + Operações contra a CD; o alvo recupera a diferença.'],
           ['dl', TECNO_LISTAS],
           ['p', '**Patrocinado.** Atributo chave: **Essência**. Uma companhia patrocina você. Escolha a companhia uma vez; a cada nível de Tecnomancia, escolha um catálogo dela (todas as armas dela, todas as armaduras dela...) e conheça todos os componentes desse catálogo. Cada nível dá um catálogo diferente.'],
           ['p', 'Propriedades, acessórios e mods não têm patrocinador, porque o valor deles é mecânico. Para essas categorias, o catálogo é um tipo de arma: todas as de armas corpo a corpo ou todas as de armas de fogo.'],
@@ -1420,10 +1418,11 @@ window.VORTEX_REGRAS = {
             '**Disparo de energia (1 PE).** *Base Ataque + Alcance (1).* O mesmo ataque, num alvo a até 10 m.',
             '**Explosão de energia (3 PE).** *Base Ataque + Alcance (1) + Área (2).* O mesmo ataque contra a Defesa de cada um numa área de 3 m de raio, a até 10 m.',
             '**Disparo ofuscante (3 PE).** *Base Ataque + Alcance (1) + Kiss Flash como implemento especial (Incomum, 2).* Ataque a até 10 m. Se acertar, além do dano, o alvo fica Ofuscado até o fim do próximo turno dele.',
+            '**Disparo duplo (2 PE).** *Base Ataque + Alcance (1) + Intensificar (1).* O Disparo de energia com 2d6 + 2 no ataque (–2 da Cadência perita com dois disparos) e dano ×2.',
             '**Batom de fogo (2 PE).** *Base Item: Thermite Lipstick (Incomum, 2).* Você cria a granada em vez de gastar uma: ataque de 2d6 + 4 contra a Defesa de cada um em 3 m de raio, a até 10 m, com dano de Fogo ×1. A área queima por 2 rodadas (1d6 em quem começar o turno nela).',
             '**Batom certeiro (3 PE).** *Batom de fogo (2) + Modificador (1).* Como o Batom de fogo, com 2d6 + 5 no ataque.',
             '**Filtro de ar (1 PE).** *Base Item: Pulmão com filtro (Suporte, 1).* No modo Passivo: até o fim da cena, você fica imune a fumaça, poeira e gases comuns.',
-            '**Recarga à distância (só o Engenheiro) (2 PE).** *Base Ação efetiva: Consertar Escudo + Alcance (1) + Modificador (1).* Teste de 2d6 + 5 contra a CD de Cura do Escudo de um aliado a até 10 m (6, ou 10 abaixo da metade). Ele recupera a diferença.'
+            '**Recarga à distância (2 PE).** *Base Ação efetiva: Consertar Escudo + Alcance (1) + Modificador (1).* Teste de 2d6 + 5 contra a CD de Cura do Escudo de um aliado a até 10 m (6, ou 10 abaixo da metade). Ele recupera a diferença.'
           ]],
           ['p', '**A mesma operação em outros modos.** A montagem não muda, só o jeito de pagar e de ativar:'],
           ['ul', [
