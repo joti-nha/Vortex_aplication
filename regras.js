@@ -89,7 +89,7 @@ const LUTA_ESTILOS = [
       ['Contra-ataque', '1 (guardado)', 'Guarde um ataque: quando um inimigo errar um ataque corpo a corpo em você (não passar da sua Defesa), golpeie-o como reação.'],
       ['Areia nos olhos', '2', 'Enganação contra Reflexos do alvo; se vencer, ele fica Cego até o fim do próximo turno dele.'],
       ['Rasteira', '1', 'Se o golpe acertar, o alvo fica Caído (Corpo + Luta contra a Resistência ou os Reflexos dele, o melhor).'],
-      ['Saída suja', '1 por 6 m', 'Como o Passo marcial, mas 6 m por ataque gasto, quando você se afasta de um inimigo adjacente.']
+      ['Saída suja', '1 por 3 m', 'Você se afasta 3 m por ataque gasto sem provocar o ataque de oportunidade de quem está adjacente.']
     ] }
 ];
 /* Tecnomancia: o poder principal dos tecnomantes. Cada nível compra um modo de ação e uma lista de componentes.
@@ -456,7 +456,8 @@ window.VORTEX_REGRAS = {
           ['Ação livre', 'Algo feito espontaneamente ou junto com as outras ações. Não há limite de ações livres por turno.'],
           ['Reação', 'Uma resposta à ação de outra pessoa. Não há limite de reações por rodada, mas cada uma responde a um gatilho só.']
         ]],
-        ['p', '**Escada de ações.** Livre → Bônus → Movimento → Padrão → Completa. Quando uma regra manda uma ação subir uma categoria (Sobrecarga, Akimbo), ela passa para o degrau seguinte.']
+        ['p', '**Escada de ações.** Livre → Bônus → Movimento → Padrão → Completa. Quando uma regra manda uma ação subir uma categoria (Sobrecarga, Akimbo), ela passa para o degrau seguinte.'],
+        ['p', '**Ataque de oportunidade.** Sair do alcance corpo a corpo de um inimigo, sem ser empurrado, deixa ele usar a reação para um ataque corpo a corpo contra você (uma vez por rodada para cada inimigo).']
       ]
     },
 
@@ -1014,31 +1015,31 @@ window.VORTEX_REGRAS = {
         ['card', 'Armadura Leve', [
           ['p', 'Sem penalidade. Ocupa 1 de carga.'],
           ['table', ['Modelo genérico', 'Armadura', 'Extra'], [
-            ['Comum', '7', ''],
-            ['Incomum', '7', 'uma Propriedade'],
-            ['Rara', '8', ''],
-            ['Épica', '8', 'uma Propriedade'],
-            ['Lendária', '9', 'uma grande Propriedade']
+            ['Comum', '5', ''],
+            ['Incomum', '5', 'uma Propriedade'],
+            ['Rara', '6', ''],
+            ['Épica', '6', 'uma Propriedade'],
+            ['Lendária', '7', 'uma grande Propriedade']
           ]]
         ], 3],
         ['card', 'Armadura Média', [
           ['p', 'Penalidade de **–1** (**–2** sem proficiência). Ocupa 3 de carga.'],
           ['table', ['Modelo genérico', 'Armadura', 'Penalidade', 'Extra'], [
-            ['Comum', '8', '–1', ''],
-            ['Incomum', '8', '–1', 'uma Propriedade'],
-            ['Rara', '9', '–1', ''],
-            ['Épica', '9', '–1', 'uma Propriedade'],
-            ['Lendária', '11', '–1', 'uma grande Propriedade']
+            ['Comum', '6', '–1', ''],
+            ['Incomum', '6', '–1', 'uma Propriedade'],
+            ['Rara', '7', '–1', ''],
+            ['Épica', '7', '–1', 'uma Propriedade'],
+            ['Lendária', '9', '–1', 'uma grande Propriedade']
           ]]
         ], 3],
         ['card', 'Armadura Pesada', [
           ['p', 'Penalidade de **–2** (**–4** sem proficiência). Ocupa 5 de carga.'],
           ['table', ['Modelo genérico', 'Armadura', 'Penalidade', 'Extra'], [
-            ['Comum', '10', '–2', ''],
-            ['Incomum', '10', '–2', 'uma Propriedade'],
-            ['Rara', '11', '–2', ''],
-            ['Épica', '11', '–2', 'uma Propriedade'],
-            ['Lendária', '13', '–2', 'uma grande Propriedade']
+            ['Comum', '8', '–2', ''],
+            ['Incomum', '8', '–2', 'uma Propriedade'],
+            ['Rara', '9', '–2', ''],
+            ['Épica', '9', '–2', 'uma Propriedade'],
+            ['Lendária', '11', '–2', 'uma grande Propriedade']
           ]]
         ], 3],
 
