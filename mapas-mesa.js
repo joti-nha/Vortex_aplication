@@ -85,7 +85,7 @@
       if (was && now) writes.push(...itemPatch(path, was, now)); else if (now || was) writes.push({ path, data: now });
     });
     const body = vaultOf(scene, owner, place, vault.points);
-    if (body.length > VAULT) throw K.fail('Há coisas escondidas demais nesta mesa. Mostre ou apague algumas.');
+    if (body.length > VAULT) throw K.fail('Há coisas ocultas demais nesta mesa. Mostre ou apague algumas.');
     if (body !== (vault.body || NOTHING)) writes.push({ path: vault.path, data: { body, updatedAt: Date.now() } });
     return scene.floors.filter((f) => floors.has(f.id)).map((f) => ({ path: base + '/floors/' + f.id, data: floorDoc(scene, f, owner, place) })).concat(writes);
   }

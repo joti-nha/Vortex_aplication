@@ -5,7 +5,7 @@
    (mapas.js) e não tem arte: pisos, paredes e peças estão em mapas-arte.js.
 
    Tudo é medido em casas. Uma cena é:
-     { v: 2, name, dark, back, grid, layers: [], floors: [], groups: [], blocks: [], items: [] }
+     { v: 2, name, dark, back, grid, layers: [], floors: [], groups: [], blocks: [], items: [] }     grid: seção 8
    Andar: { id, name, order, rows: ['AAaaA', ...], g, hidden, locked, alpha, bg, bgAt, bgTurn, bgFlip, ox, oy }
      uma letra por casa: minúscula é piso, maiúscula é parede, ponto é vazio. Os feitos no Editor de sprites têm letras próprias (mapas-sprites.js).
      order é a altura (0 é o Térreo) e g, a estrutura a que ele pertence: veja a seção 4.
@@ -16,6 +16,7 @@
      Uma área (area) marca casas inteiras: x e y são o canto dela, e cells, os retângulos a contar dali. t diz o que ela faz (mapas-areas.js)
      a: qual peça do acervo (obj e door) · look: qual boneco do acervo (token), com dye, as cores dele. rot diz para onde ele olha: 0 é para baixo
      art: em vez de a, look ou mat, um desenho feito no Editor de sprites, que vai inteiro dentro do item (obj, token e wall)
+     loose: a peça não encaixa na grade, mesmo com o movimento livre desligado. Uma porta assim fica em qualquer lugar, com ou sem parede
    Índice: 1 Casas · 2 Mapas antigos · 3 Itens · 4 Andares e estruturas · 5 Girar, espelhar e medir · 6 Blocos · 7 Guardar
            8 Grade · 9 Imagens · 10 Luz · 11 Desenho da cena · 12 Dungeondraft · 13 Dados
    ===================================================================== */
@@ -40,9 +41,22 @@
   const alt = () => window.VORTEX_MAPAS_ALTURA;
   const ownOf = (k, it) => (it.k === k && it.art && it.art.px && art() ? art().own.defOf(k, it.art) : null);
   const defOf = (it) => (it.a && art() ? (it.k === 'door' ? art().DOORS : art().PIECES)[it.a] : ownOf('obj', it)) || null;
-  const figureOf = (it) => (it.look && art() ? art().FIGURES[it.look] : ownOf('token', it)) || null;
+  /* O token de uma ficha tem a aparência que ela diz, e não a que está guardada nele: looks tem a de cada ficha que este aparelho já viu, e quem
+     preenche é o mapas-fichas.js. worn(token) é ele com essa aparência; o resto volta como veio */
+  const looks = new Map();
+  const dressed = new WeakMap(); // token: { look, as }
+  function worn(it) {
+    const look = it.k === 'token' && it.char ? looks.get(it.char) : null;
+    if (!look) return it;
+    const old = dressed.get(it);
+    if (old && old.look === look) return old.as;
+    const as = Object.assign({}, it, look);
+    dressed.set(it, { look, as }).set(as, { look, as });
+    return as;
+  }
+  const figureOf = (raw) => { const it = worn(raw); return (it.look && art() ? art().FIGURES[it.look] : ownOf('token', it)) || null; };
   const wallOf = (it) => ownOf('wall', it) || art().WALLS[it.mat]; // o material de uma parede traçada
-  const isSprite = (it) => Boolean(it.a || it.look || it.art); // pixel art: cada pixel continua quadrado
+  const isSprite = (raw) => { const it = worn(raw); return Boolean(it.a || it.look || it.art); }; // pixel art: cada pixel continua quadrado
 
   // A linha vazia de cada largura é sempre o mesmo texto: um andar quase vazio não pesa, e comparar com ela é de graça
   const blanks = new Map();
@@ -260,11 +274,16 @@
   const tokenRadius = (it) => (it.size || 1) * 0.45;
   // Quantas casas há de um ponto ou token até outro, contando como se anda: a do lado é 1, e um token grande conta da beirada
   function cellsBetween(a, b, grid) {
-    if (grid.type === 'hex') return Math.round(Math.hypot(b.x - a.x, b.y - a.y));
+    if (isHex(grid)) return Math.round(Math.hypot(b.x - a.x, b.y - a.y));
     const [p, q] = [a, b].map((it) => (it.k === 'token' ? { x: it.x, y: it.y, r: (it.size || 1) / 2 } : { x: Math.floor(it.x) + 0.5, y: Math.floor(it.y) + 0.5, r: 0.5 }));
-    return Math.max(0, Math.round(Math.max(Math.abs(p.x - q.x), Math.abs(p.y - q.y)) - p.r - q.r + 1));
+    const [far, near] = [p.x - q.x, p.y - q.y].map((d) => Math.max(0, Math.abs(d) - p.r - q.r + 1)).sort((m, n) => n - m);
+    if (!grid.diag || far <= 1) return Math.round(far); // quem está ao lado, mesmo na diagonal, está a 1 casa
+    return grid.diag === 'line' ? Math.round(Math.hypot(far, near)) : grid.diag === 'sum' ? Math.round(far + near) : Math.round(far) + Math.floor(Math.round(near) / 2);
   }
-  const turns = (it) => it.k !== 'token' || Boolean(it.look || it.art || (it.bare && it.img)); // boneco e imagem sem moldura giram; retrato, não
+  // Quanto custa um passo para uma casa vizinha, e o total de um caminho, em casas. Contando 1 e 2, a meia casa que sobra de uma diagonal cai
+  const paceOf = (grid, dx, dy) => (isHex(grid) || grid.diag === 'line' ? Math.hypot(dx, dy) : !(dx && dy) ? 1 : { alt: 1.5, sum: 2 }[grid.diag] || 1);
+  const wholeWay = (grid, cells) => (isHex(grid) || grid.diag === 'line' ? Math.round(cells) : grid.diag === 'alt' && Math.abs((cells % 1) - 0.5) < 0.01 ? Math.floor(cells) : cells);
+  const turns = (raw) => { const it = worn(raw); return it.k !== 'token' || Boolean(it.look || it.art || (it.bare && it.img)); }; // boneco e imagem sem moldura giram; retrato, não
   // Para onde um boneco olha depois de andar (dx, dy): uma de oito direções
   const facing = (dx, dy) => (Math.round(Math.atan2(-dx, dy) / (Math.PI / 4)) * 45 + 360) % 360;
   const lying = (it) => Math.round((it.rot || 0) / 90) % 2 !== 0; // virado de lado: largura e altura trocam
@@ -337,6 +356,8 @@
   }
   // Tapete, mancha e escada ficam embaixo dos móveis; porta fica entre os dois. it.band: a pessoa pôs a peça em cima ou embaixo de uma do outro nível
   const bandOf = (it) => { if (it.k === 'door') return 1; if (it.band !== undefined) return it.band; const d = defOf(it); return d && d.up === 0 && d.grp !== 'luzes' ? 0 : 2; };
+  // A camada em que uma peça entra sozinha, pelo tipo dela. Elas estão na mesma ordem dos níveis: separar um mapa antigo por tipo não muda o desenho
+  const homeLayer = (it) => (it.k === 'token' ? 'tokens' : ['chao', 'portas', 'cena'][bandOf(it)]);
   // Da mais ao fundo para a mais à frente, só nos andares pedidos
   function sortedItems(scene, floorIds) {
     const order = new Map(scene.layers.map((l, i) => [l.id, i]));
@@ -354,7 +375,7 @@
     return {
       w: Math.round((x1 - x0) * 100) / 100,
       h: Math.round((y1 - y0) * 100) / 100,
-      items: items.map((it) => { const o = Object.assign({}, it, { x: it.x - cx, y: it.y - cy }); ['id', 'f', 'l', 'hidden', 'on', 'ride', 'fired', 'shut', 'saw', 'told', 'walk'].forEach((k) => delete o[k]); return o; })
+      items: items.map((it) => { const o = Object.assign({}, it, { x: it.x - cx, y: it.y - cy }); ['id', 'f', 'l', 'hidden', 'pin', 'on', 'ride', 'fired', 'shut', 'saw', 'told', 'walk'].forEach((k) => delete o[k]); return o; })
     };
   }
   // Porta que fica no lugar da parede: casas que ela ocupa, [[x, y], ...]
@@ -702,10 +723,10 @@
   }
   // Os hexágonos contam de um ponto do mapa (grid.at; sem ele, o canto das linhas) e andam junto com ele. A grade quadrada cai sempre nas casas
   function gridFrom(grid, dx, dy) {
-    if (!grid || (grid.type !== 'hex' && !grid.at)) return grid;
+    if (!grid || (!isHex(grid) && !grid.at)) return grid;
     const o = Object.assign({}, grid);
     delete o.at;
-    const at = grid.type === 'hex' && [((grid.at || [0, 0])[0]) + dx, ((grid.at || [0, 0])[1]) + dy];
+    const at = isHex(grid) && [((grid.at || [0, 0])[0]) + dx, ((grid.at || [0, 0])[1]) + dy];
     return at && (at[0] || at[1]) ? Object.assign(o, { at }) : o;
   }
 
@@ -1117,7 +1138,16 @@
      a pessoa pode publicar o mapa como dela */
   const sourcesOf = (...lists) => Array.from(new Set(lists.flatMap((list) => list || ['old']))).slice(0, 200);
 
-  /* ---------- 8. GRADE ---------- */
+  /* ---------- 8. GRADE ----------
+     scene.grid: { show, type, color, alpha, unit: quantos metros vale uma casa, snap: as peças encaixam nas casas, at: de que ponto contam os hexágonos } e,
+     só quando não é o de sempre:
+       step   ½ ou ¼: as peças param também no meio das casas, com o canto delas num múltiplo disso
+       line   'dash' (tracejada), 'dot' (pontilhada) ou 'cross' (só os cantos das casas) · thick: 2 ou 3 pixels
+       every  uma linha a cada quantas casas, na quadrada
+       diag   quanto vale andar na diagonal, na quadrada: 'alt' (1 casa, 2, 1, 2...), 'line' (a linha reta) ou 'sum' (2 casas). Sem isso, 1 casa
+     type: 'square', 'hex' (hexágonos em pé, em fileiras) ou 'hexv' (deitados, em colunas) */
+  const isHex = (grid) => grid.type === 'hex' || grid.type === 'hexv';
+  const byCells = (grid) => Object.assign({}, grid, { snap: true, step: 0 }); // a mesma grade, só em casas inteiras: é nelas que um token anda e para
   const HEX_ROW = Math.sqrt(3) / 2; // distância entre fileiras de hexágonos de largura 1
   function hexCenter(x, y) {
     const near = Math.floor(y / HEX_ROW - 0.5);
@@ -1133,7 +1163,10 @@
   // Encaixa o centro de algo de w por h: lado ímpar fica no meio da célula; par, no cruzamento; e com meia casa sobrando (1½), uma das bordas fica na linha
   function snap(grid, x, y, w, h) {
     if (!grid.snap) return { x, y };
-    if (grid.type === 'hex') { const [ax, ay] = grid.at || [0, 0]; const c = hexCenter(x - ax, y - ay); return { x: c.x + ax, y: c.y + ay }; }
+    const [ax, ay] = grid.at || [0, 0];
+    if (grid.type === 'hex') { const c = hexCenter(x - ax, y - ay); return { x: c.x + ax, y: c.y + ay }; }
+    if (grid.type === 'hexv') { const c = hexCenter(y - ay, x - ax); return { x: c.y + ax, y: c.x + ay }; }
+    if (grid.step) { const part = (v, side) => Math.round((v - side / 2) / grid.step) * grid.step + side / 2; return { x: part(x, w || 1), y: part(y, h || 1) }; }
     const fit = (v, side) => (side > 1 && side % 1 === 0.5 ? Math.round(v * 2 - 0.5) / 2 + 0.25 : Math.round(side || 1) % 2 ? Math.floor(v) + 0.5 : Math.round(v));
     return { x: fit(x, w), y: fit(y, h) };
   }
@@ -1393,8 +1426,9 @@
   const CUTS = { NPC: 2, Inimigo: 4, Criatura: 8 }; // cortes no anel embaixo do boneco; o de um aliado é inteiro
   // Qual desenho de uma peça animada mostrar no instante t (sem t, a peça fica parada). Luz apagada não se mexe. O que é do acervo só troca nos instantes
   // inteiros; o do Editor de sprites (motion) troca a cada every instantes, que podem ser quebrados
-  function motionOf(it, t) {
-    if (t === undefined || it.off) return null;
+  function motionOf(raw, t) {
+    if (t === undefined || raw.off) return null;
+    const it = worn(raw);
     const d = defOf(it) || figureOf(it);
     if (d) return d.motion || art().MOTION[d.anim] || null;
     return shotsOf(it) > 1 ? reel(shotsOf(it), clamp(it.fps || 4, 1, 12)) : null;
@@ -1415,7 +1449,8 @@
   /* o: { gm, wall: cor da parede em volta da porta, t: instante da animação, fit: como a peça se encaixa nas vizinhas (fitAll, em
      mapas-encaixe.js), see: por dentro desta abertura aparece o andar de baixo, alone: só a figura de um token, sem o anel e sem a moldura,
      who: de quem é o token, quando ele é de uma ficha: { img, color, cuts, down } (mapas-fichas.js) } */
-  function drawItem(c, it, getImage, o) {
+  function drawItem(c, raw, getImage, o) {
+    const it = worn(raw);
     if (it.k === 'light') return;
     if (it.k === 'area') { if (art().paintArea) art().paintArea(c, it, o || {}); return; } // mapas-areas.js
     const fit = (o && o.fit) || {};
@@ -1533,7 +1568,8 @@
   }
   /* Um vulto: a silhueta escura de um token, com um fio de luz em volta. Não diz quem é nem de que lado está */
   const shapes = new WeakMap(); // desenho: a silhueta dele
-  function drawVeiled(c, it) {
+  function drawVeiled(c, raw) {
+    const it = worn(raw);
     const figure = figureOf(it);
     const s = figure ? art().sprite(figure, { rot: it.rot, flip: it.flip, dye: it.dye }) : null;
     c.save();
@@ -1631,36 +1667,40 @@
     c.restore();
   }
   /* A marca de um objeto que se usa, no canto dele e do mesmo tamanho em qualquer zoom: box, guarda itens; lock, trancado;
-     take, dá para pegar */
+     take, dá para pegar; veil, oculto de quem joga. left: no canto da esquerda, onde não cobre outra marca */
   const MARKS = { box: 'M-5-2h10v6h-10zM-5-2l1.5-3h7l1.5 3M-1.5 0.5h3', lock: 'M-4-1h8v6h-8zM-2.5-1v-2a2.5 2.5 0 0 1 5 0v2', take: 'M0-5v7M-3-1l3 3 3-3M-5 5h10', shop: 'M-5-1.5l1-3.5h8l1 3.5zM-4-1.5v6.5h8v-6.5M-1 5v-3.5h2v3.5',
-    up: 'M0 5v-10M-3.5-1.5l3.5-3.5 3.5 3.5', down: 'M0-5v10M-3.5 1.5l3.5 3.5 3.5-3.5', lift: 'M-3.5-1.5l3.5-3.5 3.5 3.5M-3.5 1.5l3.5 3.5 3.5-3.5' };
-  function drawMark(c, it, px, kind) {
+    up: 'M0 5v-10M-3.5-1.5l3.5-3.5 3.5 3.5', down: 'M0-5v10M-3.5 1.5l3.5 3.5 3.5-3.5', lift: 'M-3.5-1.5l3.5-3.5 3.5 3.5M-3.5 1.5l3.5 3.5 3.5-3.5', veil: 'M-5.5 0s2-3.6 5.5-3.6 5.5 3.6 5.5 3.6-2 3.6-5.5 3.6-5.5-3.6-5.5-3.6zM-4.5-4.5l9 9' };
+  function drawMark(c, it, px, kind, left) {
     const b = boundsOf(it);
-    const [x, y] = [b.x + b.w, b.y];
+    const [x, y] = [left ? b.x : b.x + b.w, b.y];
     c.save();
     c.translate(x, y);
     c.scale(px, px);
     c.beginPath(); c.rect(-8.5, -8.5, 17, 17);
-    c.fillStyle = kind === 'lock' ? '#5a3a12' : '#13303a'; c.fill();
-    c.strokeStyle = kind === 'lock' ? '#f0b85a' : '#63d6e8'; c.lineWidth = 1.5; c.stroke();
+    c.fillStyle = kind === 'lock' ? '#5a3a12' : kind === 'veil' ? '#3a1a1f' : '#13303a'; c.fill();
+    c.strokeStyle = kind === 'lock' ? '#f0b85a' : kind === 'veil' ? '#ff6b57' : '#63d6e8'; c.lineWidth = 1.5; c.stroke();
     c.lineCap = 'round'; c.lineJoin = 'round'; c.strokeStyle = '#ffffff';
     c.stroke(new Path2D(MARKS[kind]));
     c.restore();
   }
   /* As linhas da grade em cada caixa [x0, y0, x1, y1]. at é o canto de que ela conta, e step, de quantas em quantas casas sai uma linha:
-     de longe, uma por casa viraria uma mancha */
-  function gridPath(type, boxes, at, step) {
+     de longe, uma por casa viraria uma mancha. broken: ela não é contínua, e toda linha começa num cruzamento, mesmo que fora da caixa */
+  const HEX_SIDE = 1 / Math.sqrt(3);
+  function gridPath(type, boxes, at, step, broken) {
     const p = new Path2D();
-    if (type === 'hex') { // o hexágono passa da caixa: quem desenha recorta
-      const [[x0, y0, x1, y1]] = boxes;
-      const R = 1 / Math.sqrt(3);
-      for (let r = Math.floor((y0 - at[1]) / HEX_ROW) - 1; r * HEX_ROW + at[1] < y1; r++) {
-        for (let q = Math.floor(x0 - at[0]) - 1; q + at[0] < x1; q++) {
-          const cx = at[0] + q + (r % 2 ? 1 : 0.5);
-          const cy = at[1] + r * HEX_ROW + 0.5;
+    if (type === 'hex' || type === 'hexv') { // o hexágono passa da caixa: quem desenha recorta
+      const lying = type === 'hexv'; // deitado é o mesmo desenho, com x e y trocados
+      const [x0, y0, x1, y1] = lying ? [1, 0, 3, 2].map((i) => boxes[0][i]) : boxes[0];
+      const [ax, ay] = lying ? [at[1], at[0]] : at;
+      const point = (x, y) => (lying ? [y, x] : [x, y]);
+      for (let r = Math.floor((y0 - ay) / HEX_ROW) - 1; r * HEX_ROW + ay < y1; r++) {
+        for (let q = Math.floor(x0 - ax) - 1; q + ax < x1; q++) {
+          const cx = ax + q + (r % 2 ? 1 : 0.5);
+          const cy = ay + r * HEX_ROW + 0.5;
           for (let i = 0; i < 6; i++) {
             const a = ((60 * i - 30) * Math.PI) / 180;
-            if (i) p.lineTo(cx + R * Math.cos(a), cy + R * Math.sin(a)); else p.moveTo(cx + R * Math.cos(a), cy + R * Math.sin(a));
+            const [x, y] = point(cx + HEX_SIDE * Math.cos(a), cy + HEX_SIDE * Math.sin(a));
+            if (i) p.lineTo(x, y); else p.moveTo(x, y);
           }
           p.closePath();
         }
@@ -1668,11 +1708,27 @@
       return p;
     }
     const first = (v, from) => from + Math.ceil((v - from) / step) * step;
+    const start = (v, from) => (broken ? from + Math.floor((v - from) / step) * step : v);
     boxes.forEach(([x0, y0, x1, y1]) => {
-      for (let x = first(x0, at[0]); x < x1; x += step) { p.moveTo(x, y0); p.lineTo(x, y1); }
-      for (let y = first(y0, at[1]); y < y1; y += step) { p.moveTo(x0, y); p.lineTo(x1, y); }
+      const [left, top] = [start(x0, at[0]), start(y0, at[1])];
+      for (let x = first(x0, at[0]); x < x1; x += step) { p.moveTo(x, top); p.lineTo(x, y1); }
+      for (let y = first(y0, at[1]); y < y1; y += step) { p.moveTo(left, y); p.lineTo(x1, y); }
     });
     return p;
+  }
+
+  // Risca as linhas da grade. px: um pixel da tela, em casas. Traços e pontos se repetem igual em toda casa, com o cruzamento no meio de um deles; de longe a linha é contínua
+  function strokeGrid(c, grid, path, step, alpha, px) {
+    const side = isHex(grid) ? HEX_SIDE : step;
+    const [on, off] = (side >= 12 * px && { dash: [0.3, 0.2], dot: [0, 0.25], cross: [0.3, 0.7] }[grid.line]) || [];
+    const wide = (grid.thick || 1) * (on === 0 ? 2 : 1);
+    c.save();
+    c.strokeStyle = rgba(grid.color, alpha);
+    c.lineWidth = wide * px;
+    if (off) { c.setLineDash([on * side, off * side]); c.lineDashOffset = (on * side) / 2; c.lineCap = on ? 'butt' : 'round'; }
+    if (wide % 2) c.translate(px / 2, px / 2);
+    c.stroke(path);
+    c.restore();
   }
 
   /* Chão em blocos de 32 × 32 casas. Só os blocos na tela ficam na memória, em três níveis de detalhe
@@ -2101,23 +2157,21 @@
       };
       const grid = scene.grid;
       const blocks = framesOf(scene);
-      const step = o.view.s >= 5 ? 1 : grid.type === 'hex' ? 0 : o.view.s >= 1 ? 5 : 25;
+      const step = isHex(grid) ? (o.view.s >= 5 ? 1 : 0) : [1, 5, 25].map((n) => n * (grid.every || 1)).find((n) => n * o.view.s >= 5) || 25; // de longe, sobram só algumas linhas
       // only: caixas em que a grade aparece; sem elas, no mapa todo. Do que está à vista, com uma folga para a vista andar sem refazer a conta
       const drawGrid = (c, alpha, only) => {
         const [x0, y0, x1, y1] = [Math.floor(area.x0 / 16) * 16, Math.floor(area.y0 / 16) * 16, Math.min(cols, Math.ceil(area.x1 / 16) * 16), Math.min(rows, Math.ceil(area.y1 / 16) * 16)];
         const at = grid.at || [blocks[0].x, blocks[0].y];
-        const boxes = grid.type === 'hex' || !only ? [[x0, y0, x1, y1]]
+        const boxes = isHex(grid) || !only ? [[x0, y0, x1, y1]]
           : only.map((b) => [Math.max(x0, b.x), Math.max(y0, b.y), Math.min(x1, b.x + b.w), Math.min(y1, b.y + b.h)]).filter((q) => q[2] > q[0] && q[3] > q[1]);
-        const id = [grid.type, step, at].concat(boxes).join();
+        const id = [grid.type, step, at, Boolean(grid.line)].concat(boxes).join();
         if (!lines.has(id)) {
           if (lines.size > 3) lines.clear();
-          lines.set(id, gridPath(grid.type, boxes, at, step));
+          lines.set(id, gridPath(grid.type, boxes, at, step, Boolean(grid.line)));
         }
         c.save();
-        if (grid.type === 'hex') { c.beginPath(); (only || [{ x: 0, y: 0, w: cols, h: rows }]).forEach((b) => c.rect(b.x, b.y, b.w, b.h)); c.clip(); }
-        c.strokeStyle = rgba(grid.color, alpha); c.lineWidth = 1 / scale;
-        c.translate(0.5 / scale, 0.5 / scale);
-        c.stroke(lines.get(id));
+        if (isHex(grid) || grid.line) { c.beginPath(); (only || [{ x: 0, y: 0, w: cols, h: rows }]).forEach((b) => c.rect(b.x, b.y, b.w, b.h)); c.clip(); }
+        strokeGrid(c, grid, lines.get(id), step, alpha, 1 / scale);
         c.restore();
       };
 
@@ -2238,6 +2292,7 @@
         ctx.fillStyle = isLit(l, rig) && !l.gloom ? l.color : '#3b4352'; ctx.strokeStyle = '#000000'; ctx.lineWidth = 1.5 * px;
         ctx.beginPath(); ctx.arc(l.x, l.y, 7 * px, 0, 7); ctx.fill(); ctx.stroke();
       }); });
+      if (o.gm && !o.plain && scale >= 14 * ratio) passes.forEach((p) => { if (p.order === floor.order) p.visible.forEach((it) => { if (secret(it) && near(it) && it.k !== 'entry') drawMark(ctx, it, px, 'veil', true); }); }); // de longe ela taparia a peça
       if (o.badge) passes.forEach((p) => { if (p.order === floor.order) p.visible.forEach((it) => { const kind = near(it) && o.badge(it); if (kind) drawMark(ctx, it, px, kind); }); });
       if (!o.plain) {
         const taken = [];
@@ -2484,9 +2539,9 @@
     EMPTY, MIN_SIDE, MAX_SIDE, SPACE, HOME, PATCH, MAX_FLOORS, LIMITS,
     clamp, isFloor, isWall, defOf, wallOf, isSprite, emptyRows, sizeOf, cellAt, paintedIn, filled, sameRows, fillRect, strokeRect, paintLine, outsideOf, wallAround, unwall, flood, dress, upgrade, fromEmoji,
     BAYER, TOUCH, brightAt, cellsOf, cellsFrom, heartOf, movedBy, relink, blocksLight, rigOf, lampsOf, carried,
-    looksWall, tokenRadius, cellsBetween, turns, figureOf, facing, spanOf, drawnOf, boundsOf, slide, hits, lineFrom, bandOf, sortedItems, structureFrom, doorCells, pieceItem, turnItems, turnPart, turnScene, alignStairs, reframe, contentBox,
+    looksWall, tokenRadius, cellsBetween, paceOf, wholeWay, turns, looks, worn, figureOf, facing, spanOf, drawnOf, boundsOf, slide, hits, lineFrom, bandOf, homeLayer, sortedItems, structureFrom, doorCells, pieceItem, turnItems, turnPart, turnScene, alignStairs, reframe, contentBox,
     autoName, areaOf, areaFrom, shiftArea, contour, buildingAt, overlay, ground, heights, groupOf, inScope, isHidden, covers, bgBox, stackOf, floorAt, landing, shellOf, within, footprint, raise, tidy, gridFrom,
     framesOf, blocksOf, blockAt, inBox, shiftBox, overlaps, cropScene, clearBox, pasteBox, wipe, withoutHidden, extentOf, reachOf, viewOf, trim, floorInFrame, packRows, readRows,
-    fitSide, slimItem, fullItem, packScene, openScene, sourcesOf, snap, imageCache, isCrisp, shotOf, reel, motionOf, drawImageAt, createPainter, snapshot, drawItem, readVtt, rollDice
+    fitSide, slimItem, fullItem, packScene, openScene, sourcesOf, snap, isHex, byCells, gridPath, strokeGrid, imageCache, isCrisp, shotOf, reel, motionOf, drawImageAt, createPainter, snapshot, drawItem, readVtt, rollDice
   };
 })();

@@ -1,11 +1,11 @@
 /* =====================================================================
    VORTEX | mapas-visibilidade.js
-   O painel Visibilidade, de quem mestra, em nove partes: Modo, Pincéis, Paredes e portas, Visão e sentidos, Luz e escuridão, Áreas,
-   Aparência, Memória e Prévia. Também ficam aqui o Ver como e as opções de visão, de luz, de porta e de parede de uma peça só, que
-   aparecem nesta parte e no painel da própria peça.
+   O ícone Visibilidade, de quem mestra. A aba Névoa liga e tira a névoa e tem oito partes: Modo, Pincéis, Paredes e portas, Visão e sentidos,
+   Áreas, Aparência, Memória e Prévia. A aba Luz tem as luzes e a escuridão do mapa. Também ficam aqui o Ver como e as opções de visão, de luz,
+   de porta e de parede de uma peça só, que aparecem nestas abas e no painel da própria peça. A terceira aba, Ocultos, é do mapas-ocultos.js.
 
    As contas estão em mapas-visao.js; a névoa, em mapas-nevoa.js; as áreas, em mapas-areas.js; e o que se desenha no mapa, em mapas-pinceis.js.
-   Índice: 1 Nomes e desenhos · 2 Regras e luzes · 3 Ver como · 4 Opções de uma peça · 5 As nove partes · 6 Painel, celular e Busca rápida
+   Índice: 1 Nomes e desenhos · 2 Regras e luzes · 3 Ver como · 4 Opções de uma peça · 5 As partes · 6 Painel, celular e Busca rápida
    ===================================================================== */
 (function () {
   'use strict';
@@ -19,8 +19,8 @@
   /* ---------- 1. NOMES E DESENHOS ---------- */
   const PARTS = [
     { id: 'mode', icon: 'fog', name: 'Modo' }, { id: 'brush', icon: 'paint', name: 'Pincéis' }, { id: 'walls', icon: 'door', name: 'Paredes e portas' },
-    { id: 'eyes', icon: 'eye', name: 'Visão e sentidos' }, { id: 'light', icon: 'light', name: 'Luz e escuridão' }, { id: 'areas', icon: 'zone', name: 'Áreas' },
-    { id: 'look', icon: 'image', name: 'Aparência' }, { id: 'memory', icon: 'clock', name: 'Memória' }, { id: 'view', icon: 'people', name: 'Prévia' }
+    { id: 'eyes', icon: 'eye', name: 'Visão e sentidos' }, { id: 'areas', icon: 'zone', name: 'Áreas' }, { id: 'look', icon: 'image', name: 'Aparência' },
+    { id: 'memory', icon: 'clock', name: 'Memória' }, { id: 'view', icon: 'people', name: 'Prévia' }
   ];
   // A planta dos desenhos: 16 × 9 casas, uma sala de cada lado de uma parede, uma porta aberta no meio, o herói na esquerda e um inimigo na direita
   const PLAN = { cols: 16, rows: 9, side: 8, wall: 8, door: 4, hero: [3, 4], foe: [12, 2] };
@@ -59,20 +59,24 @@
   const now = (x, y) => (inView(x, y) ? 2 : 0);
   const explored = (x, y) => (inView(x, y) ? 2 : x < 13 ? 1 : 0);
   const MODES = {
-    off: { name: 'Desligada', short: 'Desligada', known: whole, says: 'Todos veem tudo, menos o que você escondeu. Boa para mapa de região e conversa.' },
-    manual: { name: 'Manual', short: 'Manual', known: leftRoom, says: 'Só aparece o que você revelou com os pincéis. Boa para imagem de fundo sem paredes e cena guiada.' },
+    manual: { name: 'Manual', short: 'Manual', known: leftRoom, says: 'Só aparece de onde você tirou a névoa com os pincéis. Boa para imagem de fundo sem paredes e cena guiada.' },
     tokens: { name: 'Visão dos tokens', short: 'Só a visão', known: now, says: 'Cada um vê só o que o token dele enxerga agora, sem memória. Boa para terror e perseguição.' },
     explore: { name: 'Visão com exploração', short: 'Exploração', known: explored, says: 'O que se vê agora aparece em cor, e o que já foi visto, em cinza. Boa para infiltração e exploração.' }
   };
   // Três jeitos de começar. fog e dark: o que cada um muda
   const PRESETS = {
-    simple: { name: 'Simples', known: leftRoom, dark: 0, fog: { mode: 'manual' }, says: 'Você revela sala por sala, sem cuidar de luz nem de visão.' },
+    simple: { name: 'Simples', known: leftRoom, dark: 0, fog: { mode: 'manual' }, says: 'Você tira a névoa sala por sala, sem cuidar de luz nem de visão.' },
     explore: { name: 'Exploração', known: explored, fog: { mode: 'explore', memory: 'group', ghosts: true }, says: 'O grupo descobre o mapa andando, e o que um viu fica para todos.' },
     dread: { name: 'Suspense', known: now, dark: 0.7, fog: { mode: 'tokens', ghosts: false }, says: 'É noite, e só vale a visão do momento: quem sai da vista some.' }
   };
   const SKIES = [[0, 'Dia'], [0.35, 'Fim de tarde'], [0.7, 'Noite'], [1, 'Apagão']]; // a luz geral: quanto ela escurece
-  const skyOf = (dark) => SKIES.slice().sort((a, b) => Math.abs(a[0] - dark) - Math.abs(b[0] - dark))[0][1];
   const OTHERS = [['group', 'Como o grupo'], ['all', 'Tudo'], ['none', 'Nada']]; // o que vê quem não tem token em cena e quem só assiste
+  const TURNS = [[false, 'Ao soltar o token'], [true, 'Durante o arrasto'], ['known', 'Híbrido']]; // quando a vista muda
+  const TURN_SAYS = {
+    false: 'No arrasto a névoa fica parada, e tudo muda quando o token chega.',
+    true: 'A névoa acompanha o token: antes de soltar, já aparece o que ele veria de cada lugar.',
+    known: 'No arrasto, a vista acompanha o token só pelo que já se conhecia. O que é novo, e quem está lá, aparece ao soltar.'
+  };
   const BEAMS = { '': 'Fixa', fogo: 'Fogo', pulso: 'Pulso', defeito: 'Com defeito', giro: 'Giratória', estrobo: 'Estrobo', holofote: 'Holofote' }; // como uma luz se mexe
   const LEVELS = [[6, 'Fácil'], [9, 'Normal'], [12, 'Difícil'], [15, 'Muito difícil'], [18, 'Quase impossível']]; // as dificuldades do livro
   const VOIDS = ['#080b12', '#000000', '#1a1d24', '#17110c', '#150d1f']; // cores para o que ninguém viu
@@ -202,9 +206,20 @@
     let whose = ''; // de quem é a memória que o botão Esquecer apaga: '' de todos
     let here = false; // e se é só a deste andar
     let kept = []; // os pontos da memória de um mapa do perfil, que não grava névoa
-    const brushes = K.createBrushes(Object.assign({}, ed, { part: () => part }));
+    const brushes = K.createBrushes(Object.assign({}, ed, { part: () => (ed.main() === 'fog' ? part : '') }));
     const { pen } = brushes;
     const set = (patch) => ed.setScene({ fog: Object.assign({}, ed.scene().fog, patch) });
+    // Tira a névoa do mapa inteiro, ou põe de volta do jeito que estava. fog.last é o modo dela antes de sair
+    function turn(on) {
+      const { mode, last } = fog.set();
+      if (on === (mode !== 'off')) return;
+      if (!on && ed.tool() === 'mist') ed.release();
+      set(on ? { mode: last || 'explore' } : { mode: 'off', last: mode });
+    }
+    function lift() {
+      turn(false);
+      ctx.toast('Mapa sem névoa. Em Visibilidade, Com névoa põe ela de volta como estava.');
+    }
     const nameOf = (it) => it.name || 'Token';
     const only = (test) => { const all = ed.chosen(); return all.length === 1 && test(all[0]) ? all[0] : null; };
     const isDoor = (it) => { const d = it.k === 'door' && M.defOf(it); return Boolean(d && d.states); };
@@ -383,18 +398,17 @@
     const sightHere = () => ed.scene().items.filter((it) => fog.sighted(it));
     const count = (n, one, many, none) => (n ? ctx.plural(n, one, many) : none);
     const value = {
-      mode: () => MODES[fog.set().mode].short,
+      mode: () => (fog.on() ? MODES[fog.set().mode].short : 'Sem névoa'),
       brush: () => K.FORMS[pen.shape].name,
       walls: () => count(doorsHere().length, 'porta', 'portas', 'Nenhuma porta'),
       eyes: () => count(fog.on() ? sightHere().length : 0, 'enxerga', 'enxergam', 'Ninguém'),
-      light: () => skyOf(ed.scene().dark),
       areas: () => count(areas.list().length, 'área', 'áreas', 'Nenhuma'),
       look: () => (fog.set().edge === 'dots' ? 'Pontilhada' : 'Reta'),
       memory: () => count(points().length, 'ponto', 'pontos', 'Nenhum ponto'),
       view: () => (who() ? 'Como ' + titleOf(as) : 'Ver como')
     };
     // Aviso no alto das partes que só valem com a névoa ligada
-    const sleeping = (text) => !fog.on() && h('div', 'mp-asleep', h('p', '', text), primary('Ligar a névoa', () => set({ mode: 'explore' })));
+    const sleeping = (text) => !fog.on() && h('div', 'mp-asleep', h('p', '', text), primary('Pôr a névoa', () => turn(true)));
     // Uma linha de lista que leva até uma peça
     function line(it, name, small) {
       const b = button(it.k === 'door' ? K.pieceThumb(it, 34) : it.k === 'light' ? iconThumb('light') : it.k === 'wall' ? iconThumb('wall') : it.k === 'area' ? areas.typeThumb(it.t) : K.assetThumb({ kind: it.k === 'token' ? 'token' : 'obj', data: it }, 34), 'mp-stack__row', () => ed.choose(it.id));
@@ -413,21 +427,22 @@
       if (same && ed.tool() === tool) { ed.release(); return; }
       ed.setTool(tool, ed.wide());
     }
-    function wake() { // um pincel só aparece para os outros com a névoa ligada
-      if (fog.on()) return;
-      set({ mode: 'manual' });
-      ctx.toast('A névoa estava desligada: agora ela está em Manual.');
-    }
-    function takeBrush(act) {
-      const same = pen.act === act;
-      pen.act = act;
-      wake();
+    // Pega um pincel. Num mapa sem névoa não há o que tirar, e pôr começa com tudo à vista. shape: a forma, se for para trocar
+    function takeBrush(act, shape) {
+      const same = pen.act === act && !shape;
+      if (!fog.on() && act === 'clear') { ctx.toast('Este mapa está sem névoa.'); return; }
+      Object.assign(pen, { act }, shape && { shape });
+      if (!fog.on()) {
+        const { fog: old } = ed.scene();
+        ed.commit([ed.setOp({ fog: Object.assign({}, old, { mode: 'manual' }) })].concat(brushes.allOpen()));
+        ctx.toast('A névoa está no modo Manual, com o mapa todo à vista: marque o que ela vai cobrir.');
+      }
       take('mist', same);
     }
     function useMode(id) {
       const p = PRESETS[id];
       const fields = { fog: Object.assign({}, ed.scene().fog, p.fog) };
-      if (id === 'simple') Object.assign(pen, { act: 'open', shape: 'room', to: '' });
+      if (id === 'simple') Object.assign(pen, { act: 'clear', shape: 'room', to: '' });
       if (p.dark === undefined) ed.setScene(fields); else sky(p.dark, fields);
     }
     const points = () => (ed.live ? ed.live.points.list() : kept);
@@ -465,15 +480,17 @@
       mode() {
         const s = fog.set();
         const { dark } = ed.scene();
+        const byEyes = s.mode === 'tokens' || s.mode === 'explore'; // a vista depende dos tokens
         const chosen = Object.keys(PRESETS).find((id) => Object.entries(PRESETS[id].fog).every(([k, v]) => s[k] === v) && (PRESETS[id].dark === undefined || PRESETS[id].dark === dark));
         const drawn = (all) => Object.entries(all).map(([id, x]) => ({ id, name: x.name, thumb: () => planThumb(x.known, all === PRESETS && x.dark) }));
         return [
           group('Ajuste pronto', tiles(drawn(PRESETS), chosen, useMode, 'mp-tiles--three'), chosen && PRESETS[chosen].says),
-          group('Modo da névoa', tiles(drawn(MODES), s.mode, (mode) => set({ mode }), 'mp-tiles--two'), MODES[s.mode].says),
+          group('Modo da névoa', tiles(drawn(MODES), s.mode, (mode) => set({ mode }), 'mp-tiles--three'), fog.on() ? MODES[s.mode].says : 'Escolher um modo põe a névoa no mapa.'),
           s.mode === 'explore' && segmented('Quem lembra do que foi visto', [['group', 'O grupo'], ['each', 'Cada um'], ['none', 'Ninguém']], s.memory, (memory) => set({ memory })),
           fog.on() && segmented('Quem não tem token em cena vê', OTHERS, s.absent, (absent) => set({ absent })),
           fog.on() && segmented('Quem só assiste vê', OTHERS, s.guest, (guest) => set({ guest })),
-          (s.mode === 'tokens' || s.mode === 'explore') && segmented('A vista muda', [[false, 'Ao soltar o token'], [true, 'Durante o arrasto']], s.live, (live) => set({ live })),
+          byEyes && segmented('A vista muda', TURNS, s.live, (live) => set({ live })),
+          byEyes && h('p', 'block__hint', TURN_SAYS[s.live]),
           ed.live && fog.on() && !sightHere().length && s.mode !== 'manual' && h('p', 'block__hint', 'Ninguém enxerga neste mapa ainda, e quem joga vê tudo escuro. Ponha os tokens do grupo em cena.')
         ];
       },
@@ -481,8 +498,8 @@
         const on = ed.tool() === 'mist';
         const marks = brushes.marks();
         return [
-          ways('O que o pincel faz', Object.entries(K.BRUSH).map(([id, x]) => Object.assign({ id }, x)), on ? pen.act : '', takeBrush),
-          h('p', 'block__hint', on ? K.BRUSH[pen.act].says : 'Escolha o que ele faz e toque no mapa. Vale em todos os modos.'),
+          ways('O que o pincel faz', brushes.acts(), on ? brushes.actNow().id : '', (act) => takeBrush(act)),
+          h('p', 'block__hint', on ? brushes.actNow().says : 'Escolha o que ele faz e toque no mapa.'),
           ways('Forma', ['room', 'brush', 'rect', 'circle', 'lasso', 'floor'].map((id) => Object.assign({ id }, K.FORMS[id])), pen.shape, (shape) => { pen.shape = shape; ed.refresh(); }),
           pen.shape === 'brush' && field('Tamanho: ' + ctx.plural(pen.size, 'casa', 'casas'), slider(pen.size, 1, 20, 1, (v) => { pen.size = v; ed.redraw(); }, (v) => { pen.size = v; ed.renderPanel(true); })),
           pen.shape === 'brush' && check('Encaixar nas casas', pen.snap, (v) => { pen.snap = v; ed.redraw(); }),
@@ -512,7 +529,7 @@
       },
       eyes() {
         const one = only((it) => it.k === 'token' || it.a === 'camera' || Boolean(it.eye));
-        const off = sleeping('Com a névoa desligada, todos veem o mapa inteiro, e a visão de cada token não conta.');
+        const off = sleeping('Sem névoa, todos veem o mapa inteiro, e a visão de cada token não conta.');
         if (one && !off) return [...opened(one, 'Todos os que enxergam').slice(0, 2), ...watchers(one).map((text) => h('p', 'block__hint', text)), ...eyeForm(one, ed.formTools(one)).slice(1)];
         const seeing = sightHere();
         const blind = ed.scene().items.filter((it) => !fog.sighted(it) && (it.k === 'token' || it.a === 'camera'));
@@ -523,26 +540,6 @@
           !off && list('Enxergam', seeing.map((it) => line(it, nameOf(it), says(it)))),
           !off && list('Não enxergam', blind.map((it) => line(it, nameOf(it), it.cat || 'Câmera'))),
           ...(ed.live ? ed.senses().options(set) : [])
-        ];
-      },
-      light() {
-        const one = only(isLamp);
-        if (one) return opened(one, 'Todas as luzes');
-        const { dark } = ed.scene();
-        const s = fog.set();
-        const lamps = ed.lamps();
-        const lit = lamps.filter((it) => !it.off).length;
-        const wires = circuits();
-        return [
-          group('Luz geral', tiles(SKIES.map(([v, name]) => ({ id: v, name, thumb: () => planThumb(whole, v) })), dark, (v) => sky(v)), 'Pouca luz não muda os testes: o livro não fala disso.'),
-          field('Escuridão: ' + Math.round(dark * 100) + '%', slider(dark, 0, 1, 0.05, ed.peek('dark', (v) => v), (v) => ed.setScene({ dark: v }))),
-          segmented('A luz geral muda', [[0, 'Na hora'], [3, '3 s'], [10, '10 s'], [30, '30 s'], [60, '1 min']], s.fade, (fade) => set({ fade })),
-          field('Luz para ver com nitidez: ' + s.clear + '%', slider(s.clear, 0, 100, 5, ed.peek('fog', (v) => Object.assign({}, ed.scene().fog, { clear: v })), (clear) => set({ clear })), 'Abaixo disso, quem está na vista aparece só como um vulto. No escuro total, não aparece.'),
-          segmented('A luz do dia entra', [['roof', 'Onde não há teto'], ['all', 'No mapa todo']], s.sky, (v) => set({ sky: v })),
-          wires.length > 0 && group('Circuitos', h('div', 'mp-checks', ...wires.map((name) => check(name, !s.cut.includes(name), (v) => set({ cut: v ? s.cut.filter((x) => x !== name) : s.cut.concat(name) })))), 'Desligar um circuito apaga todas as luzes dele.'),
-          lamps.length > 0 && group('Luzes ' + ed.ofLevel() + ': ' + lit + ' de ' + lamps.length + (lit === 1 ? ' acesa' : ' acesas'), h('div', 'mp-two', ghost('Acender todas', () => ed.change(ed.lamps(), { off: false })), ghost('Apagar todas', () => ed.change(ed.lamps(), { off: true })))),
-          list('Luzes soltas', lamps.filter((it) => it.k === 'light').map((it) => line(it, it.name || 'Luz', [ed.metres(it.r), it.wire, it.anim && BEAMS[it.anim], it.gloom && 'escuridão', it.on && 'num token', it.off && 'apagada'].filter(Boolean).join(' · ')))),
-          row(ghost('Pôr luzes no mapa', () => ed.openMain('light')))
         ];
       },
       areas() {
@@ -571,7 +568,7 @@
         }
         const color = (label, colors, key) => group(label, h('div', 'mp-row', swatches(colors, colors.includes(s[key]) ? colors.indexOf(s[key]) : -1, (i) => set({ [key]: colors[i] })), h('label', 'mp-dots__own', colorInput(s[key], (v) => set({ [key]: v })), 'Outra')));
         return [
-          sleeping('Com a névoa desligada, nada disto aparece.'),
+          sleeping('Sem névoa, nada disto aparece.'),
           color('Cor do que ninguém viu', VOIDS, 'color'),
           group('Fundo do que ninguém viu', tiles(BACKS.map(([id, name]) => ({ id, name, thumb: () => voidThumb(id, s.color) })), s.back, back)),
           color('Cor do que é lembrado', FADED, 'tint'),
@@ -602,7 +599,7 @@
         ];
       },
       view() {
-        const off = sleeping('Com a névoa desligada, todos veem o mesmo que você, menos o que está escondido.');
+        const off = sleeping('Sem névoa, todos veem o mesmo que você, menos o que está oculto.');
         const seers = fog.seers();
         const one = only((it) => it.k === 'token');
         const faces = [{ id: '', name: 'Você', thumb: () => iconThumb('star') }, { id: 'group', name: 'O grupo', thumb: () => iconThumb('people') }]
@@ -616,6 +613,30 @@
         ];
       }
     };
+
+    // A aba Luz. put: os campos de uma luz nova, que são do editor
+    function lights(put) {
+      const one = only(isLamp);
+      if (one) return opened(one, 'Todas as luzes');
+      const { dark } = ed.scene();
+      const s = fog.set();
+      const lamps = ed.lamps();
+      const lit = lamps.filter((it) => !it.off).length;
+      const wires = circuits();
+      return [
+        ...put,
+        h('h3', 'mp-sub', 'Escuridão do mapa'),
+        group('Luz geral', tiles(SKIES.map(([v, name]) => ({ id: v, name, thumb: () => planThumb(whole, v) })), dark, (v) => sky(v)), 'Pouca luz não muda os testes: o livro não fala disso.'),
+        field('Escuridão: ' + Math.round(dark * 100) + '%', slider(dark, 0, 1, 0.05, ed.peek('dark', (v) => v), (v) => ed.setScene({ dark: v }))),
+        segmented('A luz geral muda', [[0, 'Na hora'], [3, '3 s'], [10, '10 s'], [30, '30 s'], [60, '1 min']], s.fade, (fade) => set({ fade })),
+        segmented('A luz do dia entra', [['roof', 'Onde não há teto'], ['all', 'No mapa todo']], s.sky, (v) => set({ sky: v })),
+        fog.on() && field('Luz para ver com nitidez: ' + s.clear + '%', slider(s.clear, 0, 100, 5, ed.peek('fog', (v) => Object.assign({}, ed.scene().fog, { clear: v })), (clear) => set({ clear })), 'Abaixo disso, quem está na vista aparece só como um vulto. No escuro total, não aparece.'),
+        lamps.length > 0 && h('h3', 'mp-sub', 'Luzes ' + ed.ofLevel()),
+        lamps.length > 0 && group(lit + ' de ' + lamps.length + (lit === 1 ? ' acesa' : ' acesas'), h('div', 'mp-two', ghost('Acender todas', () => ed.change(ed.lamps(), { off: false })), ghost('Apagar todas', () => ed.change(ed.lamps(), { off: true })))),
+        wires.length > 0 && group('Circuitos', h('div', 'mp-checks', ...wires.map((name) => check(name, !s.cut.includes(name), (v) => set({ cut: v ? s.cut.filter((x) => x !== name) : s.cut.concat(name) })))), 'Desligar um circuito apaga todas as luzes dele.'),
+        list('Luzes soltas', lamps.filter((it) => it.k === 'light').map((it) => line(it, it.name || 'Luz', [ed.metres(it.r), it.wire, it.anim && BEAMS[it.anim], it.gloom && 'escuridão', it.on && 'num token', it.off && 'apagada'].filter(Boolean).join(' · '))))
+      ];
+    }
 
     /* ---------- 6. PAINEL, CELULAR E BUSCA RÁPIDA ---------- */
     let slid = 0; // até onde a fileira de partes foi rolada, no celular
@@ -632,24 +653,42 @@
         return b;
       }));
       box.setAttribute('role', 'group');
-      box.setAttribute('aria-label', 'Partes da visibilidade');
+      box.setAttribute('aria-label', 'Partes da névoa');
       box.addEventListener('scroll', () => { slid = box.scrollLeft; });
       Promise.resolve().then(() => { // já na tela: a fileira volta para onde estava, com a parte aberta à vista
         const b = box.querySelector('[aria-pressed="true"]');
         box.scrollLeft = slid;
         if (b.offsetLeft < box.scrollLeft || b.offsetLeft + b.offsetWidth > box.scrollLeft + box.clientWidth) box.scrollLeft = b.offsetLeft - 12;
       });
-      return [box, h('h3', 'mp-panel__title', PARTS.find((p) => p.id === part).name), ...PANEL[part]()];
+      return [
+        segmented('Neste mapa', [[true, 'Com névoa'], [false, 'Sem névoa']], fog.on(), turn), !fog.on() && h('p', 'block__hint', 'Todos veem o mapa inteiro, menos o que você ocultou.'),
+        box, h('h3', 'mp-panel__title', PARTS.find((p) => p.id === part).name), ...PANEL[part]()
+      ];
     }
-    // Uma peça escolhida no mapa fica neste painel quando a parte aberta fala dela
+    // Uma peça escolhida no mapa fica neste painel quando a aba e a parte abertas falam dela
     function keeps(items) {
       if (items.length !== 1) return false;
       const [it] = items;
+      if (ed.main() === 'light') return isLamp(it);
+      if (ed.main() !== 'fog') return false;
       if (it.k === 'area') { part = 'areas'; return true; }
       if (part === 'eyes') return it.k === 'token' || it.a === 'camera' || Boolean(it.eye);
       if (part === 'view') return it.k === 'token';
-      if (part === 'walls') return (isDoor(it) && Boolean(M.defOf(it).wall)) || it.k === 'wall';
-      return part === 'light' && isLamp(it);
+      return part === 'walls' && ((isDoor(it) && Boolean(M.defOf(it).wall)) || it.k === 'wall');
+    }
+    // O botão direito no chão, enquanto a névoa aparece na tela de quem mestra: a sala que está ali e o mapa inteiro. [[texto, fn], ...]
+    function ground(p) {
+      if (!fog.on() || !(ed.live || ed.main() === 'fog')) return [];
+      const { order } = ed.floor();
+      const [x, y] = [Math.floor(p.x), Math.floor(p.y)];
+      const room = brushes.roomAt(p);
+      const bare = brushes.marks().some((it) => it.t !== 'hide' && !it.to && M.cellsOf(it).has(x, y)); // alguém já tirou a névoa dali à mão
+      const known = fog.knows('group', order, x, y);
+      return [
+        room && known < 2 && ['Tirar a névoa desta sala', () => brushes.paint('clear', room, order)],
+        room && (bare || known === 1) && ['Pôr a névoa nesta sala', () => brushes.paint('shut', room, order)],
+        ['Tirar a névoa do mapa', lift]
+      ].filter(Boolean);
     }
     // O alcance da peça escolhida, enquanto se mexe nele, e o que está na mão
     function draw(c, px, accent, hover, g) {
@@ -675,11 +714,11 @@
       const again = (key, v) => () => { pen[key] = v; ed.refresh(); };
       const forms = (key, ids) => ids.map((id) => iconButton(K.FORMS[id].icon, K.FORMS[id].name, again(key, id), pen[key] === id));
       const more = ghost('Opções', () => ed.showDrawer(true));
-      if (ed.tool() === 'mist') return [now2(K.BRUSH[pen.act].icon, K.BRUSH[pen.act].name), ...forms('shape', ['room', 'brush', 'rect', 'circle', 'lasso', 'floor']), ghost('Pronto', ed.release)];
+      if (ed.tool() === 'mist') return [now2(brushes.actNow().icon, brushes.actNow().name), ...forms('shape', ['room', 'brush', 'rect', 'circle', 'lasso', 'floor']), ghost('Pronto', ed.release)];
       if (ed.tool() === 'zone') return [now2(K.AREAS[pen.type].icon, K.AREAS[pen.type].name), ...forms('form', ['brush', 'rect', 'circle', 'cone', 'line', 'lasso']), ghost('Cancelar', ed.release)];
       if (ed.tool() === 'rule') return [now2('wall', pen.rule ? WALLS[kindOf(pen.rule)].name : 'Do material'), ...forms('reach', ['brush', 'rect', 'run']), ghost('Pronto', ed.release)];
-      const reveal = button(icon('eye'), 'mp-mat', () => { Object.assign(pen, { act: 'open', shape: 'room' }); part = 'brush'; takeBrush('open'); });
-      reveal.append(h('span', '', 'Revelar salas'));
+      const reveal = button(icon(fog.on() ? 'eye' : 'fog'), 'mp-mat', () => { if (!fog.on()) { turn(true); ed.refresh(); return; } part = 'brush'; takeBrush('clear', 'room'); });
+      reveal.append(h('span', '', fog.on() ? 'Tirar das salas' : 'Pôr a névoa'));
       const like = fog.on() && button(icon('people'), 'mp-mat', () => { part = 'view'; ed.showDrawer(true); });
       if (like) like.append(h('span', '', 'Ver como'));
       return [reveal, like, more].filter(Boolean);
@@ -688,21 +727,22 @@
     function commands() {
       const s = fog.set();
       const go = (id, fn) => () => { part = id; ed.openMain('fog'); if (fn) fn(); };
-      const shapes = (act) => go('brush', () => { Object.assign(pen, { act, shape: 'room' }); wake(); ed.setTool('mist', ed.wide()); });
+      const shapes = (act) => go('brush', () => takeBrush(act, 'room'));
       return [
-        ...Object.entries(MODES).filter(([id]) => id !== s.mode).map(([id, m]) => ['Névoa: ' + m.name, 'fog visibilidade modo ligar desligar', () => { set({ mode: id }); ctx.toast('Névoa: ' + m.name + '.'); }, 'fog']),
+        fog.on() ? ['Tirar a névoa do mapa', 'fog remover limpar desligar apagar visibilidade tudo', lift, 'eye'] : ['Pôr a névoa no mapa', 'fog ligar voltar visibilidade', () => turn(true), 'fog'],
+        ...Object.entries(MODES).filter(([id]) => id !== s.mode).map(([id, m]) => ['Névoa: ' + m.name, 'fog visibilidade modo ligar', () => { set({ mode: id }); ctx.toast('Névoa: ' + m.name + '.'); }, 'fog']),
         ...(fog.on() ? [['group', 'Ver como o grupo']].concat(people().map(([id, name]) => [id, 'Ver como ' + name])).map(([id, name]) => [name, 'prévia jogador tela visão', () => lookAs(id), 'people']) : []),
         who() && ['Voltar à sua tela', 'ver como mestre', () => lookAs(''), 'eye'],
         fog.remembers() && ['Esquecer o que foi explorado', 'memória névoa apagar', () => { [whose, here] = ['', false]; forget(); }, 'clock'],
         ...SKIES.filter(([v]) => v !== ed.scene().dark).map(([v, name]) => ['Luz geral: ' + name, 'escuridão claro escuro hora', () => sky(v), v < 0.5 ? 'sun' : 'moon']),
-        ['Revelar uma sala', 'névoa pincel mostrar abrir', shapes('open'), 'eye'], ['Esconder uma sala', 'névoa pincel fechar', shapes('shut'), 'eyeoff'],
+        fog.on() && ['Tirar a névoa de uma sala', 'fog pincel mostrar abrir revelar', shapes('clear'), 'eye'], ['Pôr a névoa numa sala', 'fog pincel fechar cobrir esconder', shapes('shut'), 'fog'],
         ...Object.entries(K.AREAS).map(([id, x]) => ['Nova área: ' + x.name, 'gatilho zona', go('areas', () => { pen.type = id; ed.setTool('zone', ed.wide()); }), x.icon]),
         !ed.fighting() && ['Passar uma rodada', 'áreas portas memória tempo', pass, 'clock']
       ].filter(Boolean);
     }
 
     return {
-      who, beside, mirror, watchers, panel, keeps, draw, summary, commands, eyeForm, lampForm, wallForm, doorForm, back: () => lookAs(''), part: () => part, brushes, trimRules: brushes.trimRules,
+      who, beside, mirror, watchers, panel, lights, keeps, ground, draw, summary, commands, eyeForm, lampForm, wallForm, doorForm, back: () => lookAs(''), part: () => part, brushes, trimRules: brushes.trimRules,
       tracing: brushes.tracing, begin: brushes.begin, follow: brushes.follow, finish: brushes.finish, open: (text, order) => brushes.paint('open', text, order, true),
       destroy() { banner.remove(); nothing.remove(); if (side) side.node.remove(); }
     };

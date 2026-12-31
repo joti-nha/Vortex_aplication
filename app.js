@@ -3099,13 +3099,13 @@ const FIREBASE_CONFIG = {
     fullScreen: (on) => { document.body.classList.toggle('is-cheio', on); fitBar(); },
     sheets: mapSheets, items: mapItems, openTerm,
     campaigns: async () => (await profileCamps([])).filter((c) => c.isOwner || isGmOf(c.id)).map(mapsOf), // as que a pessoa mestra
-    saveFigure: (id, figure) => patchMemberSheet({ characterId: id }, (s) => { s.figure = figure; }), // como a ficha aparece nos mapas
+    saveFigure: (id, figure) => patchMemberSheet(sheetHolder(id), (s) => { s.figure = figure; }).then(() => tellMap('people')), // a aparência que a pessoa escolheu num mapa para o token da ficha
     // uma figura do Editor de sprites, { image, thumb }: num item da pessoa que já existe, ou no próximo que ela criar (com o nome do desenho)
     itemFigure: async (id, figure) => { const e = await db.getLibrary(id); if (!e) throw new UserError('Este item não está mais na Oficina.'); await db.saveLibrary(Object.assign({}, e, figure)); },
     itemStart(figure) { itemState.draft = null; itemState.figure = figure; go('itens'); },
     // a busca dos Mapas é esta mesma, da Oficina: o que melhorar aqui melhora lá
     search: {
-      rank: rankSearch, suggest: suggestQuery, has: (q) => hasQuery(q), words: ownWords, didYouMean, facetBox, starButton,
+      rank: rankSearch, suggest: suggestQuery, has: (q) => hasQuery(q), words: ownWords, didYouMean, starButton, facets: facetDefs, facetValues: (d, e) => facetVals(d, e),
       items: libSearch, fields: entryFields, meta: entryMeta, open: openEntry, art: (e) => e.thumb || e.image || itemArt(e), secretOk: (e, q) => secretOk(e, q),
       official: () => BUILTINS, itemKinds: () => INVENTORY_KINDS,
       entry: async (id) => { const e = BUILTINS.find((x) => x.id === id) || await db.getLibrary(id); return e ? decorate(e) : null; } // um item ou criatura pela id
@@ -3304,8 +3304,8 @@ const FIREBASE_CONFIG = {
     const arr = Array.isArray(v) ? v : d.multi && typeof v === 'string' ? v.split(',') : [v];
     return arr.map((x) => String(x == null ? '' : x).trim()).filter(Boolean);
   };
-  /* uma caixa de filtros: apply(lista, kinds) desenha os grupos e devolve a lista filtrada.
-     cfg.defs(kinds, facetDefs): os grupos de outra tela (a Busca dos Mapas); sem isso, saem dos campos da categoria */
+  /* uma caixa de filtros: apply(lista, kinds) desenha os grupos, que saem dos campos da categoria, e devolve a lista filtrada.
+     A Busca dos Mapas usa os mesmos filtros como tags (ctx.search.facets) */
   function facetBox(onChange, cfg) {
     const o = cfg || {};
     const box = h('details', 'facets');
@@ -3315,7 +3315,7 @@ const FIREBASE_CONFIG = {
     st.reset = () => { st.on = {}; };
     st.apply = (list, kinds) => {
       const ks = kinds && kinds.length ? kinds : Array.from(new Set(list.map((e) => e.kind)));
-      const defs = o.defs ? o.defs(ks, facetDefs) : facetDefs(ks, typeof o.skip === 'function' ? o.skip() : o.skip);
+      const defs = facetDefs(ks, typeof o.skip === 'function' ? o.skip() : o.skip);
       Object.keys(st.on).forEach((k) => { if (!defs.some((d) => d.key === k) || !st.on[k].size) delete st.on[k]; });
       const pass = (e, skip) => defs.every((d) => d.key === skip || !st.on[d.key] || facetVals(d, e).some((v) => st.on[d.key].has(v)));
       const groups = [];
@@ -12324,7 +12324,7 @@ const FIREBASE_CONFIG = {
       } catch (err) { toast(errorMessage(err)); }
     }, 'pedit-remove') : null;
     pe.dlg.replaceChildren(h('div', 'picker pedit', head,
-      h('p', 'field__hint', 'Arraste para alinhar e use a barra (ou a roda do mouse, ou dois dedos) para o tamanho. Fica o que está dentro do círculo.'),
+      h('p', 'field__hint', 'Arraste para alinhar e use a barra (ou a roda do mouse, ou dois dedos) para o tamanho. O que está dentro do círculo é também o token de ' + ch.name + ' nos mapas.'),
       stage,
       h('label', 'pedit__zoomrow', h('span', '', '−'), zoom, h('span', '', '+')),
       h('div', 'dialog__actions pedit__acts', remove, btn('Trocar imagem', 'btn--ghost', pePick, 'pedit-pick'), save)));

@@ -19,13 +19,16 @@
   const { ctx } = K;
 
   /* ---------- 1. FORMAS ---------- */
-  const ACTS = { // o que cada pincel faz e as marcas que ele tira de onde passa (cuts)
-    open: { name: 'Revelar', icon: 'eye', color: '#5fd38a', cuts: ['hide'], says: 'Mostra a parte tocada.' },
-    shut: { name: 'Esconder', icon: 'eyeoff', color: '#9aa7b8', cuts: ['open', 'show'], says: 'Fecha a parte tocada e tira ela da memória. Quem chegar lá volta a ver.' },
-    show: { name: 'Sempre visível', icon: 'sun', color: '#63d6e8', cuts: ['open', 'hide'], says: 'Aparece o tempo todo, mesmo sem ninguém por perto. Vale mais do que a visão dos tokens.' },
-    hide: { name: 'Sempre escondido', icon: 'ban', color: '#ff6b57', cuts: ['open', 'show'], says: 'Não aparece nem para quem está olhando. Vale mais do que a visão dos tokens.' },
-    auto: { name: 'Automático', icon: 'undo', color: '#f0b85a', cuts: K.MARKS, says: 'Tira o que você marcou à mão: volta a valer o que os tokens veem.' }
+  // O que cada pincel faz. eyes: só serve quando a vista depende dos tokens · more: o que acrescentar nesse caso
+  const ACTS = {
+    clear: { name: 'Tirar a névoa', icon: 'eye', color: '#5fd38a', says: 'A parte tocada aparece para todos.', more: 'Ela fica à vista mesmo sem ninguém por perto.' },
+    shut: { name: 'Pôr a névoa', icon: 'fog', color: '#9aa7b8', says: 'A parte tocada volta a ficar coberta.', more: 'Ela sai da memória, e quem chegar lá vê de novo.' },
+    open: { name: 'Já explorado', icon: 'clock', color: '#c9b458', eyes: true, says: 'A parte tocada aparece em cinza, como se o grupo já tivesse passado por lá.' },
+    hide: { name: 'Sempre coberto', icon: 'ban', color: '#ff6b57', eyes: true, says: 'A parte tocada não aparece nem para quem está olhando.' },
+    auto: { name: 'Automático', icon: 'undo', color: '#f0b85a', eyes: true, says: 'Tira o que você marcou à mão: volta a valer o que os tokens veem.' }
   };
+  const CUTS = { open: ['hide'], show: ['open', 'hide'], hide: ['open', 'show'], shut: ['open', 'show'], auto: K.MARKS }; // as marcas que cada uma tira de onde passa. shut e auto não deixam marca nenhuma
+  const COLORS = { open: '#5fd38a', show: '#63d6e8', hide: '#ff6b57' }; // e as cores delas na tela de quem mestra
   const FORMS = {
     room: { name: 'Sala inteira', icon: 'build' }, brush: { name: 'Pincel', icon: 'paint' }, rect: { name: 'Retângulo', icon: 'rect' }, circle: { name: 'Círculo', icon: 'circle' },
     cone: { name: 'Cone', icon: 'cone' }, line: { name: 'Linha', icon: 'line' }, lasso: { name: 'Laço', icon: 'lasso' }, floor: { name: 'Andar inteiro', icon: 'floors' }, run: { name: 'Parede inteira', icon: 'wall' }, house: { name: 'Construção inteira', icon: 'roof' }
@@ -92,9 +95,12 @@
     const { fog, areas } = ed;
     /* O que está na mão. act: o que o pincel da névoa faz · shape, size e snap: a forma, o tamanho e o encaixe dele · to: para quem ('' todos)
        type e form: o tipo e a forma da área nova · wide: o pincel dela · reach: como se marca uma parede · rule: a regra que ela recebe, ou null para voltar à do material · unseen: a traçada some para quem joga */
-    const pen = { act: 'open', shape: 'room', size: 3, snap: true, to: '', type: 'smoke', form: 'brush', wide: 1, reach: 'brush', rule: null, unseen: false };
+    const pen = { act: 'clear', shape: 'room', size: 3, snap: true, to: '', type: 'smoke', form: 'brush', wide: 1, reach: 'brush', rule: null, unseen: false };
     const here = () => ed.floor().order;
     const aim = () => (fog.seers().some((q) => q.id === pen.to) ? pen.to : ''); // para quem é o pincel: quem saiu do mapa já não conta
+    const byEyes = () => ['tokens', 'explore'].includes(fog.set().mode); // a vista depende dos tokens
+    const acts = () => Object.entries(ACTS).filter(([, x]) => !x.eyes || byEyes()).map(([id, x]) => Object.assign({ id }, x, { says: [x.says, byEyes() && x.more].filter(Boolean).join(' ') })); // os pincéis que servem agora
+    const actNow = () => acts().find((x) => x.id === pen.act) || acts()[0];
     const isHidden = (it) => it.hidden || (ed.scene().layers.find((l) => l.id === it.l) || {}).hidden;
     // Uma marca nova. f: o andar em que ela fica
     const mark = (t, f, text, more) => Object.assign({ k: 'area', t, id: B.newId(), f, l: ed.scene().layers[0].id, z: 0, by: ed.me }, M.cellsFrom(text), more);
@@ -123,9 +129,11 @@
     const marksAt = (order, t) => ed.scene().items.filter((it) => it.k === 'area' && (t ? it.t === t : K.MARKS.includes(it.t)) && ed.order(it.f) === order);
     // O andar em que se guarda uma marca desta altura: o escolhido, se ele é dela
     const homeAt = (order) => (here() === order ? ed.floor() : ed.scene().floors.find((f) => f.order === order)).id;
-    // As mudanças de um pincel num texto de casas. o: { order: só esta altura, to: só para uma pessoa }
-    function mistOps(act, text, o) {
+    /* As mudanças de um pincel num texto de casas. o: { order: só esta altura, to: só para uma pessoa }. Tirar a névoa é uma marca 'open' no modo
+       Manual, em que só aparece o que foi aberto, e 'show' nos outros, em que 'open' é só lembrança */
+    function mistOps(pick, text, o) {
       const to = o.to || '';
+      const act = pick !== 'clear' ? pick : byEyes() ? 'show' : 'open';
       const parts = o.order !== undefined ? { [o.order]: text } : fog.split(text, here());
       return Object.entries(parts).flatMap(([key, cells]) => {
         const order = Number(key);
@@ -135,7 +143,7 @@
         const put = lasting ? 'hide' : act;
         const mine = all.filter((it) => !to || it.to === to);
         const home = mine.find((it) => it.t === put && (it.to || '') === to);
-        const ops = mine.filter((it) => it !== home && ACTS[act].cuts.includes(it.t) && left(it) !== textOf(it)).map((it) => recut(it, left(it)));
+        const ops = mine.filter((it) => it !== home && CUTS[act].includes(it.t) && left(it) !== textOf(it)).map((it) => recut(it, left(it)));
         if (K.MARKS.includes(put)) ops.push(home ? recut(home, V.joinText(textOf(home), cells)) : ed.newOp(mark(put, homeAt(order), cells, to && { to })));
         if (act === 'shut' && !lasting) { const op = fog.cutOp(cells, order, to); if (op.before.back.length) ops.push(op); }
         return ops;
@@ -144,7 +152,7 @@
     // Os tokens que um pincel vai entregar a quem ainda não os vê
     function bared(text) {
       const set = fog.set();
-      if (!text || !set.warn || !(pen.act === 'show' || (pen.act === 'open' && set.mode === 'manual'))) return [];
+      if (!text || !set.warn || actNow().id !== 'clear') return [];
       const parts = Object.fromEntries(Object.entries(fog.split(text, here())).map(([o, cells]) => [o, V.rectsIn(cells)]));
       return ed.scene().items.filter((it) => it.k === 'token' && !isHidden(it) && holds(parts[ed.order(it.f)] || [], ...cellOf(it)) && !fog.sight(it, aim() || 'group'));
     }
@@ -197,7 +205,7 @@
        escrever ao lado do ponteiro; whole: { forma: (ponto) => as casas que um toque ali marca }; only(texto): só as que contam; seen(texto): os tokens que elas
        vão entregar; bare: um toque sem casa nenhuma também vale; finish(texto, g): o que fazer com elas }. O painel Altura põe as dele com use() */
     const uses = {
-      mist: { kind: () => pen.shape, size: () => pen.size, loose: () => !pen.snap, color: () => ACTS[pen.act].color, seen: bared, finish: (text) => ed.commit(mistOps(pen.act, text, { to: aim() })) },
+      mist: { kind: () => pen.shape, size: () => pen.size, loose: () => !pen.snap, color: () => actNow().color, seen: bared, finish: (text) => ed.commit(mistOps(actNow().id, text, { to: aim() })) },
       zone: { kind: () => pen.form, size: () => pen.wide, color: () => K.AREAS[pen.type].color, finish: (text) => ed.place(areas.create(pen.type, text)) },
       rule: { kind: () => pen.reach, color: () => '#c79bff', only: onWalls, bare: true, finish: setRule }
     };
@@ -246,6 +254,8 @@
     }
     // Uma área que abre outra parte do mapa, ou um pedido do próprio painel
     const paint = (act, text, order, aside) => ed.commit(mistOps(act, text, { order }), aside);
+    // A névoa entra num mapa que estava sem ela: tudo continua à vista, e só fica coberto o que a pessoa cobrir
+    const allOpen = () => M.heights(ed.scene()).flatMap((q) => mistOps('open', wholeFloor(), { order: q.order }));
     // Tira tudo o que foi marcado à mão nesta altura
     const clear = () => ed.commit(marksAt(here()).map((it) => ed.itemOp(it, null)));
 
@@ -274,7 +284,7 @@
     // As marcas que a parte aberta do painel Visibilidade mostra. px: um pixel da tela, em casas
     function drawMarks(c, px) {
       const [part, to] = [ed.part(), aim()];
-      if (part === 'brush') marksAt(here()).filter((it) => !to || !it.to || it.to === to).forEach((it) => cells(c, px, textOf(it), ACTS[it.t].color, 0.1, Boolean(it.to)));
+      if (part === 'brush') marksAt(here()).filter((it) => !to || !it.to || it.to === to).forEach((it) => cells(c, px, textOf(it), COLORS[it.t], 0.1, Boolean(it.to)));
       if (part === 'walls') marksAt(here(), 'wall').forEach((it) => cells(c, px, textOf(it), '#c79bff', 0.28));
     }
     // A forma que está na mão. hover: onde o mouse está; g: o arrasto de agora
@@ -302,8 +312,8 @@
       says.reverse().forEach((line, i) => ed.label(c, px, line, at.x, at.y - i * 20 * px));
     }
 
-    return { pen, aim, use, tracing, begin, follow, finish, draw, drawMarks, cells, paint, clear, trimRules, bared, roomAt, mark, textOf, recut, byFloor, stampOps, marksAt, marks: () => marksAt(here()), rules: () => marksAt(here(), 'wall') };
+    return { pen, aim, acts, actNow, use, tracing, begin, follow, finish, draw, drawMarks, cells, paint, allOpen, clear, trimRules, bared, roomAt, mark, textOf, recut, byFloor, stampOps, marksAt, marks: () => marksAt(here()), rules: () => marksAt(here(), 'wall') };
   }
 
-  Object.assign(K, { createBrushes, BRUSH: ACTS, FORMS });
+  Object.assign(K, { createBrushes, FORMS });
 })();

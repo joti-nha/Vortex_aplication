@@ -474,24 +474,12 @@
     /* ---------- 5. LISTA ---------- */
     let list = null; // a que está na tela
     // Botão de olho e de trava: o desenho é o do estado, e o nome, o que ele faz
-    const eye = (name, hidden, fn) => iconButton(hidden ? 'eyeoff' : 'eye', (hidden ? 'Mostrar ' : 'Esconder ') + name, fn);
+    const eye = (name, hidden, fn) => iconButton(hidden ? 'eyeoff' : 'eye', (hidden ? 'Mostrar ' : 'Ocultar ') + name, fn);
     const lock = (name, locked, fn) => iconButton(locked ? 'lock' : 'unlock', (locked ? 'Destravar ' : 'Travar ') + name, fn);
     const edit = (id, p) => ed.save({ floors: put(ed.scene().floors, id, p) });
     function grip(f) {
-      const b = h('span', 'mp-flr__grip', icon('grip'));
-      b.tabIndex = 0;
-      b.setAttribute('role', 'button');
-      b.setAttribute('aria-label', 'Mudar ' + f.name + ' de lugar: arraste, ou use as setas para cima e para baixo');
-      b.title = 'Arraste para mudar de lugar';
+      const b = K.rowGrip(f.name, (ev, handle) => start(ev, f.id, handle), (dir) => run(step)(f.id, dir).then(() => { const again = list.querySelector('[data-grip="' + f.id + '"]'); if (again) again.focus(); }));
       b.dataset.grip = f.id;
-      b.addEventListener('pointerdown', (ev) => start(ev, f.id, b));
-      b.addEventListener('keydown', (ev) => {
-        const dir = { ArrowUp: 1, ArrowDown: -1 }[ev.key];
-        if (!dir) return;
-        ev.preventDefault();
-        ev.stopPropagation();
-        run(step)(f.id, dir).then(() => { const again = list.querySelector('[data-grip="' + f.id + '"]'); if (again) again.focus(); });
-      });
       return b;
     }
     function floorRow(f) {
@@ -535,15 +523,7 @@
     }
     /* Arrastar um andar. As vagas são os espaços entre as linhas das pastas abertas e o pé das recolhidas; vale a mais perto do ponteiro */
     function start(ev, id, handle) {
-      if (ev.button) return;
-      ev.preventDefault();
-      const scroller = list.parentNode;
       const own = list.querySelector('[data-floor="' + id + '"]');
-      const line = h('div', 'mp-drop');
-      const from = ev.clientY;
-      let y = from;
-      let at = null;
-      let live = true;
       const slots = () => Array.from(list.querySelectorAll('[data-pile]')).flatMap((pile) => {
         const gid = pile.dataset.pile;
         const rows = Array.from(pile.querySelectorAll('[data-floor], [data-base]')).filter((r) => r !== own);
@@ -551,35 +531,12 @@
         const last = gid && groupBy(gid).base ? rows.findIndex((r) => r.dataset.base === gid) : rows.length; // embaixo do 1º andar não se cava subsolo
         return rows.map((r, index) => ({ gid, pile, index, y: r.getBoundingClientRect().top })).concat({ gid, pile, index: rows.length, y: rows[rows.length - 1].getBoundingClientRect().bottom }).slice(0, last + 1);
       });
-      const aim = () => {
-        at = slots().sort((a, b) => Math.abs(a.y - y) - Math.abs(b.y - y))[0];
-        line.style.top = at.y - list.getBoundingClientRect().top + 'px';
-        list.querySelectorAll('[data-pile]').forEach((p) => p.classList.toggle('is-target', p === at.pile));
-      };
-      const roll = () => { // perto da beira, a lista corre sozinha
-        if (!live) return;
-        const q = scroller.getBoundingClientRect();
-        const push = y < q.top + 40 ? -7 : y > q.bottom - 40 ? 7 : 0;
-        if (push) { scroller.scrollTop += push; aim(); }
-        requestAnimationFrame(roll);
-      };
-      const move = (e) => {
-        y = e.clientY;
-        if (!drag && Math.abs(y - from) < 5) return;
-        if (!drag) { drag = id; own.classList.add('is-dragging'); list.append(line); roll(); }
-        aim();
-      };
-      const end = (e) => {
-        live = false;
-        handle.removeEventListener('pointermove', move);
-        ['pointerup', 'pointercancel'].forEach((type) => handle.removeEventListener(type, end));
-        if (!drag) return;
-        drag = '';
-        if (at && e.type === 'pointerup') run(place)(id, at.gid, at.index).then(ed.refresh); else ed.refresh();
-      };
-      handle.setPointerCapture(ev.pointerId);
-      handle.addEventListener('pointermove', move);
-      ['pointerup', 'pointercancel'].forEach((type) => handle.addEventListener(type, end));
+      K.dragRow({
+        ev, handle, list, slots, row: own,
+        over: (at) => list.querySelectorAll('[data-pile]').forEach((p) => p.classList.toggle('is-target', p === at.pile)),
+        begin() { drag = id; },
+        end(at) { drag = ''; if (at) run(place)(id, at.gid, at.index).then(ed.refresh); else ed.refresh(); }
+      });
     }
 
     /* ---------- 6. PAINEL ---------- */

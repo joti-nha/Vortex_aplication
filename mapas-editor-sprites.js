@@ -192,7 +192,7 @@
       const usable = (x) => (x.asset ? Boolean(x.asset.data && x.asset.data.art) : true);
       const mine = (x) => (x.src === 'Oficial' ? 1 : 0);
       const box = F.panel({
-        compact: true, hint: 'Buscar uma peça', empty: 'Nada aqui ainda.', types: ['objeto', 'token', 'piso', 'parede', 'luz', 'porta'], enter: true,
+        hint: 'Buscar uma peça', empty: 'Nada aqui ainda.', types: ['objeto', 'token', 'piso', 'parede', 'luz', 'porta'], enter: true,
         sources: [{ when: 'now', get: F.acervo }, { when: 'now', get: async () => (await F.library()).filter(usable) }],
         order: (list) => list.slice().sort((a, b) => mine(a) - mine(b)),
         act(x) { K.bank.use(x.id); close(x.mat ? startOfMaterial(x.mat) : Object.assign(startOfItem(x.asset ? Object.assign({}, x.asset.data, { name: x.asset.name }) : x.item()), { mold: x.name })); },
@@ -480,7 +480,7 @@
     const figure = { image: figureOf(it.art, 256), thumb: figureOf(it.art, 64) };
     return new Promise((resolve) => {
       const box = F.panel({
-        compact: true, hint: 'Buscar nos seus itens', empty: 'Você ainda não criou nenhum item na Oficina.', types: ['item'], enter: true,
+        hint: 'Buscar nos seus itens', empty: 'Você ainda não criou nenhum item na Oficina.', types: ['item'], enter: true,
         sources: [{ when: 'now', get: async () => (await F.bankItems()).filter((x) => x.src === 'Meus') }],
         act: async (x) => { await ctx.itemFigure(x.entry.id, figure); ctx.toast(x.name + ' está com a figura nova.'); close(true); },
         draw(x, act) {

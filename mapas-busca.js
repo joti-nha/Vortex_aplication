@@ -1,11 +1,11 @@
 /* =====================================================================
    VORTEX | mapas-busca.js
    A Busca dos Mapas. O motor (relevância, plural, erro de digitação, "Você quis dizer…?"),
-   a caixa de filtros e a estrela são os da Oficina, que o app.js entrega em ctx.search.
-   Aqui fica o que é só dos mapas: o que dá para procurar, os filtros de cada tipo e os
+   os filtros dos itens e a estrela são os da Oficina, que o app.js entrega em ctx.search.
+   Aqui fica o que é só dos mapas: o que dá para procurar, as tags de cada tipo e os
    dois jeitos de mostrar o resultado, o painel e a busca rápida.
    Só é baixado quando alguém abre a aba Mapas (quem pede é o mapas.js).
-   Índice: 1 Tipos e filtros · 2 Registros · 3 Resultado · 4 Painel · 5 Busca rápida
+   Índice: 1 Tipos e filtros · 2 Registros · 3 Resultado · 4 Tags · 5 Painel · 6 Busca rápida
    ===================================================================== */
 (function () {
   'use strict';
@@ -20,8 +20,8 @@
   const OWN = ART.own;
 
   /* ---------- 1. TIPOS E FILTROS ----------
-     name: plural, nos botões · one: um só · line: o filtro que fica em botões, fora da caixa · facets: [chave, nome, ordem dos valores].
-     O valor de cada filtro vem em facts, junto do registro. site: categorias da Oficina que emprestam os filtros delas. */
+     name: plural · one: um só · facets: os filtros, [chave, nome, ordem dos valores]. O valor de cada um vem em facts, junto do registro, e
+     vira uma tag (seção 4). site: categorias da Oficina que emprestam os filtros delas. */
   const YES = ['Sim', 'Não'];
   const yes = (v) => YES[v ? 0 : 1];
   const CELLS = ['1 casa', '2 casas', '3 ou 4 casas', '5 casas ou mais'];
@@ -31,26 +31,28 @@
   const COVER = ['Nenhuma', 'Parcial', 'Meia', 'Completa'];
   const BLOCKS = ['Passo', 'Visão', 'Luz', 'Tiro'];
   const blocksOf = (b) => ['move', 'sight', 'light', 'shot'].map((k, i) => (b[k] ? BLOCKS[i] : '')).filter(Boolean);
+  const barsOf = (b) => ({ passo: yes(b.move), visao: yes(b.sight), sombra: yes(b.light), tiro: yes(b.shot) }); // o mesmo, um filtro para cada
   const REACH = ['Curto', 'Médio', 'Longo'];
   const STATE = ['Em uso', 'Abandonado', 'Em ruínas'];
   const EDITED = ['Hoje', 'Nesta semana', 'Neste mês', 'Há mais tempo'];
   const PLACE = [['ambiente', 'Ambiente'], ['tamanho', 'Tamanho', SIZES], ['andares', 'Andares'], ['cena', 'Tipo de cena'], ['estado', 'Estado', STATE]];
   const FOLDER = ['pasta', 'Pasta'];
+  const BARS = [['passo', 'Barra o passo', YES], ['visao', 'Barra a visão', YES], ['sombra', 'Barra a luz', YES], ['tiro', 'Barra o tiro', YES]];
   const TYPES = {
-    objeto: { name: 'Objetos', one: 'Objeto', line: 'ambiente', facets: [['ambiente', 'Ambiente'], ['casas', 'Tamanho', CELLS], ['cobertura', 'Cobertura', COVER], ['visao', 'Barra a visão', YES], ['passo', 'Barra o passo', YES], ['luz', 'Emite luz', YES], ['itens', 'Guarda itens', YES], FOLDER] },
+    objeto: { name: 'Objetos', one: 'Objeto', facets: [['ambiente', 'Ambiente'], ['casas', 'Tamanho', CELLS], ['cobertura', 'Cobertura', COVER], BARS[0], BARS[1], ['luz', 'Emite luz', YES], ['itens', 'Guarda itens', YES], FOLDER] },
     luz: { name: 'Luzes', one: 'Luz', facets: [['cor', 'Cor'], ['alcance', 'Alcance', REACH], ['animacao', 'Animação', YES]] },
-    porta: { name: 'Portas e escadas', one: 'Passagem', facets: [['lugar', 'Onde fica', ['Na parede', 'No chão']], ['material', 'Material'], ['barra', 'Fechada, barra', BLOCKS], ['tranca', 'Tranca', YES]] },
+    porta: { name: 'Portas e escadas', one: 'Passagem', facets: [['lugar', 'Onde fica', ['Na parede', 'No chão']], ['material', 'Material']].concat(BARS, [['tranca', 'Tranca', YES]]) },
     piso: { name: 'Pisos', one: 'Piso', facets: [['material', 'Material'], ['dificil', 'Terreno difícil', YES], ['perigo', 'Perigo'], FOLDER] },
-    parede: { name: 'Paredes', one: 'Parede', facets: [['material', 'Material'], ['barra', 'Barra', BLOCKS], FOLDER] },
-    token: { name: 'Tokens e criaturas', one: 'Token', line: 'grupo', facets: [['grupo', 'Tipo'], ['especime', 'Espécime'], ['casas', 'Tamanho', CELLS], FOLDER], site: () => ['npc'] },
+    parede: { name: 'Paredes', one: 'Parede', facets: [['material', 'Material']].concat(BARS, [FOLDER]) },
+    token: { name: 'Tokens e criaturas', one: 'Token', facets: [['grupo', 'Grupo'], ['especime', 'Espécime'], ['casas', 'Tamanho', CELLS], FOLDER], site: () => ['npc'] },
     personagem: { name: 'Personagens', one: 'Personagem', facets: [['especime', 'Espécime'], ['origem', 'Origem']] },
-    item: { name: 'Itens da Oficina', one: 'Item', line: 'categoria', facets: [['categoria', 'Categoria']], site: (title) => S.itemKinds().filter((k) => !title || kindName(k) === title) },
+    item: { name: 'Itens da Oficina', one: 'Item', facets: [['categoria', 'Categoria']], site: (title) => S.itemKinds().filter((k) => !title || kindName(k) === title) },
     conjunto: { name: 'Conjuntos', one: 'Conjunto', facets: [FOLDER] },
     gerador: { name: 'Geradores', one: 'Gerador', facets: [PLACE[0], PLACE[3]] },
     construcao: { name: 'Construções', one: 'Construção', facets: [PLACE[1], PLACE[2], FOLDER] },
-    exemplo: { name: 'Exemplos', one: 'Exemplo', line: 'ambiente', facets: PLACE },
+    exemplo: { name: 'Exemplos', one: 'Exemplo', facets: PLACE },
     meu: { name: 'Meus mapas', one: 'Mapa', facets: [FOLDER, PLACE[1], PLACE[2], ['edicao', 'Última edição', EDITED]] },
-    publicado: { name: 'Mapas publicados', one: 'Mapa publicado', line: 'ambiente', facets: PLACE.slice(0, 3).concat([['autor', 'Autor']]) },
+    publicado: { name: 'Mapas publicados', one: 'Mapa publicado', facets: PLACE.slice(0, 3).concat([['autor', 'Autor']]) },
     mesa: { name: 'Mesas', one: 'Mesa', facets: [['papel', 'Você', ['Mestra', 'Joga']]] },
     pack: { name: 'Packs', one: 'Pack', facets: [['tema', 'Tema'], ['uso', 'Em uso', YES]] },
     comando: { name: 'Comandos', one: 'Comando', facets: [] },
@@ -58,12 +60,15 @@
   };
   const SOURCES = ['Oficial', 'Meus', 'De packs', 'Do banco'];
   const kindName = (kind) => { const e = S.official().find((x) => x.kind === kind); return e ? e.kindTitle : kind; };
-  // Os grupos da caixa de filtros. Com vários tipos misturados, só a fonte vale para todos
-  function facetsFor(kinds, site, line) {
-    const type = kinds.length === 1 ? TYPES[kinds[0]] : null;
-    const defs = type ? type.facets.filter(([key]) => key !== type.line).map(([key, label, order]) => ({ key, label, order, num: key === 'andares', get: (x) => x.facts[key] })) : [];
-    if (type && type.site) site(type.site(line)).filter((d) => d.key !== '_src' && d.key !== '_kind').forEach((d) => defs.push(Object.assign({}, d, { get: (x) => (x.entry ? d.get(x.entry) : '') })));
-    return defs.concat({ key: '_src', label: 'Fonte', order: SOURCES, get: (x) => x.src });
+  // Os filtros destes tipos juntos. Com mais de três misturados, só a fonte vale para todos. picked: a categoria da Oficina que já foi escolhida
+  function filtersOf(kinds, picked) {
+    const defs = [];
+    const add = (d) => { if (!defs.some((q) => q.key === d.key)) defs.push(d); };
+    if (kinds.length < 4) kinds.forEach((k) => TYPES[k].facets.forEach(([key, label, order]) => add({ key, label, order, num: key === 'andares', get: (x) => x.facts[key] })));
+    const { site } = (kinds.length === 1 && TYPES[kinds[0]]) || {};
+    if (site) S.facets(site(picked)).filter((d) => d.key !== '_src' && d.key !== '_kind').forEach((d) => add(Object.assign({}, d, { site: true, get: (x) => (x.entry ? S.facetValues(d, x.entry) : '') })));
+    add({ key: '_src', label: 'Fonte', order: SOURCES, get: (x) => x.src });
+    return defs;
   }
 
   /* ---------- 2. REGISTROS ----------
@@ -89,7 +94,7 @@
   }
   const groupName = (id) => (ART.GROUPS.find((g) => g.id === id) || {}).name || '';
   const floorFacts = (f) => ({ material: f.kind, dificil: yes(f.hard), perigo: f.harm || 'Nenhum' });
-  const wallFacts = (w) => ({ material: w.kind, barra: blocksOf(w.block) });
+  const wallFacts = (w) => Object.assign({ material: w.kind, barra: blocksOf(w.block) }, barsOf(w.block));
 
   let pieces = null;
   function acervo() { // pisos, paredes, portas, objetos, luzes e tokens que vêm no código: não gastam leitura
@@ -111,7 +116,7 @@
     });
     Object.values(ART.DOORS).forEach((d) => pieces.push(record('porta', 'porta:' + d.id, d.name, {
       door: d.id, item: () => M.pieceItem(d.id, true), tags: [d.wall ? 'porta' : 'subir descer andar', d.kind],
-      facts: { lugar: d.wall ? 'Na parede' : 'No chão', material: d.kind, barra: d.block ? blocksOf(d.block) : '', tranca: d.wall ? yes(d.states && d.states.locked) : '' }
+      facts: Object.assign({ lugar: d.wall ? 'Na parede' : 'No chão', material: d.kind, tranca: d.wall ? yes(d.states && d.states.locked) : '' }, d.block && barsOf(d.block))
     })));
     Object.entries(ART.FLOORS).forEach(([ch, f]) => pieces.push(record('piso', 'piso:' + f.id, f.name, { mat: ch, tags: ['chão', f.kind, f.hard && 'terreno difícil', f.harm && 'perigo'], facts: floorFacts(f) })));
     Object.entries(ART.WALLS).forEach(([ch, w]) => pieces.push(record('parede', 'parede:' + w.id, w.name, { mat: ch, tags: ['muro', w.kind], facts: wallFacts(w) })));
@@ -187,11 +192,9 @@
 
   // Boneco para um espécime: o primeiro dos dois visuais dele. Sem desenho para o espécime, uma pessoa qualquer
   const lookOf = (species) => (Object.values(ART.FIGURES).find((f) => f.species && f.species === species) || ART.FIGURES['humano-jaqueta']).id;
-  function sheetItem(c) { // o token de uma ficha: o retrato dela, ou o boneco ou a imagem que a pessoa escolheu
-    const picture = c.image || c.thumb;
+  function sheetItem(c) { // o token de uma ficha, com a aparência que ela diz
     const cat = c.type === 'criatura' ? 'Criatura' : 'Aliado';
-    const { look, dye, art, img, bare, crisp, frames, fps } = (c.sheet && c.sheet.figure) || { look: picture ? '' : lookOf(c.species) };
-    return Object.assign({ k: 'token', name: c.name, cat, size: 1, color: B.TEAM[cat], img: picture ? 'char:' + c.id : '', char: c.id, species: c.species, look: look || '', dye: dye || {}, rot: 0 }, art && { art: OWN.clean('token', art) }, img && { img, bare, crisp, frames, fps });
+    return Object.assign({ k: 'token', name: c.name, cat, size: 1, color: B.TEAM[cat], char: c.id, species: c.species, rot: 0 }, K.lookFor(K.drawnFrom(c)));
   }
   const ofSheet = (c) => record('personagem', 'personagem:' + c.id, c.name, { src: 'Meus', char: c, tags: [c.species, c.origin], facts: { especime: c.species, origem: c.origin }, item: () => sheetItem(c) });
   const characters = async () => (await ctx.loadChars(ctx.profile().chars)).map(ofSheet);
@@ -224,7 +227,10 @@
     src: e.oficial ? 'Oficial' : e.mine ? 'Meus' : 'Do banco', entry: e, tags: [e.kindTitle, e.typeTitle, e.values.raridade, e.values.fabricante], text: S.fields(e)[2][0], facts: { categoria: e.kindTitle },
     item: () => ({ k: 'obj', name: e.name, img: 'item:' + e.id, item: e.id, w: 1, h: 1, rot: 0 })
   });
-  const officialItems = () => S.official().filter((e) => S.itemKinds().includes(e.kind)).map(ofItem);
+  function officialItems() { // na ordem das categorias da Oficina, com as armas primeiro
+    const at = new Map(S.itemKinds().map((kind, i) => [kind, i]));
+    return S.official().filter((e) => at.has(e.kind)).sort((a, b) => at.get(a.kind) - at.get(b.kind)).map(ofItem);
+  }
   const bankItems = async () => (await S.items(S.itemKinds(), '')).filter((e) => !e.oficial).map(ofItem);
 
   /* ---------- 3. RESULTADO ---------- */
@@ -287,27 +293,107 @@
   const favs = { has: (id) => K.bank.isFav(id), toggle: (id) => K.bank.toggleFav(id) };
   const starOf = (x, onToggle) => S.starButton(x, onToggle, favs);
   const visible = (x, q) => !x.secret || S.secretOk({ secreto: true }, q);
-  // Procura e põe na ordem. Sem nenhum resultado, vale a palavra mais parecida: "servidro" mostra o que tem "servidor" (instead)
+  /* Procura e põe na ordem. As tags de cada um também contam, abaixo do nome e do que o descreve, e sem perdoar erro de digitação: "mesa" não é
+     "meia cobertura". Sem nenhum resultado, saem as palavrinhas ("mesa de laboratório") e, depois, vale a palavra mais parecida: "servidro"
+     mostra o que tem "servidor" (instead) */
   function match(list, q, texts) {
-    let got = S.rank(list, q, (x) => x.fields);
+    const all = (x) => x.fields.concat([[tagText(x), 3]]);
+    let got = S.rank(list, q, all);
+    const main = S.words(q).filter((w) => !LITTLE.has(w)).join(' ');
+    if (!got.length && main) got = S.rank(list, main, all);
     if (got.length && got.length < 4) { // achou pouco: o erro de digitação passa a valer também para o que há dentro de cada um
       const sure = new Set(got);
-      got = got.concat(S.rank(list, q, (x) => x.fields.map(([text, weight]) => [text, Math.max(weight, 4)])).filter((x) => !sure.has(x)));
+      got = got.concat(S.rank(list, q, (x) => all(x).map(([text, weight]) => [text, weight === 3 ? 3 : Math.max(weight, 4)])).filter((x) => !sure.has(x)));
     }
-    const instead = got.length ? '' : S.suggest(q, list.map(texts || ((x) => x.fields.map((f) => f[0]).join(' ')))) || '';
-    const better = instead ? S.rank(list, instead, (x) => x.fields) : got;
+    const instead = got.length ? '' : S.suggest(q, list.map((x) => (texts ? texts(x) : x.fields.map((f) => f[0]).join(' ')) + ' ' + tagsIn(x).join(' '))) || '';
+    const better = instead ? S.rank(list, instead, all) : got;
     return { list: better, instead: better.length ? instead : '' };
   }
 
-  /* ---------- 4. PAINEL ----------
-     Campo, botões de tipo, "Só favoritos", "Recentes", filtros e resultado. Fica na página ou na gaveta do editor. o:
-       sources  [{ when, get }]. when diz a hora de buscar: 'now' já; 'use' quando a pessoa começa a procurar; 'marks' quando ela
-                pede os favoritos ou os recentes; 'text' a cada texto novo, com ele em get(texto); o nome de um tipo, quando
-                ele é escolhido. Pode ser uma lista
+  /* ---------- 4. TAGS ----------
+     Tudo o que filtra a Busca é uma tag: o tipo de um resultado e o que os facts dele dizem. As escolhidas ficam coladas na barra, antes do
+     texto. Quem escreve também chega nelas: "mesa laboratorio" usa a tag como mais uma palavra, o fim do texto que parece uma tag vira
+     sugestão embaixo da barra, e #laboratorio já filtra sem escolher nada.
+     Uma tag é { key, value, name, group, n, has }: a chave do filtro, o valor, como ela aparece, em que grupo, quantos registros têm e o teste
+     de um. Duas do mesmo filtro somam (Laboratório ou Clínica); de filtros diferentes, valem as duas (Laboratório que guarda itens). */
+  const KIND = 'tipo';
+  const [GAME, LIGHT] = ['No jogo', 'Luz'];
+  const UNDER = { cobertura: GAME, visao: GAME, passo: GAME, sombra: GAME, tiro: GAME, luz: GAME, itens: GAME, dificil: GAME, perigo: GAME, tranca: GAME, cor: LIGHT, alcance: LIGHT, animacao: LIGHT }; // o grupo de um filtro, quando não é o nome dele
+  const SAID = { // o valor de um filtro escrito como tag. Valor que não está na lista da chave não vira tag; chave que não está aqui mostra o valor
+    cobertura: { Parcial: 'Cobertura parcial', Meia: 'Meia cobertura', Completa: 'Cobertura completa' }, animacao: { Sim: 'Luz animada' }, tranca: { Sim: 'Tem tranca' }, uso: { Sim: 'Em uso' },
+    papel: { Mestra: 'Você mestra', Joga: 'Você joga' }, cor: (v) => 'Luz ' + v.toLowerCase(), alcance: (v) => 'Alcance ' + v.toLowerCase(), perigo: (v) => (v === 'Nenhum' ? '' : 'Perigo: ' + v.toLowerCase())
+  };
+  const PLAIN = ['_type', '_up', 'raridade', 'fabricante', 'tipo', 'categoria']; // da Oficina: o valor já diz o que é. Nos outros, o nome do filtro vai junto
+  const SHIELD = 'proteção abrigo esconder barricada';
+  const ALSO = { // outras palavras que levam à mesma tag
+    'Cobertura parcial': SHIELD, 'Meia cobertura': SHIELD, 'Cobertura completa': SHIELD, 'Barra a visão': 'tapa bloqueia alto', 'Barra o passo': 'bloqueia obstáculo sólido', 'Barra a luz': 'bloqueia sombra', 'Barra o tiro': 'bloqueia',
+    'Emite luz': 'iluminação lâmpada aceso claro', 'Guarda itens': 'recipiente inventário loot baú', 'Terreno difícil': 'lento', 'Tem tranca': 'chave fechadura', 'Luz animada': 'pisca mexe',
+    '1 casa': 'pequeno pequena', '2 casas': 'médio média', '3 ou 4 casas': 'grande', '5 casas ou mais': 'enorme gigante grande',
+    'Cobertura e veículos': 'carro caminhão barreira', Laboratório: 'ciência pesquisa', Clínica: 'hospital médico enfermaria', Escritório: 'empresa corporação reunião', Tecnologia: 'computador eletrônico', Rua: 'cidade calçada praça urbano',
+    'Bar e moradia': 'casa quarto cozinha apartamento móvel', 'Indústria e sucata': 'fábrica depósito lixo', 'Natureza e abismo': 'planta floresta caverna', 'Ruínas e templos': 'antigo altar', 'Saque e marcas': 'loot tesouro sangue mancha',
+    Meus: 'minhas próprios', 'De packs': 'pacotes', 'Do banco': 'comunidade pessoas', Oficial: 'vortex site'
+  };
+  const LITTLE = new Set('a o e as os de do da dos das em no na com que para pra por um uma'.split(' ')); // palavrinhas que não acham nada sozinhas
+  const valuesOf = (d, x) => [].concat(d.get(x) || []).map((v) => String(v).trim()).filter(Boolean);
+  function tagName(d, value) { // '' não vira tag: "Barra a visão: não" não ajuda a achar nada
+    if (d.key === KIND) return TYPES[value].name;
+    const said = SAID[d.key];
+    if (said) return typeof said === 'function' ? said(value) : said[value] || '';
+    if (YES.includes(value)) return value === YES[0] ? d.label : '';
+    return d.site && !PLAIN.includes(d.key) ? d.label + ': ' + value : value;
+  }
+  const sameTag = (a, b) => a.key === b.key && a.value === b.value;
+  const passes = (x, on, skip) => on.every((t) => t.key === skip || on.some((q) => q.key === t.key && q.has(x))); // skip: sem contar as deste filtro
+  // As tags de um filtro que ainda afinam uma lista: as que só uma parte dos registros tem e as que já estão na barra (on)
+  function tagsOf(d, list, on) {
+    const rest = list.filter((x) => passes(x, on, d.key));
+    const counts = new Map(on.filter((t) => t.key === d.key).map((t) => [t.value, 0]));
+    rest.forEach((x) => valuesOf(d, x).forEach((v) => counts.set(v, (counts.get(v) || 0) + 1)));
+    const place = (v) => { const i = (d.order || []).indexOf(v); return i < 0 ? 999 : i; };
+    const size = (v) => Number(v.replace(/\D+/g, ''));
+    return Array.from(counts, ([value, n]) => ({ key: d.key, value, n, name: tagName(d, value), group: (!d.site && UNDER[d.key]) || d.label, has: (x) => valuesOf(d, x).includes(value) }))
+      .filter((t) => t.name && (t.n < rest.length || on.some((q) => sameTag(q, t))))
+      .sort((a, b) => place(a.value) - place(b.value) || (d.num ? size(a.value) - size(b.value) : a.name.localeCompare(b.name, 'pt-BR')));
+  }
+  const stems = new Map(); // nome de uma tag: as palavras que levam a ela
+  const stemsOf = (name) => { if (!stems.has(name)) stems.set(name, S.words(name + ' ' + (ALSO[name] || ''))); return stems.get(name); };
+  const meets = (typed, name) => typed.every((w) => stemsOf(name).some((k) => k.indexOf(w) === 0));
+  const [ownFilters, ownTags] = [new Map(), new WeakMap()];
+  function tagsIn(x) { // os nomes de todas as tags de um registro
+    if (!ownFilters.has(x.type)) ownFilters.set(x.type, [{ key: KIND, get: (q) => q.type }].concat(filtersOf([x.type])));
+    if (!ownTags.has(x)) ownTags.set(x, ownFilters.get(x.type).flatMap((d) => valuesOf(d, x).map((v) => tagName(d, v))).filter(Boolean));
+    return ownTags.get(x);
+  }
+  const tagText = (x) => tagsIn(x).map((name) => stemsOf(name).join(' ')).join(' ');
+  // O que está escrito na barra: { q: o texto, marks: as palavras de cada #tag }. O traço vale como espaço: #meia-cobertura
+  function readBar(text) {
+    const marks = [];
+    const q = text.replace(/#([\p{L}\p{N}_-]*)/gu, (_, tag) => { marks.push(S.words(tag.replace(/[-_]/g, ' '))); return ' '; });
+    return { q, marks: marks.filter((w) => w.length) };
+  }
+  const marked = (x, marks) => marks.every((typed) => tagsIn(x).some((name) => meets(typed, name)));
+  // O fim do texto que parece uma tag: { n: quantas palavras são, tags: as mais prováveis }. Um # sozinho mostra as que mais aparecem
+  function guess(text, all, on) {
+    const typed = text.trim().split(/\s+/).filter(Boolean);
+    const last = typed[typed.length - 1] || '';
+    const fresh = all.filter((t) => t.n && !on.some((q) => sameTag(q, t)));
+    for (let n = last[0] === '#' ? 1 : Math.min(3, typed.length); n; n--) {
+      const tail = S.words(typed.slice(-n).join(' ').replace(/[-_]/g, ' ')).filter((w) => !LITTLE.has(w));
+      if (last[0] !== '#' && tail.join('').length < 2) continue;
+      const got = fresh.filter((t) => meets(tail, t.name));
+      const sure = (t) => S.words(t.name).some((w) => w.indexOf(tail[0] || '') === 0); // pelo nome vem antes de por outra palavra
+      if (got.length) return { n, tags: got.sort((a, b) => sure(b) - sure(a) || b.n - a.n).slice(0, 6) };
+    }
+    return { n: 0, tags: [] };
+  }
+
+  /* ---------- 5. PAINEL ----------
+     A barra, com as tags e o texto, "Só favoritos", "Recentes", o botão que abre as tags e o resultado. Fica na página ou na gaveta do editor. o:
+       sources  [{ when, get }]. when diz a hora de buscar: 'now' já; 'use' quando a pessoa começa a procurar ou abre as tags; 'marks'
+                quando ela pede os favoritos ou os recentes; 'text' a cada texto novo, com ele em get(texto)
        more()   quem busca a página seguinte da lista, ou null quando ela acabou
-       folded   os filtros começam fechados, para a lista aparecer logo
-       types    tipos na ordem dos botões
-       rest(x)  quem aparece enquanto ninguém procura (sem isso, todos)
+       types    os tipos que aparecem, na ordem das tags
+       rest(x)  quem aparece enquanto ninguém procura nem escolhe um tipo (sem isso, todos)
        draw(x, act)  o elemento de um resultado; act(x) usa ou, escolhendo vários, marca
        act(x)   usar · enter: Enter no campo usa o primeiro resultado
        many     { can(x), text(n), act(lista) }: liga o "Escolher vários", que só mostra quem passa em can
@@ -316,11 +402,11 @@
        memory   objeto de quem chama, para o painel voltar como estava
        searching(sim)  avisa quando alguém começa ou para de procurar
        elsewhere(texto)  o que não está aqui pode estar em outro painel: liga o "Procurar em tudo"
-       extra    botões que ficam ao lado do "Escolher vários"
-       compact  filtros fechados, atrás de um botão · hint e empty: textos */
+       extra    botões que ficam ao lado do "Escolher vários" · hint e empty: textos */
   const PAGE = 60;
   function panel(o) {
-    const st = Object.assign(o.memory || {}, Object.assign({ text: '', type: '', line: '', favs: false, recent: false, filters: false }, o.memory));
+    const st = Object.assign(o.memory || {}, Object.assign({ text: '', tags: [], favs: false, recent: false }, o.memory));
+    let open = false; // a lista de tags está à vista
     const picked = new Map();
     let picking = false;
     let records = [];
@@ -337,40 +423,38 @@
     find.value = st.text;
     find.placeholder = o.hint;
     find.setAttribute('aria-label', o.hint);
-    const toggle = (key, name, label) => iconButton(name, label, () => { st[key] = !st[key]; if (key !== 'filters') { shown = PAGE; loadAll(); } paint(); }, st[key]);
+    const toggle = (key, name, label) => iconButton(name, label, () => { st[key] = !st[key]; shown = PAGE; loadAll(); paint(); }, st[key]);
     const favB = toggle('favs', 'star', 'Só favoritos');
     const recentB = toggle('recent', 'clock', 'Recentes');
-    const filterB = o.compact ? toggle('filters', 'filter', 'Filtrar por especificação') : null;
-    const types = h('div', 'mp-chips mp-chips--line');
-    const line = h('div', 'mp-chips mp-chips--line');
-    const facets = S.facetBox(() => { shown = PAGE; paint(); }, { defs: (kinds, site) => facetsFor(kinds, site, st.line) });
-    facets.box.open = o.compact || (!o.folded && window.matchMedia('(min-width: 1024px)').matches);
+    const tagB = iconButton('tag', 'Tags', () => { open = !open; if (open) load('use'); paint(); }, false);
+    const field = h('div', 'mp-query', find, h('span', 'mp-query__acts', favB, recentB, tagB)); // as tags escolhidas entram antes do campo
+    const hints = h('div', 'mp-query__hints');
+    const box = h('div', 'mp-tagbox');
+    [[hints, 'Tags parecidas com o texto'], [box, 'Tags']].forEach(([el, label]) => { el.setAttribute('role', 'group'); el.setAttribute('aria-label', label); });
     const out = h('div', 'mp-found');
     const note = h('p', 'visually-hidden');
     note.setAttribute('role', 'status');
-    const hint = o.compact ? h('p', 'block__hint', 'Escolha um tipo nos botões acima para ver os filtros dele.') : null;
     const manyB = o.many ? button('Escolher vários', 'link-btn', () => { picking = true; paint(); }) : null;
     const links = manyB || o.extra ? h('div', 'mp-search__links', manyB, ...(o.extra || [])) : null;
     const bar = h('div', 'mp-pickbar');
-    const top = h('div', 'mp-search__top', find, favB, recentB, filterB);
-    const node = h('div', 'mp-search', top, types, line, facets.box, hint, links, out, bar, note);
+    const top = h('div', 'mp-search__top', field, hints);
+    const node = h('div', 'mp-search', top, box, links, out, bar, note);
 
-    const due = (s, when) => !ran.has(s) && [].concat(s.when).includes(when);
-    const loadAll = () => o.sources.filter((s) => s.when !== 'text').forEach((s) => load([].concat(s.when)[0])); // favoritos e recentes podem ser de qualquer lugar
+    const loadAll = () => ['now', 'use', 'marks'].forEach(load); // favoritos e recentes podem ser de qualquer lugar
     const add = (list) => { const known = new Set(records.map((x) => x.id)); records = records.concat(list.filter((x) => !known.has(x.id))); }; // o mesmo pode vir de duas fontes
     function wait(got, failed) {
       busy++;
       return got.then((list) => { problem = ''; add(list); }, (err) => { failed(err); problem = K.friendly(err); }).then(() => { busy--; paint(); });
     }
     function load(when) {
-      o.sources.filter((s) => due(s, when)).forEach((s) => {
+      o.sources.filter((s) => s.when === when && !ran.has(s)).forEach((s) => {
         ran.add(s);
         const got = s.get();
         if (Array.isArray(got)) add(got); else wait(got, () => ran.delete(s));
       });
     }
     function ask() {
-      const q = find.value.trim();
+      const q = readBar(find.value).q.trim();
       const list = o.sources.filter((s) => s.when === 'text');
       clearTimeout(typing);
       typing = 0;
@@ -385,39 +469,73 @@
       li.classList.toggle('is-picked', picked.has(x.id));
       return li;
     };
-    const chip = (text, n, on, fn) => { const b = button(text, 'mp-chip', () => { shown = PAGE; fn(); paint(); }); if (n !== null) b.append(h('span', 'mp-chip__n', String(n))); b.setAttribute('aria-pressed', String(on)); return b; };
+    /* ---- as tags ---- */
+    const kindsOn = () => st.tags.filter((t) => t.key === KIND).map((t) => t.value);
+    function setTags(next) {
+      st.tags = next;
+      shown = PAGE;
+      if (next.length) load('use');
+      field.querySelectorAll('.mp-query__tag').forEach((b) => b.remove());
+      find.before(...next.map((t) => { const b = button(t.name, 'mp-query__tag', () => { drop(t); type(); }); b.append(icon('close')); b.setAttribute('aria-label', 'Tirar a tag ' + t.name); return b; }));
+      find.placeholder = next.length ? '' : o.hint;
+      paint();
+    }
+    const drop = (t) => setTags(st.tags.filter((q) => q !== t));
+    const type = () => { if (window.matchMedia('(pointer: fine)').matches) find.focus({ preventScroll: true }); }; // no celular isso abriria o teclado
+    function paste(t, n) { // cola uma tag na barra. n: quantas palavras do fim do texto ela troca
+      if (n) { find.value = find.value.trim().split(/\s+/).slice(0, -n).map((w) => w + ' ').join(''); ask(); }
+      open = false;
+      setTags(st.tags.concat(t));
+      type();
+      const room = node.closest('.mp-side__body, .dialog'); // a lista de tags fechou: o começo do resultado volta a aparecer
+      if (node.getBoundingClientRect().top < (room ? room.getBoundingClientRect().top : 0)) node.scrollIntoView({ block: 'start' });
+    }
+    function chip(t, n, name) {
+      const on = st.tags.find((q) => sameTag(q, t));
+      const b = button(name || t.name, 'mp-chip', () => { if (on) drop(on); else paste(t, n); });
+      b.append(h('span', 'mp-chip__n', String(t.n)));
+      b.setAttribute('aria-pressed', String(Boolean(on)));
+      return b;
+    }
+    /* Todas as tags que servem agora, na ordem dos filtros. all: todos os registros, de onde saem os tipos; list: os que valem para as outras tags,
+       que enquanto ninguém procura são só os que estão na tela */
+    function tagsNow(all, list) {
+      const kinds = kindsOn();
+      const [category] = st.tags.filter((t) => t.key === 'categoria');
+      return tagsOf({ key: KIND, label: 'Tipo', order: o.types, get: (x) => x.type }, all, st.tags)
+        .concat(filtersOf(kinds.length ? kinds : Array.from(new Set(list.map((x) => x.type))), category && category.value).flatMap((d) => tagsOf(d, list, st.tags)));
+    }
+    function showBox(all, list) {
+      const groups = new Map();
+      tagsNow(all, list).forEach((t) => groups.set(t.group, (groups.get(t.group) || []).concat(t)));
+      box.replaceChildren(...Array.from(groups, ([name, tags]) => h('div', 'mp-tagbox__group', h('span', 'mp-tagbox__name', name), h('div', 'mp-chips', ...tags.map((t) => chip(t, 0, t.name === name + ': ' + t.value && t.value)))))); // "Dano: Cortante", dentro de Dano, é só "Cortante"
+      if (!groups.size) box.append(h('p', 'block__hint', busy ? 'Carregando...' : 'Nenhuma tag separa o que está na lista.'));
+    }
 
     function paint() {
-      const q = find.value;
-      const calm = !S.has(q) && !st.favs && !st.recent; // ninguém está procurando
-      let found = records.filter((x) => visible(x, q) && (!calm || !o.rest || o.rest(x)));
-      if (st.favs) found = found.filter((x) => favs.has(x.id));
-      if (st.recent) { const at = new Map(K.bank.recents().map((id, i) => [id, i])); found = found.filter((x) => at.has(x.id)).sort((a, b) => at.get(a.id) - at.get(b.id)); }
-      if (picking) found = found.filter(o.many.can);
+      const { q, marks } = readBar(find.value);
+      const seeking = S.has(q) || marks.length > 0 || st.favs || st.recent;
+      const calm = !seeking && !kindsOn().length; // ninguém está procurando
+      let all = records.filter((x) => visible(x, q) && o.types.includes(x.type));
+      if (st.favs) all = all.filter((x) => favs.has(x.id));
+      if (st.recent) { const at = new Map(K.bank.recents().map((id, i) => [id, i])); all = all.filter((x) => at.has(x.id)).sort((a, b) => at.get(a.id) - at.get(b.id)); }
+      if (picking) all = all.filter(o.many.can);
+      const close = find.value.trim() ? guess(find.value, tagsNow(all, all), st.tags) : { n: 0, tags: [] }; // antes do texto, que já teria tirado quase todas
+      all = all.filter((x) => marked(x, marks));
       let instead = '';
-      if (S.has(q)) { const got = match(found, q); instead = got.instead; found = (busy || typing) && instead ? [] : got.list; } else if (calm && o.order) found = o.order(found);
-      // tipos
-      const tabs = o.types.map((t) => [t, found.filter((x) => x.type === t).length]).filter(([t, n]) => n || t === st.type || ((!calm || !o.rest) && o.sources.some((s) => due(s, t))));
-      if (st.type && !o.types.includes(st.type)) st.type = '';
-      types.hidden = tabs.length < 2 && !st.type;
-      types.replaceChildren(...(types.hidden ? [] : [chip('Tudo', null, !st.type, () => { st.type = st.line = ''; facets.reset(); })].concat(tabs.map(([t, n]) => chip(TYPES[t].name, calm ? null : n, st.type === t, () => { st.type = st.type === t ? '' : t; st.line = ''; facets.reset(); load(t); load('use'); })))));
-      const only = types.hidden && tabs.length === 1 ? tabs[0][0] : st.type; // um tipo só na tela já mostra os filtros dele
-      const all = found;
-      if (st.type) found = found.filter((x) => x.type === st.type);
-      // o filtro principal do tipo, em botões
-      const key = only && TYPES[only].line;
-      const values = new Map();
-      if (key) found.forEach((x) => [].concat(x.facts[key] || []).forEach((v) => values.set(v, (values.get(v) || 0) + 1)));
-      if (st.line && !values.has(st.line)) values.set(st.line, 0);
-      line.hidden = values.size < 2 && !st.line;
-      line.replaceChildren(...(line.hidden ? [] : [chip('Todos', null, !st.line, () => { st.line = ''; facets.reset(); })].concat(Array.from(values).map(([v, n]) => chip(v, n, st.line === v, () => { st.line = st.line === v ? '' : v; facets.reset(); })))));
-      if (key && st.line) found = found.filter((x) => [].concat(x.facts[key] || []).includes(st.line));
-      found = facets.apply(found, only ? [only] : Array.from(new Set(found.map((x) => x.type))));
-      const active = Object.keys(facets.on).length;
-      if (o.compact) { filterB.setAttribute('aria-pressed', String(st.filters || active > 0)); filterB.classList.toggle('has-dot', active > 0); facets.box.classList.toggle('is-away', !st.filters); hint.hidden = !st.filters || !facets.box.hidden; }
+      if (S.has(q)) { const got = match(all, q); instead = got.instead; all = (busy || typing) && instead ? [] : got.list; }
+      const still = o.rest && !seeking ? all.filter(o.rest) : all; // o que a tela mostra sem tag nenhuma
+      if (open) showBox(all, calm ? still : all);
+      let found = (calm ? still : all).filter((x) => passes(x, st.tags));
+      if (calm && o.order) found = o.order(found);
+      box.hidden = !open;
+      hints.hidden = !close.tags.length || open;
+      hints.replaceChildren(...(hints.hidden ? [] : [icon('tag')].concat(close.tags.map((t) => chip(t, close.n)))));
+      tagB.setAttribute('aria-pressed', String(open));
+      tagB.setAttribute('aria-expanded', String(open));
       favB.setAttribute('aria-pressed', String(st.favs));
       recentB.setAttribute('aria-pressed', String(st.recent));
-      result(found, all, q, calm && !active && !st.line, instead);
+      result(found, still.length, q, calm && !st.tags.length, instead);
       if (manyB) manyB.hidden = picking || found.length < 2;
       bar.hidden = !picking;
       if (picking) {
@@ -425,18 +543,18 @@
         go.disabled = !picked.size;
         bar.replaceChildren(h('strong', '', ctx.plural(picked.size, 'marcado', 'marcados')), K.ghost('Cancelar', stop), go);
       }
-      st.text = q;
-      if (o.searching) o.searching(!calm);
+      st.text = find.value;
+      if (o.searching) o.searching(!calm || open);
     }
     const stop = () => { picking = false; picked.clear(); paint(); };
-    function result(found, all, q, calm, instead) {
+    function result(found, others, q, calm, instead) { // others: quantos apareceriam sem as tags
       const some = found.slice(0, shown);
       const groups = o.sections ? o.sections(some, calm) : [['', some]];
       const nodes = found.length ? groups.flatMap(([title, list, cls]) => [title && h('h2', 'mp-sub', title), h('ul', cls || 'mp-grid', ...list.map(cell))]).filter(Boolean) : [];
       if (!found.length) {
         const waiting = busy > 0 || typing > 0;
-        nodes.push(h('p', 'empty', waiting ? (calm ? 'Carregando...' : 'Procurando...') : problem || (records.length && (S.has(q) || st.favs || st.recent || st.type || Object.keys(facets.on).length) ? (st.favs ? 'Nenhum favorito aqui. A estrela de cada resultado guarda ele nesta lista.' : st.recent && !S.has(q) ? 'Nada usado há pouco.' : 'Nada encontrado.') : o.empty)));
-        const other = st.type && all.length ? button('Ver ' + ctx.plural(all.length, 'resultado', 'resultados') + ' em tudo', 'link-btn', () => { st.type = st.line = ''; facets.reset(); paint(); }) : null;
+        nodes.push(h('p', 'empty', waiting ? (calm ? 'Carregando...' : 'Procurando...') : problem || (records.length && (find.value.trim() || st.favs || st.recent || st.tags.length) ? (st.favs ? 'Nenhum favorito aqui. A estrela de cada resultado guarda ele nesta lista.' : st.recent && !S.has(q) ? 'Nada usado há pouco.' : 'Nada encontrado.') : o.empty)));
+        const other = st.tags.length && others ? button('Ver ' + ctx.plural(others, 'resultado', 'resultados') + ' sem as tags', 'link-btn', () => setTags([])) : null;
         if (other) nodes.push(other);
         else if (o.elsewhere && S.has(q) && !waiting) nodes.push(button('Procurar em tudo', 'link-btn', () => o.elsewhere(q)));
       } else if (found.length > shown) nodes.push(button('Mostrar mais ' + Math.min(PAGE, found.length - shown), 'btn btn--ghost btn--sm mp-more', () => { shown += PAGE; paint(); }));
@@ -444,20 +562,23 @@
       if (next) nodes.push(button(calm ? 'Mostrar mais' : 'Procurar em mais mapas', 'btn btn--ghost btn--sm mp-more', () => { shown += PAGE; const got = wait(next(), K.report); paint(); return got; }));
       if (instead && found.length) nodes.unshift(S.didYouMean(instead, (t) => { find.value = t; paint(); find.focus(); }));
       out.replaceChildren(...nodes);
-      note.textContent = S.has(q) || st.favs || st.recent ? ctx.plural(found.length, 'resultado', 'resultados') : '';
+      note.textContent = find.value.trim() || st.favs || st.recent || st.tags.length ? ctx.plural(found.length, 'resultado', 'resultados') : '';
       node.first = found[0];
     }
     find.addEventListener('input', () => { shown = PAGE; load('use'); ask(); paint(); });
-    find.addEventListener('keydown', (ev) => { if (ev.key === 'Enter' && S.has(find.value) && node.first && o.enter) { ev.preventDefault(); run(o.act)(node.first); } });
+    find.addEventListener('keydown', (ev) => {
+      const hit = /(^|\s)#\S*$/.test(find.value) && hints.querySelector('.mp-chip'); // terminando numa #tag, Enter cola a primeira sugestão
+      if (ev.key === 'Enter' && (hit || (find.value.trim() && node.first && o.enter))) { ev.preventDefault(); if (hit) hit.click(); else run(o.act)(node.first); } else if (ev.key === 'Backspace' && !find.value && st.tags.length) { ev.preventDefault(); setTags(st.tags.slice(0, -1)); } else if (ev.key === 'Escape' && open) { ev.preventDefault(); ev.stopPropagation(); open = false; paint(); }
+    });
+    field.addEventListener('pointerdown', (ev) => { if (ev.target === field) { ev.preventDefault(); find.focus(); } }); // o espaço livre da barra também é o campo
     load('now');
     if (st.favs || st.recent) loadAll(); else if (st.text) load('use');
     ask();
-    if (st.type) load(st.type);
-    paint();
+    setTags(st.tags);
     return {
-      node, top, find, paint,
+      node, top, find, paint, setTags,
       // troca os registros de uma fonte que mudou (um item guardado agora na biblioteca, por exemplo)
-      again() { records = []; ran.clear(); asked.clear(); cells.clear(); load('now'); load('use'); ask(); if (st.type) load(st.type); paint(); }
+      again() { records = []; ran.clear(); asked.clear(); cells.clear(); load('now'); load('use'); ask(); paint(); }
     };
   }
 
@@ -485,7 +606,7 @@
     });
   }
 
-  /* ---------- 5. BUSCA RÁPIDA ----------
+  /* ---------- 6. BUSCA RÁPIDA ----------
      Só o campo e a lista, por cima do mapa. As setas escolhem e Enter usa. o:
        records()  o que já está na mão · more()  promessa com o resto · here()  o que há no mapa aberto
        act(x)     usar · mode: 'tudo' ou 'aqui' (procurar neste mapa) · text: o que já vem escrito */
@@ -530,13 +651,13 @@
       return rows.get(x);
     }
     function paint() {
-      const q = find.value;
-      const typed = S.has(q);
+      const { q, marks } = readBar(find.value);
+      const typed = S.has(q) || marks.length > 0;
       if (typed && mode === 'tudo' && !asked && o.more) { asked = true; o.more().then((got) => { more = got; if (dlg.isConnected) paint(); }, report); }
       if (mode === 'aqui') here = here || o.here();
-      const pool = (mode === 'aqui' ? here : o.records().concat(more)).filter((x) => visible(x, q));
+      const pool = (mode === 'aqui' ? here : o.records().concat(more)).filter((x) => visible(x, q) && marked(x, marks));
       let instead = '';
-      if (typed) { const got = match(pool, q, (x) => x.fields[0][0] + ' ' + x.fields[1][0]); hits = got.list; instead = got.instead; } else if (mode === 'aqui') hits = pool;
+      if (typed && !S.has(q)) hits = pool; else if (typed) { const got = match(pool, q, (x) => x.fields[0][0] + ' ' + x.fields[1][0]); hits = got.list; instead = got.instead; } else if (mode === 'aqui') hits = pool;
       else { // sem nada digitado: o que a pessoa usou por último e os comandos
         const byId = new Map(pool.map((x) => [x.id, x]));
         hits = K.bank.recents().map((id) => byId.get(id)).filter(Boolean).slice(0, 6).concat(pool.filter((x) => x.type === 'comando'));

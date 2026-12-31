@@ -146,7 +146,7 @@
     // O ponto de um toque, no andar que está na tela
     function pointOf(a, p) {
       const sc = ed.scene();
-      const q = a.self ? { x: p.x, y: p.y } : M.snap(Object.assign({}, sc.grid, { snap: true }), p.x, p.y, 1, 1);
+      const q = a.self ? { x: p.x, y: p.y } : M.snap(M.byCells(sc.grid), p.x, p.y, 1, 1);
       return { x: q.x, y: q.y, f: (M.landing(sc, ...cellOf(q), ed.floor().order, true) || ed.floor()).id };
     }
     const lengthOf = (a, by) => a.r / unit() + (a.self ? ((by.size || 1) - 1) / 2 : 0); // em casas. A de quem é grande começa na beirada dele
@@ -196,7 +196,7 @@
     /* ---------- 5. FLANQUEADO ----------
        Dois inimigos de pé, adjacentes, um de cada lado: a linha entre os dois entra por um lado do alvo e sai pelo lado oposto */
     function across(p, q, it) {
-      if (ed.scene().grid.type === 'hex') {
+      if (M.isHex(ed.scene().grid)) {
         const [a, b] = [p, q].map((x) => Math.atan2(x.y - it.y, x.x - it.x));
         return Math.abs(Math.atan2(Math.sin(a - b), Math.cos(a - b))) >= (Math.PI * 7) / 8 - 0.01;
       }
@@ -271,13 +271,13 @@
       const flies = Boolean(climb) && climb.z !== null;
       const [cx, cy] = cellOf(token);
       const body = whole && token.size > 1 ? cellsIn(boxAt(token.size, token), 0).map(([x, y]) => [x - cx, y - cy]) : [[0, 0]];
-      const hex = ed.scene().grid.type === 'hex';
+      const { grid } = ed.scene();
       const step = unit();
       const open = (x, y, dx, dy) => body.every(([a, b]) => { const [i, j] = [V.spotIn(box, x + a, y + b), V.spotIn(box, x + a + dx, y + b + dy)]; return i >= 0 && j >= 0 && V.steps(f, i, j, climb); });
       const cost = (x, y, dx, dy) => {
         if (!open(x, y, dx, dy)) return 0;
         const [i, j] = [V.spotIn(box, x, y), V.spotIn(box, x + dx, y + dy)];
-        let v = step * (hex ? Math.hypot(dx, dy) : 1);
+        let v = step * M.paceOf(grid, dx, dy);
         if (flies) return v;
         if (body.some(([a, b]) => slow[V.spotIn(box, x + dx + a, y + dy + b)])) v *= 2;
         const up = climb ? climb.to[j] - climb.from[i] : 0;
@@ -355,7 +355,7 @@
       }
       return { metres: M.cellsBetween({ x: token.x, y: token.y }, { x: p.x, y: p.y }, ed.scene().grid) * unit(), way: null };
     }
-    const tidy = (v) => (ed.scene().grid.type === 'hex' ? Math.round(v / unit()) * unit() : Math.round(v * 100) / 100); // no hexágono vale a linha reta, em casas inteiras
+    const tidy = (v) => Math.round(M.wholeWay(ed.scene().grid, v / unit()) * unit() * 100) / 100; // no hexágono e na linha reta, em casas inteiras
 
     // Quantos metros ele anda com um deslocamento
     function moveOf(token) {
@@ -408,7 +408,7 @@
       if (!way) return null;
       const taken = heldBy(token, stands);
       const [cx, cy] = cellOf(token);
-      const stop = way.slice(1).filter(([x, y]) => { const i = V.spotIn(field.box, x, y); return field.cost[i] <= more + 0.05 && !taken.has(i); }).pop();
+      const stop = way.slice(1).filter(([x, y]) => { const i = V.spotIn(field.box, x, y); return tidy(field.cost[i]) <= more + 0.05 && !taken.has(i); }).pop();
       return stop ? { x: token.x + stop[0] - cx, y: token.y + stop[1] - cy } : null;
     }
     let was = null; // os tokens como estavam da última vez
@@ -467,7 +467,7 @@
       const sc = ed.scene();
       const [size, order] = [token.size || 1, level(token)];
       const { cost } = stepper(token, true);
-      const grid = Object.assign({}, sc.grid, { snap: true });
+      const grid = M.byCells(sc.grid);
       const others = tokens().filter((q) => q.id !== token.id && level(q) === order && seen(q) && stands(q) && Math.abs(riseOf(token, q)) < TALL);
       return (x, y) => {
         const p = M.snap(grid, x + 0.5, y + 0.5, size, size);
@@ -509,7 +509,7 @@
               const it = ed.itemNow(now);
               const k = n === undefined ? q.stops.length - 1 : q.hits[n].k - 1;
               if (!it || moved(it, now) || !k) return;
-              const at = n === undefined ? q : M.snap(Object.assign({}, ed.scene().grid, { snap: true }), q.stops[k].x, q.stops[k].y, it.size || 1, it.size || 1);
+              const at = n === undefined ? q : M.snap(M.byCells(ed.scene().grid), q.stops[k].x, q.stops[k].y, it.size || 1, it.size || 1);
               toll(it.id, n === undefined ? q.metres : tidy((q.metres * k) / (q.stops.length - 1)));
               ed.commit([ed.itemOp(it, Object.assign({ x: at.x, y: at.y, f: n === undefined ? q.f : it.f }, ed.faces(it, at.x - it.x, at.y - it.y)))]);
               ed.bringIn([at]);
@@ -558,7 +558,8 @@
       const floored = M.cellAt(rows, cx, cy) !== M.EMPTY; // quem está num piso não vê pintado o vazio em volta
       const start = V.spotIn(box, cx, cy);
       const tier = V.emptySet(box);
-      cost.forEach((v, i) => {
+      cost.forEach((all, i) => {
+        const v = tidy(all);
         if (v > b.more + 0.05 || i === start || taken.has(i) || (floored && M.cellAt(rows, (i % box.w) + box.x, Math.floor(i / box.w) + box.y) === M.EMPTY)) return;
         tier[i] = v <= b.now + 0.05 ? 1 : 2;
       });

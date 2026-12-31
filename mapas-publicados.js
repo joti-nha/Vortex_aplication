@@ -225,10 +225,10 @@
       h('span', 'mp-left__text', h('strong', '', x.name), h('small', '', [nameOf(x.f), x.why].filter(Boolean).join(' · '))), go && ghost('Ver no mapa', () => go(x)))));
   }
 
-  // O que os jogadores não veriam e vai junto: "2 criaturas escondidas e 1 porta secreta"
+  // O que os jogadores não veriam e vai junto: "2 criaturas ocultas e 1 porta secreta"
   function openly(scene) {
     const count = (one, many, test) => { const n = scene.items.filter(test).length; return n && ctx.plural(n, one, many); };
-    return [count('criatura escondida', 'criaturas escondidas', (it) => it.k === 'token' && it.hidden), count('porta secreta', 'portas secretas', (it) => it.k === 'door' && it.state === 'secret')].filter(Boolean).join(' e ');
+    return [count('criatura oculta', 'criaturas ocultas', (it) => it.k === 'token' && it.hidden), count('porta secreta', 'portas secretas', (it) => it.k === 'door' && it.state === 'secret')].filter(Boolean).join(' e ');
   }
 
   /* Põe um mapa no ar, ou atualiza o que já está. id: o mapa no perfil · scene: ele agora, fora do espaço de trabalho ·
@@ -277,7 +277,7 @@
       h('div', 'mp-publish__rest', h('h3', 'mp-sub', 'O que não vai junto'),
         left.length > 0 && h('p', 'block__hint', 'Só vai o que foi feito aqui no site. Isto veio de fora e fica com você:'),
         left.length > 0 && leftList(scene, left, go && ((x) => { got.close(); go(x); })),
-        h('p', 'block__hint', 'Fichas, tokens de personagem, itens guardados ou no chão, anotações, desenhos escondidos e áreas que só você vê nunca vão.'),
+        h('p', 'block__hint', 'Fichas, tokens de personagem, itens guardados ou no chão, anotações, desenhos ocultos e áreas que só você vê nunca vão.'),
         seen && h('p', 'block__hint mp-publish__seen', icon('eye'), h('span', '', 'Vai junto, e qualquer pessoa vê: ' + seen + '.'))))
     ], (close) => [ghost('Cancelar', () => close()), primary(old ? 'Atualizar' : 'Publicar', () => send(close))]);
     form.addEventListener('submit', (ev) => { ev.preventDefault(); run(send)(got.close); });

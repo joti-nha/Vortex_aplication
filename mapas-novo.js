@@ -35,7 +35,7 @@
       scene.floors.sort((a, b) => a.order - b.order);
     }
     let z = 0;
-    got.floors.forEach((f, i) => f.items.forEach((it) => scene.items.push(Object.assign({}, it, { id: B.newId(), f: 'f' + (i + 1), l: 'cena', z: z++ }))));
+    got.floors.forEach((f, i) => f.items.forEach((it) => scene.items.push(Object.assign({}, it, { id: B.newId(), f: 'f' + (i + 1), l: M.homeLayer(it), z: z++ }))));
     return scene;
   }
   // Construção guardada na biblioteca ou num pack, no mesmo formato dos exemplos. Do pack da própria pessoa, continua sendo dela
@@ -396,7 +396,7 @@
         .filter(([, some]) => some.length).map(([name, some]) => [name, some, 'mp-places']);
     };
     const places = o.only ? null : F.panel({
-      compact: true, extra: o.extra, hint: 'Buscar lugar', empty: 'Nenhum lugar com esse nome.', types: ['gerador'].concat(o.shelf ? ['construcao', 'exemplo'] : []),
+      extra: o.extra, hint: 'Buscar lugar', empty: 'Nenhum lugar com esse nome.', types: ['gerador'].concat(o.shelf ? ['construcao', 'exemplo'] : []),
       sources: [{ when: 'now', get: F.generators }].concat(o.shelf ? [{ when: 'now', get: saved }, { when: 'now', get: F.examples }] : []),
       act: (x) => { K.bank.use(x.id); pick(idOf(x)); },
       sections: placesOf,

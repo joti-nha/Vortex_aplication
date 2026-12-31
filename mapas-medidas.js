@@ -155,6 +155,65 @@
     return h('li', 'mp-flr' + (o.on ? ' is-on' : '') + (o.off ? ' is-off' : ''), ...(o.before || []), main, ...(o.after || []));
   }
 
+  /* Arrastar uma linha de uma lista pelo pegador dela. o: { ev: o pointerdown, handle: o pegador, row: a linha, list, slots(): as vagas, [{ y, ... }] em pixels da
+     tela, over(vaga): a que está valendo, begin(), end(vaga, ou null se a pessoa desistiu) }. Vale a vaga mais perto do ponteiro */
+  function dragRow(o) {
+    const { ev, handle, row: own, list } = o;
+    if (ev.button) return;
+    ev.preventDefault();
+    const scroller = list.parentNode;
+    const line = h('div', 'mp-drop');
+    const from = ev.clientY;
+    let y = from;
+    let at = null;
+    let live = true;
+    let going = false;
+    const aim = () => {
+      at = o.slots().sort((a, b) => Math.abs(a.y - y) - Math.abs(b.y - y))[0];
+      line.style.top = at.y - list.getBoundingClientRect().top + 'px';
+      if (o.over) o.over(at);
+    };
+    const roll = () => { // perto da beira, a lista corre sozinha
+      if (!live) return;
+      const q = scroller.getBoundingClientRect();
+      const push = y < q.top + 40 ? -7 : y > q.bottom - 40 ? 7 : 0;
+      if (push) { scroller.scrollTop += push; aim(); }
+      requestAnimationFrame(roll);
+    };
+    const move = (e) => {
+      y = e.clientY;
+      if (!going && Math.abs(y - from) < 5) return;
+      if (!going) { going = true; o.begin(); own.classList.add('is-dragging'); list.append(line); roll(); }
+      aim();
+    };
+    const end = (e) => {
+      live = false;
+      handle.removeEventListener('pointermove', move);
+      ['pointerup', 'pointercancel'].forEach((type) => handle.removeEventListener(type, end));
+      if (going) o.end(e.type === 'pointerup' ? at : null);
+    };
+    handle.setPointerCapture(ev.pointerId);
+    handle.addEventListener('pointermove', move);
+    ['pointerup', 'pointercancel'].forEach((type) => handle.addEventListener(type, end));
+  }
+  // O pegador de uma linha: arrasta com o ponteiro, e as setas para cima e para baixo fazem o mesmo. step(1 para cima ou -1)
+  function rowGrip(name, start, step) {
+    const b = h('span', 'mp-flr__grip', icon('grip'));
+    b.tabIndex = 0;
+    b.setAttribute('role', 'button');
+    b.setAttribute('aria-label', 'Mudar ' + name + ' de lugar: arraste, ou use as setas para cima e para baixo');
+    b.title = 'Arraste para mudar de lugar';
+    b.addEventListener('pointerdown', (ev) => start(ev, b));
+    b.addEventListener('keydown', (ev) => {
+      const dir = { ArrowUp: 1, ArrowDown: -1 }[ev.key];
+      if (!dir) return;
+      ev.preventDefault();
+      ev.stopPropagation();
+      step(dir);
+    });
+    return b;
+  }
+
   /* Os andares empilhados num canto do desenho, para trocar o que se vê. show(lista, escolhido) só refaz os botões quando a lista
      muda. lista: [{ id, name, mark }], do mais baixo ao mais alto; mark é o que o olho ao lado do nome quer dizer */
   function levelStack(label, pick) {
@@ -177,5 +236,5 @@
     return { node, show };
   }
 
-  Object.assign(K, { planOf, sizes: SIZES, sizeCard, sizePicker, anchorPicker, shiftFor, sidePicker, actButton, floorRow, levelStack });
+  Object.assign(K, { planOf, sizes: SIZES, sizeCard, sizePicker, anchorPicker, shiftFor, sidePicker, actButton, floorRow, dragRow, rowGrip, levelStack });
 })();
